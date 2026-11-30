@@ -6,3 +6,36 @@
 
 .po-custom-view-modal {
 }
+
+/* Sortable column header (No. of SKU): the label is a button; the resize handle stays on the edge */
+.po-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  padding: 2px 4px;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  line-height: inherit;
+  text-align: inherit;
+}
+
+.po-sort-btn:hover {
+  background: color-mix(in srgb, var(--color-brand-500) 10%, transparent);
+}
+
+.po-sort-btn:focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 1px;
+}
+
+.po-sort-btn.is-active {
+  color: var(--color-brand-600);
+}
+
+.po-sort-btn__idle {
+  opacity: 0.45;
+}

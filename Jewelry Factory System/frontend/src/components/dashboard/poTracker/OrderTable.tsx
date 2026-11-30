@@ -3,9 +3,10 @@
 // cells, and column widths come only from <col> elements so a resize drag never re-renders the body.
 import { useState, useMemo, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Package } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Package } from 'lucide-react';
 import { type OrderSummary } from '../../../services/orderAPI';
 import type { ColumnWidths } from '../../../hooks/useColumnWidths';
+import type { SortDir, SortKey } from '../../../hooks/usePOTrackerAdvanced';
 import { MASTER_COLS, PINNED_KEYS, getActiveColumnKeys, USER_INPUT_HEAD_BG, USER_INPUT_KEYS, PENDING_QTY_KEYS, PENDING_QTY_HEAD_BG, METRICS_KEYS, METRICS_HEAD_BG, METRICS_BG, COLUMN_GROUPS } from './orderTableConfig';
 import './POTracker.css';
 import { ViewPickerMenu, type DetailView } from './ViewPickerMenu';
@@ -67,6 +68,7 @@ export default function OrderTable({
   pageOffset = 0,
   visibleKeys,
   columnWidths,
+  sort,
 }: {
   data: OrderSummary[];
   loading: boolean;
@@ -74,6 +76,8 @@ export default function OrderTable({
   visibleKeys: string[];
   /** From useColumnWidths (owned by the page, which also shows the Reset Columns button). */
   columnWidths: ColumnWidths;
+  /** Sortable columns: clicking a header cycles none -> desc -> asc -> none (one column at a time). */
+  sort?: { keys: SortKey[]; active: { key: SortKey; dir: SortDir } | null; onToggle: (key: SortKey) => void };
 }) {
   const [searchParams] = useSearchParams();
   // Row menu: the clicked row and the mouse position the menu opens at
@@ -148,8 +152,15 @@ export default function OrderTable({
             <tr>
               {activeCols.map((c) => {
                 const isPinned = c.pinned;
+                const sortKey = sort?.keys.find(k => k === c.key);
+                const sortable = sort !== undefined && sortKey !== undefined;
+                const dir = sortable && sort.active?.key === sortKey ? sort.active.dir : null;
                 return (
-                  <th key={c.key} className={isPinned ? stickyClass(c.key) : undefined} style={{
+                  <th
+                    key={c.key}
+                    className={isPinned ? stickyClass(c.key) : undefined}
+                    aria-sort={sortable ? (dir === 'desc' ? 'descending' : dir === 'asc' ? 'ascending' : 'none') : undefined}
+                    style={{
                     background: USER_INPUT_KEYS.has(c.key) ? USER_INPUT_HEAD_BG :
                       PENDING_QTY_KEYS.has(c.key) ? PENDING_QTY_HEAD_BG :
                         METRICS_KEYS.has(c.key) ? METRICS_HEAD_BG : 'var(--color-ui-raised)',
@@ -167,7 +178,23 @@ export default function OrderTable({
                     whiteSpace: 'pre-wrap', wordWrap: 'break-word', lineHeight: '1.2',
                     boxShadow: isPinned && c.key === 'newReplen' ? 'var(--shadow-pinned)' : 'none'
                   }}>
-                    <span>{c.label}</span>
+                    {sortable ? (
+                      <button
+                        type="button"
+                        className={`po-sort-btn${dir ? ' is-active' : ''}`}
+                        onClick={() => sort.onToggle(sortKey)}
+                        title={dir === 'desc' ? 'Largest first. Click: smallest first'
+                          : dir === 'asc' ? 'Smallest first. Click: normal order'
+                            : 'Normal order. Click: largest first'}
+                      >
+                        <span>{c.label}</span>
+                        {dir === 'desc' ? <ArrowDown size={13} aria-hidden="true" />
+                          : dir === 'asc' ? <ArrowUp size={13} aria-hidden="true" />
+                            : <ArrowUpDown size={13} aria-hidden="true" className="po-sort-btn__idle" />}
+                      </button>
+                    ) : (
+                      <span>{c.label}</span>
+                    )}
                     <div
                       className="resize-handle"
                       style={{

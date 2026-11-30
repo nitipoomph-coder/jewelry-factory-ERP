@@ -4,7 +4,7 @@ import OrderTable from '../components/dashboard/poTracker/OrderTable';
 import CustomViewModal from '../components/dashboard/poTracker/CustomViewModal';
 import CustomSelect from '../components/ui/CustomSelect';
 import { RefreshCw, AlertTriangle, Filter, Layers, FilterX, RotateCcw } from 'lucide-react';
-import { usePOTrackerAdvanced } from '../hooks/usePOTrackerAdvanced';
+import { SORT_KEYS, usePOTrackerAdvanced } from '../hooks/usePOTrackerAdvanced';
 import { useTopbarActions } from '../contexts/TopbarActionContext';
 import { ErpButton, ErpSegmentedControl } from '../components/ui/ErpButtons';
 import { useState, useEffect, useCallback, useMemo } from 'react';
@@ -67,6 +67,8 @@ export default function POTrackerAdvanced() {
     scopeCount,
     overdueOnly,
     toggleOverdueOnly,
+    sort,
+    cycleSort,
     totalPOs,
     totalQty,
     totalAmount,
@@ -359,6 +361,7 @@ export default function POTrackerAdvanced() {
             pageOffset={pageStart}
             visibleKeys={visibleKeys}
             columnWidths={columnWidths}
+            sort={{ keys: SORT_KEYS, active: sort, onToggle: cycleSort }}
           />
         </div>
 

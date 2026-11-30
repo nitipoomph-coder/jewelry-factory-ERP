@@ -81,6 +81,18 @@ function isOverdueOrder(o: OrderSummary, todayKey: number): boolean {
   return localDateKey(dueDate) < todayKey && o.UnFinishQty != null && Number(o.UnFinishQty) !== 0;
 }
 
+// Column sort (2026-11-30): No. of SKU and Qty. Clicking a header cycles none -> desc -> asc -> none;
+// clicking the other column starts it at desc. One column at a time. Sorts the whole filtered list (not
+// one page); equal values keep the SP order (Array.sort is stable), so the result is the same every time.
+export type SortDir = 'desc' | 'asc';
+export type SortKey = 'sku' | 'qty';
+export const SORT_KEYS: SortKey[] = ['sku', 'qty'];
+const SORT_FIELD: Record<SortKey, 'NumSKU' | 'TotalQty'> = { sku: 'NumSKU', qty: 'TotalQty' };
+const parseSort = (v: string | null): { key: SortKey; dir: SortDir } | null => {
+  const m = /^(sku|qty)-(desc|asc)$/.exec(v || '');
+  return m ? { key: m[1] as SortKey, dir: m[2] as SortDir } : null;
+};
+
 export function usePOTrackerAdvanced() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -100,6 +112,7 @@ export function usePOTrackerAdvanced() {
   const [filterShipTo, setFilterShipTo] = useState(() => searchParams.get('fShipTo') || '');
   // "Overdue only": set by clicking the Overdue number; kept in the URL (?late=1) so Back from a Detail keeps it
   const [overdueOnly, setOverdueOnly] = useState(() => searchParams.get('late') === '1');
+  const [sort, setSort] = useState<{ key: SortKey; dir: SortDir } | null>(() => parseSort(searchParams.get('sort')));
 
   const [showFiltersPopover, setShowFiltersPopover] = useState(false);
 
@@ -173,13 +186,14 @@ export function usePOTrackerAdvanced() {
     if (filterPO) params.set('fPO', filterPO);
     if (filterShipTo) params.set('fShipTo', filterShipTo);
     if (overdueOnly) params.set('late', '1');
+    if (sort) params.set('sort', `${sort.key}-${sort.dir}`);
 
     const defaultRange = getDefaultDateRange();
     if (dateFrom !== defaultRange.from) params.set('dateFrom', dateFrom);
     if (dateTo !== defaultRange.to) params.set('dateTo', dateTo);
 
     navigate({ search: params.toString() }, { replace: true });
-  }, [search, statusFilter, groupFilter, dateType, requestedPage, pageSize, dateFrom, dateTo, filterType, filterWeek, filterCust, filterPO, filterShipTo, overdueOnly, navigate]);
+  }, [search, statusFilter, groupFilter, dateType, requestedPage, pageSize, dateFrom, dateTo, filterType, filterWeek, filterCust, filterPO, filterShipTo, overdueOnly, sort, navigate]);
 
   useEffect(() => {
     let cancelled = false;
@@ -383,7 +397,17 @@ export function usePOTrackerAdvanced() {
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const page = Math.min(Math.max(1, requestedPage), totalPages);
   const pageStart = (page - 1) * pageSize;
-  const paged = filtered.slice(pageStart, pageStart + pageSize);
+  const sorted = useMemo(() => {
+    if (!sort) return filtered;
+    const field = SORT_FIELD[sort.key];
+    const sign = sort.dir === 'desc' ? -1 : 1;
+    return [...filtered].sort((a, b) => ((Number(a[field]) || 0) - (Number(b[field]) || 0)) * sign);
+  }, [filtered, sort]);
+  const cycleSort = useCallback((key: SortKey) => {
+    setSort(cur => (cur?.key !== key ? { key, dir: 'desc' } : cur.dir === 'desc' ? { key, dir: 'asc' } : null));
+    setPage(1);
+  }, []);
+  const paged = sorted.slice(pageStart, pageStart + pageSize);
 
   const pageNumbers = (() => {
     if (totalPages <= 7) return Array.from({ length: totalPages }, (_, i) => i + 1);
@@ -417,12 +441,13 @@ export function usePOTrackerAdvanced() {
       Boolean(filterType) ||
       Boolean(filterShipTo) ||
       overdueOnly ||
+      sort !== null ||
       dateType !== 'Order Date' ||
       dateFrom !== defaultRange.from ||
       dateTo !== defaultRange.to ||
       Boolean(search)
     );
-  }, [groupFilter, statusFilter, filterWeek, filterCust, filterPO, filterType, filterShipTo, overdueOnly, dateType, dateFrom, dateTo, search]);
+  }, [groupFilter, statusFilter, filterWeek, filterCust, filterPO, filterType, filterShipTo, overdueOnly, sort, dateType, dateFrom, dateTo, search]);
 
   const resetFilters = useCallback(() => {
     const defaultRange = getDefaultDateRange();
@@ -437,6 +462,7 @@ export function usePOTrackerAdvanced() {
     setFilterPO('');
     setFilterShipTo('');
     setOverdueOnly(false);
+    setSort(null);
     setPage(1);
     navigate({ pathname: location.pathname, search: pageSize !== 50 ? `pageSize=${pageSize}` : '' }, { replace: true });
   }, [location.pathname, navigate, pageSize]);
@@ -481,6 +507,8 @@ export function usePOTrackerAdvanced() {
     scopeCount: scopeFiltered.length,
     overdueOnly: overdueApplies,
     toggleOverdueOnly,
+    sort,
+    cycleSort,
     totalPOs,
     totalQty,
     totalAmount,
