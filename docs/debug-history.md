@@ -761,3 +761,19 @@ On the PO Tracker list the photo of a row often showed an item that was not in t
 
 ### Prevention & Lessons Learned:
 1. A representative value for a grouped row must come from the same records the drill-down shows, with the same sort.
+
+---
+
+## Issue: PO Tracker PO2 Missing or Not Searchable (2026-11-30)
+
+### Symptoms:
+The PO filter could not find a PO2, and rows that merge several orders showed one PO2 or none (N098 "PM SAMPLE", 41 orders, PO2 empty).
+
+### Root Cause:
+The PO filter matched only PONo and OrdNo. `PC_Show_OrdTrack_Sum_*` returns a single `EXNo` per row even when the row's orders have different PO2 values.
+
+### Fix:
+The filter and the page search also match `EXNo`. `routes/poTracker.js` reads `OrdHD.EXNo` per order in the existing row-photo SELECT (read-only, by PONo) and joins every PO2 of the row. Live check (All dates, 1,347 rows): 7 rows changed, every other PO2 unchanged; photos and timing unchanged. "Group PO By ShipTo" rows still use the SP value (open item: a per-OrdNo read would scan OrdHD).
+
+### Prevention & Lessons Learned:
+1. An SP that aggregates rows may drop per-order text fields; check the field against the base table before filtering on it.

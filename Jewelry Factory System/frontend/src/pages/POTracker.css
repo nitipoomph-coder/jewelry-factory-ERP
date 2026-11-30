@@ -91,6 +91,40 @@
   font-weight: 800;
 }
 
+/* Overdue is a button: click to show only the overdue orders (aria-pressed = filter on) */
+.po-kpi--button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 0 0 2px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.po-kpi--button:hover:not(:disabled) .po-kpi-value {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.po-kpi--button[aria-pressed='true'] {
+  border-bottom-color: currentColor;
+}
+
+.po-kpi--button.po-kpi--late[aria-pressed='true'] {
+  border-bottom-color: var(--color-danger-600);
+}
+
+.po-kpi--button:focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 3px;
+}
+
+.po-kpi--button:disabled {
+  cursor: default;
+}
+
 /* Overdue: red number only when there is something overdue; no box */
 .po-kpi--late .po-kpi-label,
 .po-kpi--late .po-kpi-value {

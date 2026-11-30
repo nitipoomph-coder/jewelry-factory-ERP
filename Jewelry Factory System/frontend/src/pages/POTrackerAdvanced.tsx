@@ -64,6 +64,9 @@ export default function POTrackerAdvanced() {
     showCustomViewModal,
     setShowCustomViewModal,
     filtered,
+    scopeCount,
+    overdueOnly,
+    toggleOverdueOnly,
     totalPOs,
     totalQty,
     totalAmount,
@@ -248,8 +251,8 @@ export default function POTrackerAdvanced() {
                       <MultiSelectFilterInput value={filterCust} onChange={setFilterCust} options={uniqueCusts} placeholder="Filter Cust..." width="120px" />
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                      <label style={{ fontSize: '0.65rem', fontWeight: 800, color: 'var(--color-text-tertiary)', textTransform: 'capitalize', letterSpacing: '0.05em' }}>PO / Order No</label>
-                      <input type="text" value={filterPO} onChange={e => setFilterPO(e.target.value)} placeholder="Filter PO/Ord..." style={{ width: '150px', padding: '10px 14px', borderRadius: '10px', border: '1px solid var(--color-border-strong)', background: 'var(--color-surface-0)', fontSize: '0.8rem', fontWeight: 600, outline: 'none' }} className="focus:border-brand-400" />
+                      <label style={{ fontSize: '0.65rem', fontWeight: 800, color: 'var(--color-text-tertiary)', textTransform: 'capitalize', letterSpacing: '0.05em' }}>PO / PO2 / Order No</label>
+                      <input type="text" value={filterPO} onChange={e => setFilterPO(e.target.value)} placeholder="PO, PO2 or Order..." style={{ width: '170px', padding: '10px 14px', borderRadius: '10px', border: '1px solid var(--color-border-strong)', background: 'var(--color-surface-0)', fontSize: '0.8rem', fontWeight: 600, outline: 'none' }} className="focus:border-brand-400" />
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                       <label style={{ fontSize: '0.65rem', fontWeight: 800, color: 'var(--color-text-tertiary)', textTransform: 'capitalize', letterSpacing: '0.05em' }}>Order Type</label>
@@ -311,16 +314,23 @@ export default function POTrackerAdvanced() {
             <>
               <div className="po-kpi">
                 <span className="po-kpi-label">{statusFilter === 'all' ? 'All Orders' : statusFilter === 'finish' ? 'Finished' : 'Pending'}</span>
-                <span className="po-kpi-value">{filtered.length.toLocaleString()}</span>
+                <span className="po-kpi-value">{scopeCount.toLocaleString()}</span>
               </div>
               {statusFilter !== 'finish' && (
-                <div
-                  className={`po-kpi ${delayedCount > 0 ? 'po-kpi--late' : ''}`.trim()}
-                  title="Orders past the customer due date (CustDueDate)"
+                // Click to show only the overdue orders; click again to show all
+                <button
+                  type="button"
+                  className={`po-kpi po-kpi--button ${delayedCount > 0 ? 'po-kpi--late' : ''}`.trim()}
+                  onClick={toggleOverdueOnly}
+                  disabled={delayedCount === 0 && !overdueOnly}
+                  aria-pressed={overdueOnly}
+                  title={overdueOnly
+                    ? 'Showing overdue orders only. Click to show all.'
+                    : 'Cust Due (Factory Due if none) before today, qty still pending. Click to show only these.'}
                 >
-                  <span className="po-kpi-label">Overdue (Cust Due)</span>
+                  <span className="po-kpi-label">Overdue (Cust Due){overdueOnly ? ' · Shown' : ''}</span>
                   <span className="po-kpi-value">{delayedCount.toLocaleString()}</span>
-                </div>
+                </button>
               )}
               <span className="po-kpi-divider" aria-hidden="true" />
               <div className="po-kpi po-kpi--minor" title={`Unique POs: ${totalPOs.toLocaleString()} | Order lines: ${filtered.length.toLocaleString()}`}>

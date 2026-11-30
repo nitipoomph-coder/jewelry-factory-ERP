@@ -69,6 +69,18 @@ export const isGeneral = (c?: string | null) => {
   return !isN008(c) && !isN044(c) && !isN051(c) && !isN098(c) && !isMLT(c);
 };
 
+// Overdue (2026-11-30): Cust Due (Factory Due when there is none) is before today, in local dates,
+// and qty is still pending. An order due today is not overdue yet. Same rule for the KPI count and
+// for the "Overdue only" filter (click the Overdue number).
+const localDateKey = (d: Date) => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+function isOverdueOrder(o: OrderSummary, todayKey: number): boolean {
+  const due = o.CustDueDate || o.DueDate;
+  if (!due) return false;
+  const dueDate = new Date(due);
+  if (isNaN(dueDate.getTime())) return false;
+  return localDateKey(dueDate) < todayKey && o.UnFinishQty != null && Number(o.UnFinishQty) !== 0;
+}
+
 export function usePOTrackerAdvanced() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -86,6 +98,8 @@ export function usePOTrackerAdvanced() {
   const [filterCust, setFilterCust] = useState(() => searchParams.get('fCust') || '');
   const [filterPO, setFilterPO] = useState(() => searchParams.get('fPO') || '');
   const [filterShipTo, setFilterShipTo] = useState(() => searchParams.get('fShipTo') || '');
+  // "Overdue only": set by clicking the Overdue number; kept in the URL (?late=1) so Back from a Detail keeps it
+  const [overdueOnly, setOverdueOnly] = useState(() => searchParams.get('late') === '1');
 
   const [showFiltersPopover, setShowFiltersPopover] = useState(false);
 
@@ -158,13 +172,14 @@ export function usePOTrackerAdvanced() {
     if (filterCust) params.set('fCust', filterCust);
     if (filterPO) params.set('fPO', filterPO);
     if (filterShipTo) params.set('fShipTo', filterShipTo);
+    if (overdueOnly) params.set('late', '1');
 
     const defaultRange = getDefaultDateRange();
     if (dateFrom !== defaultRange.from) params.set('dateFrom', dateFrom);
     if (dateTo !== defaultRange.to) params.set('dateTo', dateTo);
 
     navigate({ search: params.toString() }, { replace: true });
-  }, [search, statusFilter, groupFilter, dateType, requestedPage, pageSize, dateFrom, dateTo, filterType, filterWeek, filterCust, filterPO, filterShipTo, navigate]);
+  }, [search, statusFilter, groupFilter, dateType, requestedPage, pageSize, dateFrom, dateTo, filterType, filterWeek, filterCust, filterPO, filterShipTo, overdueOnly, navigate]);
 
   useEffect(() => {
     let cancelled = false;
@@ -243,6 +258,7 @@ export function usePOTrackerAdvanced() {
             o.CustCode?.toLowerCase().includes(kw) ||
             o.ShipTo?.toLowerCase().includes(kw) ||
             o.PONo?.toLowerCase().includes(kw) ||
+            o.EXNo?.toLowerCase().includes(kw) ||
             o.Week?.toString().toLowerCase().includes(kw) ||
             o.OrdKind?.toLowerCase().includes(kw)
           )
@@ -260,7 +276,8 @@ export function usePOTrackerAdvanced() {
     return filteredList;
   }, [search, orders, groupFilter, statusFilter]);
 
-  const filtered = useMemo(() => {
+  // Every filter except "Overdue only": the base for the Pending and Overdue counts
+  const scopeFiltered = useMemo(() => {
     let filteredList = baseFilteredOrders;
 
     const qWeek = filterWeek.trim().toLowerCase();
@@ -290,7 +307,8 @@ export function usePOTrackerAdvanced() {
       filteredList = filteredList.filter(o => {
         const poVal = String(o.PONo ?? '').trim().toLowerCase();
         const ordVal = String(o.OrdNo ?? '').trim().toLowerCase();
-        return poVal.includes(qPO) || ordVal.includes(qPO);
+        const po2Val = String(o.EXNo ?? '').trim().toLowerCase();
+        return poVal.includes(qPO) || po2Val.includes(qPO) || ordVal.includes(qPO);
       });
     }
 
@@ -313,6 +331,18 @@ export function usePOTrackerAdvanced() {
     return filteredList;
   }, [baseFilteredOrders, filterType, filterWeek, filterCust, filterPO, filterShipTo]);
 
+  // "Overdue only" applies to Pending / All (the Overdue number is hidden under Finish)
+  const todayKey = localDateKey(new Date());
+  const overdueApplies = overdueOnly && statusFilter !== 'finish';
+  const filtered = useMemo(
+    () => (overdueApplies ? scopeFiltered.filter(o => isOverdueOrder(o, todayKey)) : scopeFiltered),
+    [scopeFiltered, overdueApplies, todayKey],
+  );
+  const toggleOverdueOnly = useCallback(() => {
+    setOverdueOnly(v => !v);
+    setPage(1);
+  }, []);
+
   const totalQty = filtered.reduce((s, o) => s + (o.TotalQty || 0), 0);
   const totalAmount = filtered.reduce((s, o) => s + (o.Amount || 0), 0);
   const totalPOs = useMemo(() => {
@@ -323,10 +353,7 @@ export function usePOTrackerAdvanced() {
     return pos.size || filtered.length;
   }, [filtered]);
   const pendingCount = filtered.filter(o => o.UnFinishQty != null && Number(o.UnFinishQty) !== 0).length;
-  const delayedCount = filtered.filter(o => {
-    const targetDue = o.CustDueDate || o.DueDate;
-    return targetDue && new Date(targetDue) < new Date() && (o.UnFinishQty != null && Number(o.UnFinishQty) !== 0);
-  }).length;
+  const delayedCount = useMemo(() => scopeFiltered.filter(o => isOverdueOrder(o, todayKey)).length, [scopeFiltered, todayKey]);
 
   const uniqueTypes = useMemo(() => {
     const types = new Set<string>();
@@ -373,8 +400,9 @@ export function usePOTrackerAdvanced() {
     if (filterType) chips.push({ key: 'type', label: `Type: ${filterType}`, onClear: () => setFilterType('') });
     if (filterShipTo) chips.push({ key: 'shipto', label: `ShipTo: ${filterShipTo}`, onClear: () => setFilterShipTo('') });
     if (dateType !== 'Order Date') chips.push({ key: 'datetype', label: `Date: ${dateType}`, onClear: () => setDateType('Order Date') });
+    if (overdueApplies) chips.push({ key: 'late', label: 'Overdue only', onClear: () => setOverdueOnly(false) });
     return chips;
-  }, [filterWeek, filterCust, filterPO, filterType, filterShipTo, dateType]);
+  }, [filterWeek, filterCust, filterPO, filterType, filterShipTo, dateType, overdueApplies]);
 
   const activeFilterCount = activeChips.length;
 
@@ -388,12 +416,13 @@ export function usePOTrackerAdvanced() {
       Boolean(filterPO) ||
       Boolean(filterType) ||
       Boolean(filterShipTo) ||
+      overdueOnly ||
       dateType !== 'Order Date' ||
       dateFrom !== defaultRange.from ||
       dateTo !== defaultRange.to ||
       Boolean(search)
     );
-  }, [groupFilter, statusFilter, filterWeek, filterCust, filterPO, filterType, filterShipTo, dateType, dateFrom, dateTo, search]);
+  }, [groupFilter, statusFilter, filterWeek, filterCust, filterPO, filterType, filterShipTo, overdueOnly, dateType, dateFrom, dateTo, search]);
 
   const resetFilters = useCallback(() => {
     const defaultRange = getDefaultDateRange();
@@ -407,6 +436,7 @@ export function usePOTrackerAdvanced() {
     setFilterCust('');
     setFilterPO('');
     setFilterShipTo('');
+    setOverdueOnly(false);
     setPage(1);
     navigate({ pathname: location.pathname, search: pageSize !== 50 ? `pageSize=${pageSize}` : '' }, { replace: true });
   }, [location.pathname, navigate, pageSize]);
@@ -448,6 +478,9 @@ export function usePOTrackerAdvanced() {
     showCustomViewModal,
     setShowCustomViewModal,
     filtered,
+    scopeCount: scopeFiltered.length,
+    overdueOnly: overdueApplies,
+    toggleOverdueOnly,
     totalPOs,
     totalQty,
     totalAmount,

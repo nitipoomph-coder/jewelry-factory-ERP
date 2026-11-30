@@ -174,6 +174,9 @@ router.get('/', async (req, res) => {
       // never shows, and every row of a PO split by metal / ship-to / due date got the same photo.)
       const uniquePos = Array.from(new Set(rawData.map(r => r.PONo).filter(p => p && p !== 'Group PO By ShipTo')));
       const firstItemByOrd = new Map();
+      // PO2 per order from OrdHD.EXNo: the SP returns one PO2 per row (or none) even when the row's
+      // orders carry several, e.g. N098 "PM SAMPLE" (41 orders, SP PO2 empty). Same SELECT as the photo.
+      const po2ByOrd = new Map();
       if (uniquePos.length > 0) {
         try {
           for (let i = 0; i < uniquePos.length; i += 400) {
@@ -185,14 +188,16 @@ router.get('/', async (req, res) => {
               return `@${param}`;
             }).join(',');
             const itemRes = await q.query(`
-              SELECT x.OrdNo, x.ItemNo
+              SELECT x.OrdNo, x.EXNo, x.ItemNo
               FROM (
-                SELECT h.OrdNo, d.ItemNo,
-                  ROW_NUMBER() OVER (PARTITION BY h.OrdNo ORDER BY d.OrdLineNo, d.ItemNo) AS rn
+                SELECT h.OrdNo, h.EXNo, d.ItemNo,
+                  ROW_NUMBER() OVER (
+                    PARTITION BY h.OrdNo
+                    ORDER BY CASE WHEN ISNULL(d.ItemNo, '') = '' THEN 1 ELSE 0 END, d.OrdLineNo, d.ItemNo
+                  ) AS rn
                 FROM OrdHD h WITH (NOLOCK)
-                JOIN OrdDT d WITH (NOLOCK) ON d.OrdNo = h.OrdNo
+                LEFT JOIN OrdDT d WITH (NOLOCK) ON d.OrdNo = h.OrdNo
                 WHERE h.PONo IN (${inClause})
-                  AND ISNULL(d.ItemNo, '') <> ''
               ) x
               WHERE x.rn = 1
             `);
@@ -200,6 +205,10 @@ router.get('/', async (req, res) => {
               const ordNo = String(row.OrdNo || '').trim();
               if (ordNo && row.ItemNo && !firstItemByOrd.has(ordNo)) {
                 firstItemByOrd.set(ordNo, row.ItemNo);
+              }
+              const po2 = String(row.EXNo || '').trim();
+              if (ordNo && po2 && !po2ByOrd.has(ordNo)) {
+                po2ByOrd.set(ordNo, po2);
               }
             });
           }
@@ -211,6 +220,9 @@ router.get('/', async (req, res) => {
       // === [ADDED: มัดรวม 5 แกนหลักด้วย Node.js] ===
       // 2. มัดรวมออเดอร์ที่กระจัดกระจาย โดยยึด 5 แกนหลัก + 1 วันกำหนดส่ง
       const groupedMap = new Map();
+      // PO2 (EXNo): every PO2 of the row's orders is kept and joined like OrdNo, so the PO filter and
+      // search find each one. From OrdHD per order (po2ByOrd); the SP's own value is the fallback.
+      const splitNos = (v) => (v ? String(v).split('/').map(x => x.trim()).filter(Boolean) : []);
 
       rawData.forEach(r => {
         // สร้างกุญแจ 6 เงื่อนไข (รวม CustDueDate เพื่อป้องกันไม่ให้ข้อมูลต่างกำหนดส่งถูกรวมทับกัน)
@@ -220,7 +232,8 @@ router.get('/', async (req, res) => {
           // ถ้ายังไม่เคยมัดรวม ให้บันทึกเป็นก้อนใหม่
           groupedMap.set(key, {
             ...r,
-            OrdNos: new Set(r.OrdNo ? r.OrdNo.split('/').map(x => x.trim()) : [])
+            OrdNos: new Set(r.OrdNo ? r.OrdNo.split('/').map(x => x.trim()) : []),
+            EXNos: new Set(splitNos(r.EXNo))
           });
         } else {
           // ถ้าเจอกุญแจซ้ำ ให้อัปเดตก้อนเดิม (ยุบรวม)
@@ -229,6 +242,7 @@ router.get('/', async (req, res) => {
           if (r.OrdNo) {
             r.OrdNo.split('/').forEach(x => existing.OrdNos.add(x.trim()));
           }
+          splitNos(r.EXNo).forEach(x => existing.EXNos.add(x));
 
           // รวมจำนวน Qty ต่างๆ
           const qtyFields = [
@@ -260,14 +274,17 @@ router.get('/', async (req, res) => {
 
       // 3. แปลงร่างกลับเป็น Array ปกติส่งให้ React (SampleItemNo ไหลผ่าน ...rest ไปให้ frontend ประกอบ URL รูปเอง)
       const data = Array.from(groupedMap.values()).map(r => {
-        const { OrdNos, ItemPhoto, ...rest } = r;
+        const { OrdNos, EXNos, ItemPhoto, ...rest } = r;
         // Row photo: first order of the row (Detail order) that has an item
         const ordList = Array.from(OrdNos).filter(Boolean);
-        const firstOrd = [...ordList].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).find(o => firstItemByOrd.has(o));
+        const sortedOrds = [...ordList].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+        const firstOrd = sortedOrds.find(o => firstItemByOrd.has(o));
+        const po2List = Array.from(new Set(sortedOrds.map(o => po2ByOrd.get(o)).filter(Boolean)));
         return {
           ...rest,
           SampleItemNo: firstOrd ? firstItemByOrd.get(firstOrd) : (rest.SampleItemNo || null),
           OrdNo: ordList.join('/ '),
+          EXNo: po2List.length > 0 ? po2List.join('/ ') : (EXNos.size > 0 ? Array.from(EXNos).join('/ ') : (rest.EXNo || null)),
         };
       });
       // === [END ADDED] ===
