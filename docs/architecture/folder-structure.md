@@ -35,7 +35,9 @@ gemstone-lifecycle-management/
 │   │   ├── sales-menu.md              # Sales Analytics menu, naming, breadcrumbs
 │   │   └── sales-db-views.md          # Sales SQL view preparation (TEST DB only)
 │   ├── dba/
-│   │   └── index-gap-and-proposal.md  # 🗄️ Live index state + proposed indexes for the DBA (not executed)
+│   │   ├── index-gap-and-proposal.md  # 🗄️ Live index state + proposed indexes for the DBA (not executed)
+│   │   ├── sp-all-restore-2026-11-30.sql          # Restore of PC_Show_OrdTrack_Sum_All to the 2-param baseline (run by the team 2026-11-30)
+│   │   └── sp-all-rollback-current-2026-11-30.sql # Undo of that restore (exact version live before it)
 │   └── legacy/
 │       ├── LEGACY_PCC_SYSTEM_ARCHITECTURE.md
 │       ├── LEGACY_PO_TRACKER_ARCHITECTURE.md

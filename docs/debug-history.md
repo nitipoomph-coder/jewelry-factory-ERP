@@ -777,3 +777,20 @@ The filter and the page search also match `EXNo`. `routes/poTracker.js` reads `O
 
 ### Prevention & Lessons Learned:
 1. An SP that aggregates rows may drop per-order text fields; check the field against the base table before filtering on it.
+
+---
+
+## Issue: PC_Show_OrdTrack_Sum_All Still Has @Status on the Live DB (2026-11-30)
+
+### Symptoms:
+PO Tracker "All Dates" showed orders from any year, "Group PO By ShipTo" rows, and never any closed order. The SP the team had saved (2 parameters, Order Date filter) did not match what the page returned.
+
+### Root Cause:
+On 2026-09-25 the PO Tracker SPs were altered to take a 3rd parameter `@Status`, which broke the legacy VB.NET app. The team lead restored `_OrdDate`, `_DueDate`, `_CustDueDate` and `_FinDate` (16:56–16:57) but not `_All`, which is still the 13:14 version: `@Status Varchar(20) = 'pending'`, no date filter, N044 added. Read-only checks: parameters from `sys.parameters`, text from `OBJECT_DEFINITION`; the four restored SPs match `backend/sql/_baseline/*.sql` exactly, `_All` does not (22,534 characters live vs about 6,600 in the baseline file).
+
+### Fix:
+The web project prepared `docs/dba/sp-all-restore-2026-11-30.sql` (baseline body) and `docs/dba/sp-all-rollback-current-2026-11-30.sql` (exact previous version, for undo); the team ran the restore in SSMS on 2026-11-30 10:14. Read-only check: all 5 SPs now have 2 parameters and match `backend/sql/_baseline/*.sql`; the list route returns "All Dates" normally. The legacy VB.NET app does not call `_All` (its call is commented out), so only the web was affected. Details in `docs/database/baseline-and-indexes.md`.
+
+### Prevention & Lessons Learned:
+1. After restoring SPs, compare every live definition with the saved baseline (`OBJECT_DEFINITION` vs `sql/_baseline`) and check `sys.parameters`, not only the ones that broke.
+2. An SSMS "Script As" header shows when the script was made, not which server it came from; check `@@SERVERNAME` and `modify_date`.

@@ -35,7 +35,7 @@ All 5 SPs share an identical CTE aggregation pipeline, differing only in the **W
 | `dbo.PC_Show_OrdTrack_Sum_DueDate` | `OrdHD.DueDate BETWEEN ...` | ✅ Baseline (2 params) |
 | `dbo.PC_Show_OrdTrack_Sum_CustDueDate` | `OrdHD.CustDueDate BETWEEN ...` | ✅ Baseline (2 params) |
 | `dbo.PC_Show_OrdTrack_Sum_FinDate` | `OrdHD.FinDate BETWEEN ...` | ✅ Baseline (2 params) |
-| `dbo.PC_Show_OrdTrack_Sum_All` | No date filter (fetches all records) | ✅ Baseline (2 params) |
+| `dbo.PC_Show_OrdTrack_Sum_All` | `OrdHD.OrdDate BETWEEN ...` with the wider prefix set (adds BBQ, BBK); no CloseStatus filter; no "Group PO By ShipTo" rows | ✅ Baseline (2 params, restored 2026-11-30) |
 
 **Accepted Parameters (Every baseline procedure accepts exactly 2 parameters):**
 ```sql
@@ -54,6 +54,22 @@ All 5 SPs share an identical CTE aggregation pipeline, differing only in the **W
 5. `CTO_OrdDT_Aggregate`: Aggregates SUM quantities (N008 customer group, single PO → Group by ShipTo).
 6. `CTM_OrdDT_Aggregate`: Aggregates SUM quantities (N008 customer group, multiple POs).
 7. **Final SELECT**: 3 `UNION ALL` queries (General customers + N008 single PO + N008 multiple POs).
+
+### Live Drift: `PC_Show_OrdTrack_Sum_All` (found and fixed 2026-11-30)
+
+Checked read-only on CLLDBS / dbGeneration (`sys.objects`, `sys.parameters`, `OBJECT_DEFINITION`):
+
+| SP | Live parameters | Live `modify_date` | Same as `backend/sql/_baseline/*.sql` |
+|----|-----------------|--------------------|---------------------------------------|
+| `_OrdDate`, `_DueDate`, `_CustDueDate`, `_FinDate` | 2 | 2026-09-25 16:56–16:57 | Yes |
+| `_All` | **3** (`@Status Varchar(20) = 'pending'`) | **2026-09-25 13:14** | **No** (rewritten: no date filter, N044 added, "Group PO By ShipTo" rows) |
+
+- On 2026-09-25 the SPs were changed (`@Status`), which broke the legacy VB.NET app; the team lead restored four of them the same afternoon. `_All` was missed.
+- Legacy VB.NET does not call `_All` at all (PCC Management System `PC_Face_OrdTrack_Sum.vb`, source 2026-07-31: the call is commented out and the date list has no "All"); it calls the other four with exactly `@FromDate` / `@ToDate`. `_All` is used only by the web. The web sends only `@FromDate` / `@ToDate`, so `_All` always runs as `'pending'`: with "All Dates" closed orders never appear.
+- The web project does not change the database. Scripts for the DBA / team lead (review, then run in SSMS):
+  - `docs/dba/sp-all-restore-2026-11-30.sql` — restores the baseline body (2 params, Order Date filter; header "Modify Date 01/02/2025", same as the team's saved original).
+  - `docs/dba/sp-all-rollback-current-2026-11-30.sql` — puts back the exact version live on 2026-11-30, if the restore must be undone.
+- **Restored 2026-11-30 10:14** by the team (script above, run in SSMS). Read-only check afterwards: all 5 SPs have 2 parameters and match `backend/sql/_baseline/*.sql` exactly. PO Tracker "All Dates" (web) now filters by Order Date, shows no "Group PO By ShipTo" rows and includes closed orders (live test: 4,437 rows for the default 7 months, about 9 s). No web code change was needed.
 
 ### Database Indexes (Current State — 🛑 Never Execute Index Creation/Modification Scripts on DB)
 
