@@ -1,16 +1,19 @@
 // src/pages/OrderDetailPage.tsx
-import { useState, useEffect, useRef, useCallback, type CSSProperties, type ReactNode } from 'react';
-import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
-import { AlertTriangle, ChevronDown, Search, Package, DollarSign, RefreshCw, X, Layers } from 'lucide-react';
+import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react';
+import { useParams, useSearchParams, useNavigate, useLocation } from 'react-router-dom';
+import { AlertTriangle, ChevronDown, ChevronLeft, Search, Package, DollarSign, RefreshCw, Layers, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import PageHeader from '../components/layout/PageHeader';
 import { BREADCRUMBS } from '../config/breadcrumbs';
 import { fetchOrderDetail, fetchOrderByPo, fetchOrderByGroup, type OrderDetail } from '../services/poTrackerAPI';
 import OrderLineTable from '../components/orderDetail/OrderLineTable';
 import LineDetailDrawer from '../components/orderDetail/LineDetailDrawer';
 import OrderDetailCustomViewModal from '../components/orderDetail/OrderDetailCustomViewModal';
-import { ORDER_DETAIL_COLUMNS, COLUMN_GROUP_PRESETS, type ColumnPreset } from '../config/orderDetailColumns';
-import { fQty, fAmt } from '../components/orderDetail/format';
+import { ORDER_DETAIL_COLUMNS, ORDER_DETAIL_COLUMNS_BY_KEY, COLUMN_GROUP_PRESETS, type ColumnPreset } from '../config/orderDetailColumns';
+import { fQty, fAmt, formatColumnValue } from '../components/orderDetail/format';
 import { useTopbarActions } from '../contexts/TopbarActionContext';
+import { ErpButton, ErpSegmentedControl } from '../components/ui/ErpButtons';
+import { currentUserKey } from '../hooks/useColumnWidths';
+import './OrderDetail.css';
 
 const PRESET_BUTTONS: { key: ColumnPreset; label: string; icon: ReactNode }[] = [
   { key: 'Sales', label: 'Sales View', icon: <DollarSign size={14} /> },
@@ -20,39 +23,26 @@ const PRESET_BUTTONS: { key: ColumnPreset; label: string; icon: ReactNode }[] = 
 
 const VIEW_PARAM_TO_PRESET: Record<string, ColumnPreset> = { sales: 'Sales', prod: 'Production', all: 'All' };
 
-// ── Shared flat styles (theme-variable, no gradients/hardcoded hex) ──
-const LBL: CSSProperties = { fontSize: '0.7rem', fontWeight: 800, color: 'var(--color-text-tertiary)', textTransform: 'capitalize', letterSpacing: '0.05em' };
-
-// ── Segmented pill toggle (เข้าชุดกับ PO Tracker list) ──
-function Segmented({ options, value, onChange }: { options: { value: string; label: string }[]; value: string; onChange: (v: string) => void }) {
-  return (
-    <div className="order-detail-segmented" style={{ display: 'flex', background: 'var(--color-surface-1)', padding: '4px', borderRadius: '8px', border: '1px solid var(--color-border-light)' }}>
-      {options.map((o) => {
-        const active = value.toLowerCase() === o.value.toLowerCase();
-        return (
-          <button
-            key={o.value}
-            onClick={() => onChange(o.value)}
-            style={{
-              padding: '6px 14px', borderRadius: '8px', fontSize: '0.75rem', fontWeight: 800, border: 'none',
-              background: active ? 'var(--color-surface-0)' : 'transparent',
-              color: active ? 'var(--color-text-primary)' : 'var(--color-text-secondary)',
-              boxShadow: active ? '0 2px 8px color-mix(in srgb, var(--color-surface-900) 6%, transparent), 0 0 0 1px var(--color-border-light)' : 'none',
-              cursor: 'pointer', transition: 'all 0.2s', whiteSpace: 'nowrap',
-            }}
-          >{o.label}</button>
-        );
-      })}
-    </div>
-  );
+// Left panel open / collapsed, saved per user (option 3 layout, 2026-11-30)
+const PANEL_KEY = 'order-detail-panel:v1';
+function loadPanelOpen(): boolean {
+  try {
+    return localStorage.getItem(`${PANEL_KEY}:${currentUserKey()}`) !== 'closed';
+  } catch {
+    return true;
+  }
 }
 
-// ── KPI stat (label เล็ก + ค่าใหญ่) ──
-function Stat({ label, value, color }: { label: string; value: ReactNode; color?: string }) {
+// Header-like columns: when every shown line has the same value, the table hides the column and the
+// panel shows the value once ("Same for all lines"). They come back in the table when values differ.
+const SHARED_CANDIDATE_KEYS = ['CustCode', 'Sales', 'PONo', 'PONo2', 'Destination', 'OrdDate', 'DueDate', 'QCDate', 'CustDueDate'];
+
+// ── Panel stat (small label + large value) ──
+function Stat({ label, value, minor, wide }: { label: string; value: ReactNode; minor?: boolean; wide?: boolean }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-      <span style={{ fontSize: '0.6rem', fontWeight: 900, color: 'var(--color-text-tertiary)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>{label}</span>
-      <span style={{ fontSize: '1.25rem', fontWeight: 900, color: color || 'var(--color-text-primary)', lineHeight: 1.1, whiteSpace: 'nowrap' }}>{value}</span>
+    <div className={`od-stat${wide ? ' od-stat--wide' : ''}`}>
+      <span className="od-label">{label}</span>
+      <span className={`od-stat__value${minor ? ' od-stat__value--minor' : ''}`}>{value}</span>
     </div>
   );
 }
@@ -157,6 +147,22 @@ export default function OrderDetailPage() {
   const { poNo, ordNo, cust, addr, kind, mat, duedate } = useParams<{ poNo?: string; ordNo?: string; cust?: string; addr?: string; kind?: string; mat?: string; duedate?: string; }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  // Back: to the page we came from (PO Tracker with its filters, or the Order List); PO Tracker on a direct link
+  const goBack = () => {
+    if (location.key !== 'default') navigate(-1);
+    else navigate('/po-tracker');
+  };
+
+  const [panelOpen, setPanelOpen] = useState(loadPanelOpen);
+  const togglePanel = () => {
+    setPanelOpen(open => {
+      const next = !open;
+      try { localStorage.setItem(`${PANEL_KEY}:${currentUserKey()}`, next ? 'open' : 'closed'); } catch { /* storage blocked: applies for this visit */ }
+      return next;
+    });
+  };
 
   const isGroup = Boolean(cust && addr && kind && mat && duedate);
   const isPo = Boolean(poNo);
@@ -292,6 +298,31 @@ export default function OrderDetailPage() {
     return true;
   });
 
+  // Order type: OrdHD.OrdKind NEW = New Order, anything else (REP) = Replen. Counted per order, from the
+  // lines (a PO can mix both); the header value is the fallback for an older server response.
+  const kindByOrder = new Map<string, boolean>();
+  rawLines.forEach(l => {
+    const ord = String(l.OrdNo ?? '');
+    if (ord && l.OrdKind != null && !kindByOrder.has(ord)) kindByOrder.set(ord, String(l.OrdKind).trim().toUpperCase() === 'NEW');
+  });
+  const newOrders = [...kindByOrder.values()].filter(Boolean).length;
+  const replenOrders = kindByOrder.size - newOrders;
+  const headerKind = h.OrdKind != null && String(h.OrdKind).trim() !== '' ? String(h.OrdKind).trim().toUpperCase() : null;
+  const orderKinds: { label: string; isNew: boolean; count?: number }[] = kindByOrder.size > 0
+    ? [
+      ...(newOrders > 0 ? [{ label: 'New Order', isNew: true, count: replenOrders > 0 ? newOrders : undefined }] : []),
+      ...(replenOrders > 0 ? [{ label: 'Replen', isNew: false, count: newOrders > 0 ? replenOrders : undefined }] : []),
+    ]
+    : headerKind ? [{ label: headerKind === 'NEW' ? 'New Order' : 'Replen', isNew: headerKind === 'NEW' }] : [];
+
+  // Columns with one value for every shown line (see SHARED_CANDIDATE_KEYS)
+  const sharedColumns = lines.length < 2 ? [] : SHARED_CANDIDATE_KEYS
+    .map(key => ORDER_DETAIL_COLUMNS_BY_KEY[key])
+    .filter(col => col && (col.locked || visibleKeys.includes(col.key)))
+    .map(col => ({ col, values: new Set(lines.map(l => formatColumnValue(col, l[col.key]))) }))
+    .filter(x => x.values.size === 1)
+    .map(x => ({ key: x.col.key, label: x.col.label, value: [...x.values][0] }));
+
   // Calculate process summaries like the old system (sum of quantities for each production process)
   const LEGACY_SUMMARY_KEYS = [
     'StoneQty', 'FindingQty', 'WaxQty', 'CastQty', 'ControlQty', 
@@ -317,180 +348,175 @@ export default function OrderDetailPage() {
         contentLayout="workspace"
       />
 
-      {/* ══ Toolbar Row 1 — identity · KPIs · actions ══ */}
-      <div className="order-detail-summarybar" style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px',
-        padding: '10px 20px', background: 'var(--color-surface-0)', borderBottom: '1px solid var(--color-border-light)',
-      }}>
-        <div className="order-detail-summarybar__identity" style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-            <div style={{ fontSize: '0.6rem', fontWeight: 900, color: 'var(--color-text-tertiary)', letterSpacing: '0.12em', textTransform: 'uppercase' }}>
-              {isGroup ? (searchParams.get('po') ? 'Purchase Order' : 'Grouped Orders') : (isPo ? 'Purchase Order' : 'Order Document')}
-            </div>
-            <div style={{ fontWeight: 900, fontSize: '1.15rem', color: 'var(--color-text-primary)', fontFamily: 'var(--font-display)', lineHeight: 1 }}>
-              {pageTitle}
-            </div>
-          </div>
-
-          {h && (
-            <>
-              <div style={{ width: '1px', height: '28px', background: 'var(--color-border-light)' }} />
-              <Stat label="Customer" value={String(h.CustCode ?? '')} />
-              <Stat label="Total Qty" value={<>{fQty(headerTotalQty)} <span style={{ fontSize: '0.75rem', opacity: 0.6 }}>pcs</span></>} />
-              <Stat label="Orders" value={<>{ordersCount.toLocaleString()} <span style={{ fontSize: '0.75rem', opacity: 0.6 }}>docs</span></>} />
-              <Stat label="Amount (USD)" value={`$${fAmt(displayAmount)}`} />
-            </>
-          )}
-        </div>
-
-        <button
-          onClick={() => navigate('/po-tracker')}
-          title="Close &amp; return to PO Tracker"
-          className="group flex items-center gap-2 h-9 pl-3 pr-4 rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-0)] text-[var(--color-text-secondary)] text-[0.8rem] font-extrabold tracking-wide cursor-pointer transition-all duration-200 hover:border-[var(--color-danger-200)] hover:bg-[var(--color-danger-50)] hover:text-[var(--color-danger-500)] hover:shadow-[0_0_0_3px_var(--color-danger-50)]"
-        >
-          <X size={16} strokeWidth={2.5} className="transition-transform duration-200 group-hover:rotate-90" />
-          <span>Close</span>
-        </button>
-      </div>
-
-      {/* ══ Toolbar Row 2 — view mode · status · search · columns ══ */}
-      <div className="order-detail-filterbar" style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px',
-        padding: '10px 20px', background: 'var(--color-surface-0)', borderBottom: '1px solid var(--color-border-light)', zIndex: 50,
-      }}>
-        <div className="order-detail-filterbar__left" style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={LBL}>View</span>
-            <Segmented
-              options={PRESET_BUTTONS.map(t => ({ value: t.key, label: t.label.replace(' View', '').replace(' Details', '') }))}
-              value={activePreset ?? ''}
-              onChange={(v) => applyPreset(v as ColumnPreset)}
-            />
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={LBL}>Filter</span>
-            <UnifiedFilter
-              status={statusFilter}
-              prefix={prefixFilter}
-              onChange={updateCombinedFilter}
-            />
-          </div>
-          {dateFrom && dateTo && (
-            <span style={{ fontSize: '0.68rem', fontWeight: 800, color: 'var(--color-brand-600)', background: 'var(--color-brand-100)', padding: '4px 10px', borderRadius: '8px', whiteSpace: 'nowrap' }}>
-              Locked: {dateFrom} → {dateTo}
-            </span>
-          )}
-        </div>
-
-        <div className="order-detail-filterbar__right" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          {/* Internal Search */}
-          <div className="order-detail-search" style={{ position: 'relative', width: '280px' }}>
-            <input
-              type="text"
-              placeholder="Search items, metals, plating..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              style={{
-                width: '100%', padding: '8px 12px 8px 36px', borderRadius: '8px',
-                background: 'var(--color-surface-1)', border: '1px solid var(--color-border-light)',
-                fontSize: '0.8rem', fontWeight: 600, color: 'var(--color-text-primary)', outline: 'none', transition: 'all 0.2s',
-              }}
-              onFocus={e => { e.currentTarget.style.borderColor = 'var(--color-brand-500)'; e.currentTarget.style.boxShadow = '0 0 0 3px var(--color-ui-focus-ring)'; }}
-              onBlur={e => { e.currentTarget.style.borderColor = 'var(--color-border-light)'; e.currentTarget.style.boxShadow = 'none'; }}
-            />
-            <div style={{ position: 'absolute', left: '13px', top: '50%', transform: 'translateY(-50%)', color: 'var(--color-text-tertiary)' }}>
-              <Search size={16} />
-            </div>
-          </div>
-
-          {/* View Columns Button */}
-          <div style={{ position: 'relative' }}>
-            <button
-              onClick={() => setShowColPicker(true)}
-              style={{
-                padding: '8px 12px', borderRadius: 8,
-                border: '1px solid var(--color-border-strong)', background: 'var(--color-surface-0)',
-                color: 'var(--color-text-primary)', fontSize: '0.75rem', fontWeight: 700,
-                outline: 'none', cursor: 'pointer',
-                display: 'flex', alignItems: 'center', gap: '8px',
-              }}
-              className="hover:bg-[var(--color-surface-2)] transition-colors"
-            >
-              <Layers size={16} style={{ color: 'var(--color-text-tertiary)' }} />
-              <span>View Columns</span>
+      {/* Option 3 (2026-11-30): summary + process checkboxes on the left, toolbar + table on the right */}
+      <div className={`od-layout${panelOpen ? '' : ' is-collapsed'}`}>
+        <aside className="od-side" aria-label="Order summary">
+          <div className="od-side__strip">
+            <button type="button" className="od-icon-btn od-collapse-btn" onClick={togglePanel} title="Show the summary panel" aria-label="Show the summary panel" aria-expanded={false}>
+              <PanelLeftOpen size={16} />
             </button>
+            <button type="button" className="od-icon-btn od-back" onClick={goBack} title="Back" aria-label="Back">
+              <ChevronLeft size={16} />
+            </button>
+            <span className="od-side__strip-title">{pageTitle}</span>
           </div>
-        </div>
-      </div>
 
-      {/* -- Process Summary & Quick Column Toggle (Legacy System Port) -- */}
-      <div className="custom-scrollbar" style={{
-        padding: '10px 20px', background: 'var(--color-surface-0)', borderBottom: '1px solid var(--color-border-strong)',
-        display: 'flex', alignItems: 'center', gap: '12px', overflowX: 'auto', flexShrink: 0
-      }}>
-        <div style={{ fontSize: '0.7rem', fontWeight: 900, color: 'var(--color-brand-600)', textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap', marginRight: '8px' }}>
-          Process Tracking
-        </div>
-        {processSummaries.map(p => {
-          const isActive = activeProcessFilters.includes(p.key);
-          return (
-            <label key={p.key} style={{
-              display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', whiteSpace: 'nowrap',
-              padding: '4px 8px', borderRadius: '6px', 
-              background: isActive ? 'var(--color-brand-50)' : 'transparent',
-              border: isActive ? '1px solid var(--color-brand-200)' : '1px solid transparent',
-              transition: 'all 0.15s'
-            }} className="hover:bg-[var(--color-surface-2)]">
-              <input 
-                type="checkbox" 
-                checked={isActive}
-                onChange={(e) => {
-                  if (e.target.checked) setActiveProcessFilters(prev => [...prev, p.key]);
-                  else setActiveProcessFilters(prev => prev.filter(k => k !== p.key));
-                }}
-                style={{ margin: 0, cursor: 'pointer', width: '13px', height: '13px', accentColor: 'var(--color-brand-500)' }}
-              />
-              <span style={{ fontSize: '0.7rem', fontWeight: 800, color: 'var(--color-text-secondary)' }}>{p.label}</span>
-              <span style={{ fontSize: '0.75rem', fontWeight: 900, color: p.sum < 0 ? 'var(--color-danger-500)' : 'var(--color-text-primary)' }}>
-                {p.sum.toLocaleString()}
+          <div className="od-side__content">
+            <div className="od-side__top">
+              <button type="button" className="od-icon-btn od-back" onClick={goBack} title="Back to the previous page">
+                <ChevronLeft size={16} /> Back
+              </button>
+              <button type="button" className="od-icon-btn od-collapse-btn" onClick={togglePanel} title="Hide the panel (wider table)" aria-label="Hide the summary panel" aria-expanded={true}>
+                <PanelLeftClose size={16} />
+              </button>
+            </div>
+
+            <div className="od-title">
+              <span className="od-label">
+                {isGroup ? (searchParams.get('po') ? 'Purchase Order' : 'Grouped Orders') : (isPo ? 'Purchase Order' : 'Order Document')}
               </span>
-            </label>
-          );
-        })}
-      </div>
+              <span className="od-title__value">{pageTitle}</span>
+              {orderKinds.length > 0 && (
+                <span className="od-kinds">
+                  {orderKinds.map(k => (
+                    <span key={k.label} className={`od-kind${k.isNew ? ' od-kind--new' : ''}`}>
+                      {k.label}{k.count !== undefined && <b>{k.count}</b>}
+                    </span>
+                  ))}
+                </span>
+              )}
+            </div>
 
-      {/* -- Error -- */}
-      {error && (
-        <div style={{
-          padding: '12px 24px',
-          background: 'color-mix(in srgb, var(--color-danger-500) 12%, var(--color-surface-0))',
-          borderBottom: '1px solid color-mix(in srgb, var(--color-danger-500) 30%, transparent)',
-          color: 'var(--color-danger-600)', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem', fontWeight: 600,
-        }}>
-          <AlertTriangle size={16} /> {error}
-        </div>
-      )}
+            <div className="od-stats">
+              {loading && !detail ? (
+                [0, 1, 2, 3].map(i => (
+                  <div key={i} className={`od-stat${i === 2 ? ' od-stat--wide' : ''}`}>
+                    <span className="app-skeleton" style={{ width: 48, height: 10, borderRadius: 4 }} />
+                    <span className="app-skeleton" style={{ width: i === 2 ? 110 : 56, height: 20, borderRadius: 4 }} />
+                  </div>
+                ))
+              ) : (
+                <>
+                  <Stat label="Customer" value={String(h.CustCode ?? '-')} />
+                  <Stat label="Orders" value={<>{ordersCount.toLocaleString()}<span className="od-stat__unit">docs</span></>} />
+                  <Stat wide label="Total Qty" value={<>{fQty(headerTotalQty)}<span className="od-stat__unit">pcs</span></>} />
+                  <Stat wide minor label="Amount (USD)" value={`$${fAmt(displayAmount)}`} />
+                </>
+              )}
+            </div>
 
-      {/* -- Main Content: Excel-style grid table -- */}
-      <div className="order-detail-table-region" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'auto' }}>
-        {loading ? (
-          <OrderDetailLoading />
-        ) : lines.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '64px 24px', color: 'var(--color-text-tertiary)' }}>
-            <Package size={28} style={{ margin: '0 auto 14px', opacity: 0.35 }} />
-            <div style={{ fontSize: '1rem', fontWeight: 700 }}>No item data available</div>
-            <div style={{ fontSize: '0.75rem', marginTop: '4px', opacity: 0.6 }}>Try adjusting the status filter or search keywords</div>
+            {dateFrom && dateTo && (
+              <div className="od-stat">
+                <span className="od-label">Date range (from PO Tracker)</span>
+                <span className="od-range">{dateFrom} → {dateTo}</span>
+              </div>
+            )}
+
+            {sharedColumns.some(c => c.key !== 'CustCode') && (
+              <div className="od-shared">
+                <span className="od-label">Same for all lines</span>
+                {sharedColumns.filter(c => c.key !== 'CustCode').map(c => (
+                  <div key={c.key} className="od-shared__row">
+                    <span className="od-shared__label">{c.label}</span>
+                    <span className="od-shared__value">{c.value}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Pending by process: tick to keep only lines with a quantity in every ticked process (legacy behavior) */}
+            <div className="od-process">
+              <div className="od-process__head">
+                <span className="od-label">Pending by process</span>
+                {activeProcessFilters.length > 0 && (
+                  <button type="button" className="od-process__clear" onClick={() => setActiveProcessFilters([])}>Clear</button>
+                )}
+              </div>
+              <div className="od-process__list">
+                {processSummaries.map(p => {
+                  const isActive = activeProcessFilters.includes(p.key);
+                  return (
+                    <label key={p.key} className={`od-process__item${isActive ? ' is-on' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={isActive}
+                        onChange={(e) => {
+                          if (e.target.checked) setActiveProcessFilters(prev => [...prev, p.key]);
+                          else setActiveProcessFilters(prev => prev.filter(k => k !== p.key));
+                        }}
+                      />
+                      <span className="od-process__name">{p.label}</span>
+                      <span className={`od-process__sum${p.sum < 0 ? ' is-neg' : ''}`}>{p.sum.toLocaleString()}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
           </div>
-        ) : (
-          <OrderLineTable
-            lines={lines}
-            visibleKeys={visibleKeys}
-            onRowClick={(line, index) => setSelectedLine({ line, index })}
-          />
-        )}
+        </aside>
+
+        <section className="od-main">
+          <div className="od-toolbar">
+            <div className="od-toolbar__group">
+              <div className="od-toolbar__field">
+                <span className="od-label">View</span>
+                <ErpSegmentedControl<string>
+                  ariaLabel="Column view"
+                  value={activePreset ?? ''}
+                  onChange={(v) => applyPreset(v as ColumnPreset)}
+                  options={PRESET_BUTTONS.map(t => ({ value: t.key, label: t.label.replace(' View', '').replace(' Details', '') }))}
+                />
+              </div>
+              <div className="od-toolbar__field">
+                <span className="od-label">Filter</span>
+                <UnifiedFilter
+                  status={statusFilter}
+                  prefix={prefixFilter}
+                  onChange={updateCombinedFilter}
+                />
+              </div>
+            </div>
+            <div className="od-toolbar__group">
+              <div className="od-search">
+                <Search size={15} />
+                <input
+                  type="text"
+                  placeholder="Search items, metals, plating..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  aria-label="Search lines"
+                />
+              </div>
+              <ErpButton variant="secondary" icon={<Layers size={14} />} onClick={() => setShowColPicker(true)}>
+                Columns
+              </ErpButton>
+            </div>
+          </div>
+
+          {error && (
+            <div className="od-error"><AlertTriangle size={16} /> {error}</div>
+          )}
+
+          <div className="od-table-region">
+            {loading ? (
+              <OrderDetailLoading />
+            ) : lines.length === 0 ? (
+              <div className="od-empty">
+                <Package size={28} style={{ margin: '0 auto 14px', opacity: 0.35 }} />
+                <div style={{ fontSize: 'var(--erp-text-section)', fontWeight: 700 }}>No item data available</div>
+                <div style={{ fontSize: 'var(--erp-text-control)', marginTop: '4px' }}>Try adjusting the status filter, the process ticks or the search</div>
+              </div>
+            ) : (
+              <OrderLineTable
+                lines={lines}
+                visibleKeys={visibleKeys}
+                hiddenKeys={sharedColumns.map(c => c.key)}
+                onRowClick={(line, index) => setSelectedLine({ line, index })}
+              />
+            )}
+          </div>
+        </section>
       </div>
-
-
 
       {/* View Columns Modal */}
       <OrderDetailCustomViewModal

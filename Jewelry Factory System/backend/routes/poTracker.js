@@ -471,6 +471,7 @@ router.get('/group/:cust/:addr/:kind/:mat/:duedate', async (req, res) => {
       const p = computePendingProcessQuantities(r, false);
       return {
         OrdNo: r.OrdNo, LineNo: r.OrdLineNo, ItemNo: r.ItemNo,
+        OrdKind: r.OrdKind, // NEW = New Order, anything else (REP) = Replen; shown in the Detail panel
         ItemDesc: r.ItemDesc, ItemMat: r.ItemMat, ItemSize: r.ItemSize,
         Stone: r.ItemStone, Plating: r.ItemPlate, CustItem: r.ItemCust,
         OrdRemark: r.ItemRemark,
@@ -586,6 +587,7 @@ router.get('/by-po/:poNo', async (req, res) => {
       const p = computePendingProcessQuantities(r, true);
       return {
         OrdNo: r.OrdNo, LineNo: r.OrdLineNo, ItemNo: r.ItemNo,
+        OrdKind: r.OrdKind, // NEW = New Order, anything else (REP) = Replen; shown in the Detail panel
         ItemDesc: r.ItemDesc, ItemMat: r.ItemMat, ItemSize: r.ItemSize,
         Stone: r.Stone, Plating: r.Plating, CustItem: r.CustItem,
         OrdRemark: r.OrdRemark,
@@ -719,6 +721,7 @@ router.get('/:ordNo', async (req, res) => {
       const p = computePendingProcessQuantities(r, false);
       return {
         OrdNo: r.OrdNo, LineNo: r.OrdLineNo, ItemNo: r.ItemNo,
+        OrdKind: r.OrdKind, // NEW = New Order, anything else (REP) = Replen; shown in the Detail panel
         ItemDesc: r.ItemDesc, ItemMat: r.ItemMat, ItemSize: r.ItemSize,
         Stone: r.ItemStone, Plating: r.ItemPlate, CustItem: r.ItemCust,
         OrdRemark: r.ItemRemark,

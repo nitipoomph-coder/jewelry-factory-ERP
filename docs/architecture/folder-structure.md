@@ -105,7 +105,8 @@ gemstone-lifecycle-management/
     │       │   │   ├── CustomerReportFilters.tsx # Customer report filter panel
     │       │   │   └── CustomerReportTable.tsx   # Customer report matrix table
     │       │   ├── ui/
-    │       │   │   └── CustomSelect.tsx     # ⭐ Shared custom dropdown (SSOT)
+    │       │   │   ├── CustomSelect.tsx     # ⭐ Shared custom dropdown (SSOT)
+    │       │   │   └── usePhotoHoverPreview.tsx # Shared 260 px item-photo preview on hover (PO Tracker + Order Detail)
     │       │   └── navigation/
     │       │       └── NavGroup.tsx         # Collapsible nav group component
     │       │
@@ -131,6 +132,7 @@ gemstone-lifecycle-management/
     │       │   ├── SalesCustomerGroupDetail.tsx     # ✅ Order List (orders behind a Matrix group / customer)
     │       │   ├── OrderList.css               # Order List layout (flat surface, breakdowns, table)
     │       │   ├── OrderDetailPage.tsx         # Order detail (by ord/po/group)
+    │       │   ├── OrderDetail.css             # Order detail layout: left summary panel (collapsible) + table
     │       │   ├── ProductionSummaryPage.tsx   # ⭐ Production Summary (chart + table, period-aware)
     │       │   ├── ProductionForecastPage.tsx  # Production Forecast (wrapper)
     │       │   ├── FBEOrderTrackPage.tsx       # ⭐ FBE 17-step order tracker

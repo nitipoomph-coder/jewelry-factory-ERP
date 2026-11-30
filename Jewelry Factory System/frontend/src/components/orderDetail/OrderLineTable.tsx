@@ -1,41 +1,54 @@
 // src/components/orderDetail/OrderLineTable.tsx
-// Excel-style grid replacing the old per-line "card" stack: rows = order lines, columns = the
-// shared registry filtered by visibleKeys. Sticky left columns (No./Photo/Item No.) approximate
-// Excel's freeze-pane behavior while the production columns scroll horizontally.
-// TODO: column sort if requested — not built in this pass, wasn't present in the old card view.
+// Excel-style grid: rows = order lines, columns = the shared registry filtered by visibleKeys.
 // Column widths: hooks/useColumnWidths (drag changes only the <col>, so the body is not re-rendered
 // on every pointer move; widths are remembered per user). No transitions on rows / cells.
+// 2026-11-30 (flat like the PO Tracker):
+// - no line between every column, only where the column group changes; no zebra stripes
+// - columns keep the registry order (same as Excel and the Columns list); Order No. is pinned on the left
+// - columns whose value is the same on every line are hidden here (hiddenKeys, shown once in the page panel)
+// - the photo shows the whole piece (contain) with a larger preview on hover
+// - bold only for Order No., Item No., Qty and Balance
 import { useMemo } from 'react';
 import { Image as ImageIcon } from 'lucide-react';
 import { ORDER_DETAIL_COLUMNS, type OrderDetailColumn } from '../../config/orderDetailColumns';
 import { formatColumnValue } from './format';
 import { psPhotoUrl, attachPhotoFallback } from '../../utils/photoUrl';
 import { useColumnWidths } from '../../hooks/useColumnWidths';
+import { usePhotoHoverPreview } from '../ui/usePhotoHoverPreview';
 
-const DEFAULT_WIDTHS: Record<string, number> = Object.fromEntries(ORDER_DETAIL_COLUMNS.map(c => [c.key, c.width]));
+// Narrower photo column than the registry's 130 (Excel keeps its own width); a dragged width still wins
+const DEFAULT_WIDTHS: Record<string, number> = {
+  ...Object.fromEntries(ORDER_DETAIL_COLUMNS.map(c => [c.key, c.width])),
+  _photo: 64,
+};
+const PINNED_KEYS = ['OrdNo'];
+const BOLD_KEYS = new Set(['OrdNo', 'ItemNo', 'Qty', 'BalQty']);
 
-// รูปดึงfrom network path (ps ก่อน, onError fallback ไป cad, ถ้าไม่มีทั้งคู่จะซ่อนรูปเผยไอคอน placeholder ด้านหลัง)
-// วางไอคอนเป็น layer ด้านหลัง + <img> ทับด้านบน (key={itemNo} รีเซ็ตทุกครั้งที่สลับ item) — ไม่ต้องใช้ state/effect
+// Photo from the network share (PS); if missing the image hides and the icon behind it shows.
 function PhotoThumbCell({ line, onPhotoClick }: { line: Record<string, unknown>, onPhotoClick?: (itemNo: string) => void }) {
   const itemNo = line.ItemNo as string | undefined;
+  const hover = usePhotoHoverPreview(itemNo);
 
   return (
     <div
       onClick={(e) => {
         if (itemNo && onPhotoClick) {
           e.stopPropagation();
+          hover.close();
           onPhotoClick(itemNo);
         }
       }}
+      onMouseEnter={hover.onMouseEnter}
+      onMouseLeave={hover.onMouseLeave}
       style={{
-      position: 'relative',
-      width: 60, height: 35, borderRadius: 2, overflow: 'hidden', margin: '0 auto',
-      background: 'var(--color-surface-1)', border: '1px solid var(--color-border-light)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-      boxShadow: '0 1px 3px color-mix(in srgb, var(--color-surface-900) 5%, transparent)',
-      cursor: (itemNo && onPhotoClick) ? 'pointer' : 'default'
-    }}>
-      <ImageIcon size={20} style={{ color: 'var(--color-text-quaternary)', position: 'absolute' }} />
+        position: 'relative',
+        width: 44, height: 32, borderRadius: 3, overflow: 'hidden', margin: '0 auto',
+        background: 'var(--color-ui-surface)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+        cursor: itemNo ? 'zoom-in' : 'default',
+      }}
+    >
+      <ImageIcon size={16} style={{ color: 'var(--color-text-quaternary)', position: 'absolute' }} />
       {itemNo && (
         <img
           key={itemNo}
@@ -43,9 +56,10 @@ function PhotoThumbCell({ line, onPhotoClick }: { line: Record<string, unknown>,
           alt="item"
           loading="lazy"
           onError={(e) => attachPhotoFallback(e, itemNo)}
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain' }}
         />
       )}
+      {hover.preview}
     </div>
   );
 }
@@ -53,39 +67,51 @@ function PhotoThumbCell({ line, onPhotoClick }: { line: Record<string, unknown>,
 interface OrderLineTableProps {
   lines: Record<string, unknown>[];
   visibleKeys: string[];
+  /** Columns left out of the table because every line has the same value (the page shows them once). */
+  hiddenKeys?: string[];
   onRowClick: (line: Record<string, unknown>, index: number) => void;
   onPhotoClick?: (itemNo: string) => void;
 }
 
-// หัวตารางแบบ solid (เข้าชุดกับ PO Tracker list — ใช้ theme design tokens)
-// userInput = คอลัมน์กลุ่ม remark (ข้อมูลที่ผู้ใช้คีย์เอง) → พื้นอำพันเหมือน list
-const headerCellStyle = (sticky: boolean, left: number, userInput = false): React.CSSProperties => ({
+// Header like the PO Tracker list (theme tokens). userInput = remark columns (typed by users) → amber.
+const headerCellStyle = (userInput: boolean, groupStart: boolean, pinned: boolean, lastPinned: boolean): React.CSSProperties => ({
   background: userInput
-    ? 'color-mix(in srgb, var(--color-warning-500) 16%, var(--color-surface-1))'
-    : 'var(--color-surface-1)',
-  padding: '6px 8px',
-  fontSize: '0.65rem',
-  fontWeight: 800,
+    ? 'color-mix(in srgb, var(--color-warning-500) 16%, var(--color-ui-raised))'
+    : 'var(--color-ui-raised)',
+  padding: '8px',
+  fontSize: 'var(--erp-text-dense)',
+  fontWeight: 900,
   color: 'var(--color-text-primary)',
   borderBottom: '1px solid var(--color-border-strong)',
-  borderRight: '1px solid var(--color-border-light)',
+  borderLeft: groupStart ? '1px solid var(--color-border-light)' : undefined,
   textTransform: 'capitalize',
-  letterSpacing: '0.02em',
+  letterSpacing: 0,
   fontFamily: 'var(--font-body)',
   position: 'sticky',
   top: 0,
-  left: sticky ? left : undefined,
-  zIndex: sticky ? 31 : 30,
+  zIndex: pinned ? 32 : 30,
+  boxShadow: lastPinned ? 'var(--shadow-pinned)' : undefined,
   whiteSpace: 'nowrap',
 });
 
-export default function OrderLineTable({ lines, visibleKeys, onRowClick, onPhotoClick }: OrderLineTableProps) {
-  const visibleCols = useMemo(
-    () => ORDER_DETAIL_COLUMNS.filter((c) => c.locked || visibleKeys.includes(c.key)),
-    [visibleKeys],
-  );
-  const { tableRef, colRef, getWidth, tableStyle, handleProps } = useColumnWidths(
-    'order-detail-lines', DEFAULT_WIDTHS, { minWidth: 40, keys: visibleCols.map(c => c.key) },
+export default function OrderLineTable({ lines, visibleKeys, hiddenKeys, onRowClick, onPhotoClick }: OrderLineTableProps) {
+  const hiddenSig = (hiddenKeys ?? []).join('|');
+  const visibleCols = useMemo(() => {
+    const hidden = new Set(hiddenSig ? hiddenSig.split('|') : []);
+    // Registry order (Order No. is first, so the pinned column is always on the left)
+    const ordered = ORDER_DETAIL_COLUMNS.filter((c) => (c.locked || visibleKeys.includes(c.key)) && !hidden.has(c.key));
+    const lastPinnedKey = [...PINNED_KEYS].reverse().find(k => ordered.some(c => c.key === k));
+    return ordered.map((c, i) => ({
+      ...c,
+      pinned: PINNED_KEYS.includes(c.key),
+      lastPinned: c.key === lastPinnedKey,
+      // A thin vertical line only where the group changes, and never right after the pinned shadow
+      groupStart: i > 0 && !PINNED_KEYS.includes(c.key) && !PINNED_KEYS.includes(ordered[i - 1].key) && ordered[i - 1].group !== c.group,
+    }));
+  }, [visibleKeys, hiddenSig]);
+
+  const { tableRef, colRef, getWidth, tableStyle, stickyClass, handleProps } = useColumnWidths(
+    'order-detail-lines', DEFAULT_WIDTHS, { minWidth: 40, keys: visibleCols.map(c => c.key), stickyKeys: PINNED_KEYS },
   );
 
   const renderCell = (col: OrderDetailColumn, line: Record<string, unknown>, rowIdx: number) => {
@@ -101,7 +127,7 @@ export default function OrderLineTable({ lines, visibleKeys, onRowClick, onPhoto
   };
 
   return (
-    <div className="custom-scrollbar order-line-table-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto', position: 'relative', borderLeft: '1px solid var(--color-border-strong)' }}>
+    <div className="custom-scrollbar order-line-table-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto', position: 'relative' }}>
       <table ref={tableRef} style={{ borderCollapse: 'separate', borderSpacing: 0, tableLayout: 'fixed', fontFamily: 'var(--font-body)', ...tableStyle }}>
         <colgroup>
           {visibleCols.map((col) => (
@@ -111,7 +137,11 @@ export default function OrderLineTable({ lines, visibleKeys, onRowClick, onPhoto
         <thead>
           <tr>
             {visibleCols.map((col) => (
-              <th key={col.key} style={{ ...headerCellStyle(false, 0, col.group === 'remark'), overflow: 'hidden', textOverflow: 'ellipsis', textAlign: col.align }}>
+              <th
+                key={col.key}
+                className={col.pinned ? stickyClass(col.key) : undefined}
+                style={{ ...headerCellStyle(col.group === 'remark', col.groupStart, col.pinned, col.lastPinned), overflow: 'hidden', textOverflow: 'ellipsis', textAlign: col.align }}
+              >
                 {col.label}
                 <div
                   className="col-resizer"
@@ -135,11 +165,7 @@ export default function OrderLineTable({ lines, visibleKeys, onRowClick, onPhoto
         <tbody>
           {lines.map((line, i) => {
             const isClosed = line.CloseStatus === 'Y';
-            const rowBg = isClosed
-              ? 'var(--color-surface-2)'
-              : i % 2 === 0
-                ? 'var(--color-surface-0)'
-                : 'var(--color-table-row-alt)';
+            const rowBg = isClosed ? 'var(--color-surface-2)' : 'var(--color-ui-canvas)';
             return (
               <tr
                 key={i}
@@ -155,13 +181,18 @@ export default function OrderLineTable({ lines, visibleKeys, onRowClick, onPhoto
                   return (
                     <td
                       key={col.key}
+                      className={col.pinned ? `order-line-pinned ${stickyClass(col.key)}` : undefined}
                       style={{
                         background: bg,
-                        padding: '3px 6px', fontSize: '0.65rem', fontWeight: (col.key === 'BalQty' || col.key === 'ItemNo') ? 800 : 500,
-                        color: (col.locked && col.key !== 'OrdNo' && col.key !== 'CustCode' && col.key !== 'ItemNo' && col.key !== 'Qty') ? 'var(--color-text-secondary)' : 'var(--color-text-primary)',
+                        padding: '4px 8px', fontSize: 'var(--erp-text-control)', fontWeight: BOLD_KEYS.has(col.key) ? 800 : 500,
+                        color: 'var(--color-text-primary)',
                         textAlign: col.align,
-                        borderBottom: '1px solid var(--color-border-strong)',
-                        borderRight: '1px solid var(--color-border-light)',
+                        borderBottom: '1px solid var(--color-border-light)',
+                        borderLeft: col.groupStart ? '1px solid var(--color-border-light)' : undefined,
+                        // Only pinned cells are positioned (a stacking context on every cell slows resize / hover)
+                        position: col.pinned ? 'sticky' : undefined,
+                        zIndex: col.pinned ? 15 : undefined,
+                        boxShadow: col.lastPinned ? 'var(--shadow-pinned)' : undefined,
                         whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
                       }}
                     >
@@ -177,7 +208,7 @@ export default function OrderLineTable({ lines, visibleKeys, onRowClick, onPhoto
 
       <style>{`
         .order-line-row:hover td {
-          background: color-mix(in srgb, var(--color-brand-500), transparent 90%) !important;
+          background: color-mix(in srgb, var(--color-brand-500) 10%, var(--color-ui-canvas)) !important;
         }
         .col-resizer:hover,
         .col-resizer[data-active='true'],
