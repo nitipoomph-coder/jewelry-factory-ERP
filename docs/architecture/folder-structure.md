@@ -86,7 +86,8 @@ gemstone-lifecycle-management/
     │       │   │   ├── orderTracking/
     │       │   │   │   └── OrderTrackStepper.tsx        # FBE 17-step stepper
     │       │   │   ├── poTracker/
-    │       │   │   │   └── OrderTable.tsx               # PO Tracker table (legacy path)
+    │       │   │   │   ├── OrderTable.tsx               # PO Tracker table (legacy path)
+    │       │   │   │   └── ViewPickerMenu.tsx/.css      # Row-click menu: open the Detail as Production / Sales / All columns
     │       │   │   ├── fbeOrderTrack/                   # FBE order tracking components
     │       │   │   └── topAnalytics/                    # Top analytics components
     │       │   ├── period/

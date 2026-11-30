@@ -1,251 +1,16 @@
 // src/components/dashboard/poTracker/OrderTable.tsx
 // Performance rules (see docs/debug-history.md, 2026-11-24): no transitions or animations on rows /
 // cells, and column widths come only from <col> elements so a resize drag never re-renders the body.
-import { useState, useMemo } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronRight, BarChart2, DollarSign, Layers, Package, X } from 'lucide-react';
+import { useState, useMemo, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Package } from 'lucide-react';
 import { type OrderSummary } from '../../../services/orderAPI';
 import type { ColumnWidths } from '../../../hooks/useColumnWidths';
 import { MASTER_COLS, PINNED_KEYS, getActiveColumnKeys, USER_INPUT_HEAD_BG, USER_INPUT_KEYS, PENDING_QTY_KEYS, PENDING_QTY_HEAD_BG, METRICS_KEYS, METRICS_HEAD_BG, METRICS_BG, COLUMN_GROUPS } from './orderTableConfig';
 import './POTracker.css';
+import { ViewPickerMenu, type DetailView } from './ViewPickerMenu';
 
 const PINNED_SET = new Set(PINNED_KEYS);
-
-
-// ─── View Selection Popup ─────────────────────────────────────────────────────
-type ViewMode = 'sales' | 'prod' | 'all';
-
-interface ViewPickerProps {
-  order: OrderSummary;
-  onClose: () => void;
-  onSelect: (view: ViewMode) => void;
-}
-
-const VIEW_OPTIONS: {
-  key: ViewMode;
-  label: string;
-  sub: string;
-  icon: React.ReactNode;
-}[] = [
-    {
-      key: 'sales',
-      label: 'Sales Perspective',
-      sub: 'Pricing, quantity, and total amount insights',
-      icon: <DollarSign size={20} />,
-    },
-    {
-      key: 'prod',
-      label: 'Production Tracker',
-      sub: 'Real-time production status and workflow tracking',
-      icon: <BarChart2 size={20} />,
-    },
-    {
-      key: 'all',
-      label: 'Unified View',
-      sub: 'Full dataset with all columns for deep-dive analysis',
-      icon: <Layers size={20} />,
-    },
-  ];
-
-function ViewPickerModal({ order, onClose, onSelect }: ViewPickerProps) {
-  const [hovered, setHovered] = useState<ViewMode | null>(null);
-
-  const handleBackdrop = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.target === e.currentTarget) onClose();
-  };
-
-  return (
-    <>
-      <div
-        onClick={handleBackdrop}
-        style={{
-          position: 'fixed', inset: 0, zIndex: 9998,
-          background: 'var(--color-overlay-scrim-soft)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          animation: 'modalFadeIn 0.3s ease-out forwards',
-        }}
-      >
-        <div
-          style={{
-            background: 'var(--color-surface-0)',
-            borderRadius: '8px',
-            boxShadow: 'var(--shadow-modal)',
-            width: '480px',
-            maxWidth: '95vw',
-            overflow: 'hidden',
-            animation: 'modalSlideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards',
-          }}
-        >
-          {/* ─── Premium Header ─── */}
-          <div style={{
-            padding: '40px 40px 32px',
-            textAlign: 'center',
-            position: 'relative',
-            background: 'var(--color-surface-0)',
-          }}>
-            <button
-              onClick={onClose}
-              style={{
-                position: 'absolute', top: '24px', right: '24px',
-                background: 'var(--color-surface-2)', border: 'none', borderRadius: '8px',
-                width: 36, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                cursor: 'pointer', color: 'var(--color-text-tertiary)',
-                transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-              }}
-              onMouseEnter={e => {
-                e.currentTarget.style.background = 'var(--color-danger-500)';
-                e.currentTarget.style.color = 'var(--color-overlay-text)';
-              }}
-              onMouseLeave={e => {
-                e.currentTarget.style.background = 'var(--color-surface-2)';
-                e.currentTarget.style.color = 'var(--color-text-tertiary)';
-              }}
-            >
-              <X size={20} />
-            </button>
-
-            <div style={{
-              display: 'inline-flex', padding: '6px 14px', borderRadius: '100px',
-              background: 'color-mix(in srgb, var(--color-brand-500), transparent 90%)',
-              color: 'var(--color-brand-600)',
-              fontSize: '0.7rem', fontWeight: 800, letterSpacing: '0.1em',
-              textTransform: 'capitalize', marginBottom: '24px',
-              border: '1px solid color-mix(in srgb, var(--color-brand-500), transparent 80%)'
-            }}>
-              Select Intelligence View
-            </div>
-
-            <h3 style={{
-              fontSize: '1.25rem', fontWeight: 900, color: 'var(--color-text-primary)',
-              fontFamily: 'var(--font-display)', margin: '0 0 8px',
-              letterSpacing: '-0.03em', lineHeight: 1.1
-            }}>
-              {order.PONo || 'NO PO'}
-            </h3>
-
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(2, 1fr)',
-              gap: '12px 24px',
-              marginTop: '32px',
-              textAlign: 'left',
-              background: 'var(--color-surface-1)',
-              padding: '20px 24px',
-              borderRadius: '8px',
-              border: '1px solid var(--color-border-light)',
-            }}>
-              {/* Row 1: Customer & Material */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <span style={{ fontSize: '0.62rem', fontWeight: 800, color: 'var(--color-text-tertiary)', textTransform: 'capitalize', letterSpacing: '0.05em' }}>Customer</span>
-                <span style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--color-text-primary)' }}>{order.CustCode || '-'}</span>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <span style={{ fontSize: '0.62rem', fontWeight: 800, color: 'var(--color-text-tertiary)', textTransform: 'capitalize', letterSpacing: '0.05em' }}>Material</span>
-                <span style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--color-text-primary)' }}>{order.OrdMat || '-'}</span>
-              </div>
-              {/* Row 2: PO No & Order Kind */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', borderTop: '1px solid var(--color-border-light)', paddingTop: '12px' }}>
-                <span style={{ fontSize: '0.62rem', fontWeight: 800, color: 'var(--color-text-tertiary)', textTransform: 'capitalize', letterSpacing: '0.05em' }}>PO Number</span>
-                <span style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--color-brand-600)' }}>{order.PONo || '-'}</span>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', borderTop: '1px solid var(--color-border-light)', paddingTop: '12px' }}>
-                <span style={{ fontSize: '0.62rem', fontWeight: 800, color: 'var(--color-text-tertiary)', textTransform: 'capitalize', letterSpacing: '0.05em' }}>Status</span>
-                {order.OrdKind && (
-                  <span style={{
-                    fontSize: '0.75rem', fontWeight: 800,
-                    color: 'var(--color-text-secondary)',
-                    background: 'var(--color-ui-raised)',
-                    padding: '2px 8px', borderRadius: '6px', alignSelf: 'flex-start'
-                  }}>
-                    {order.OrdKind}
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* ─── Options List ─── */}
-          <div style={{ padding: '0 32px 32px' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {VIEW_OPTIONS.map((opt) => (
-                <button
-                  key={opt.key}
-                  onMouseEnter={() => setHovered(opt.key)}
-                  onMouseLeave={() => setHovered(null)}
-                  onClick={() => onSelect(opt.key)}
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: '20px',
-                    padding: '16px 20px', borderRadius: '8px',
-                    background: hovered === opt.key ? 'var(--color-brand-50)' : 'transparent',
-                    border: '1px solid',
-                    borderColor: hovered === opt.key ? 'var(--color-brand-500)' : 'transparent',
-                    cursor: 'pointer', transition: 'background-color 0.2s ease, border-color 0.2s ease',
-                    textAlign: 'left', position: 'relative', overflow: 'hidden'
-                  }}
-                >
-                  <div style={{
-                    width: '44px', height: '44px', borderRadius: '8px',
-                    background: 'var(--color-brand-50)',
-                    color: 'var(--color-brand-600)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    transition: 'color 0.2s ease, background-color 0.2s ease'
-                  }}>
-                    {opt.icon}
-                  </div>
-
-                  <div style={{ flex: 1 }}>
-                    <div style={{
-                      fontSize: '1rem', fontWeight: 800,
-                      color: hovered === opt.key ? 'var(--color-text-primary)' : 'var(--color-text-secondary)',
-                      marginBottom: '2px', transition: 'color 0.2s'
-                    }}>
-                      {opt.label}
-                    </div>
-                    <div style={{
-                      fontSize: '0.78rem', color: 'var(--color-text-tertiary)',
-                      fontWeight: 500, lineHeight: 1.4
-                    }}>
-                      {opt.sub}
-                    </div>
-                  </div>
-
-                  <ChevronRight
-                    size={18}
-                    style={{
-                      color: 'var(--color-text-quaternary)',
-                      transform: hovered === opt.key ? 'translateX(0)' : 'translateX(-8px)',
-                      opacity: hovered === opt.key ? 1 : 0,
-                      transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)'
-                    }}
-                  />
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* ─── Premium Footer ─── */}
-          <div style={{
-            padding: '16px', textAlign: 'center',
-            background: 'var(--color-surface-1)',
-            borderTop: '1px solid var(--color-border-light)',
-          }}>
-            <div style={{ fontSize: '0.65rem', fontWeight: 700, color: 'var(--color-text-tertiary)', letterSpacing: '0.05em' }}>
-              ESC TO DISMISS • INTEL-VIEW SYSTEM v2.0
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <style>{`
-        @keyframes modalFadeIn { from { opacity: 0; } to { opacity: 1; } }
-        @keyframes modalSlideUp {
-          from { opacity: 0; transform: translateY(40px) scale(0.95); }
-          to { opacity: 1; transform: translateY(0) scale(1); }
-        }
-      `}</style>
-    </>
-  );
-}
 
 
 // ─── Column groups ────────────────────────────────────────────────────────────
@@ -310,9 +75,9 @@ export default function OrderTable({
   /** From useColumnWidths (owned by the page, which also shows the Reset Columns button). */
   columnWidths: ColumnWidths;
 }) {
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const [pickerOrder, setPickerOrder] = useState<OrderSummary | null>(null);
+  // Row menu: the clicked row and the mouse position the menu opens at
+  const [picker, setPicker] = useState<{ order: OrderSummary; x: number; y: number } | null>(null);
   const { tableRef, colRef, getWidth, tableStyle, stickyClass, handleProps } = columnWidths;
 
   const activeCols = useMemo(
@@ -326,44 +91,44 @@ export default function OrderTable({
     [visibleKeys],
   );
 
-  const handleRowClick = (order: OrderSummary) => {
-    setPickerOrder(order);
+  const handleRowClick = (order: OrderSummary, e: React.MouseEvent) => {
+    setPicker({ order, x: e.clientX, y: e.clientY });
   };
+  const closePicker = useCallback(() => setPicker(null), []);
 
-  const handleViewSelect = (view: ViewMode) => {
-    if (!pickerOrder) return;
-    setPickerOrder(null);
-
+  // Detail link for the picked row in a given view (same route and query as before)
+  const pickedOrder = picker?.order;
+  const detailHref = useCallback((view: DetailView) => {
+    if (!pickedOrder) return '/po-tracker';
+    const query = new URLSearchParams();
     const dateFrom = searchParams.get('dateFrom') || '';
     const dateTo = searchParams.get('dateTo') || '';
     const dateType = searchParams.get('dateType') || '';
     const status = searchParams.get('status') || 'Pending';
-
-    const query = new URLSearchParams();
     if (dateFrom) query.append('dateFrom', dateFrom);
     if (dateTo) query.append('dateTo', dateTo);
     if (dateType) query.append('dateType', dateType);
     if (status) query.append('status', status);
     query.append('view', view);
-
-    query.append('po', pickerOrder.PONo || '');
+    query.append('po', pickedOrder.PONo || '');
     const path = [
-      pickerOrder.CustCode || '-',
-      encodeURIComponent(pickerOrder.ShipTo || '-'),
-      encodeURIComponent(pickerOrder.OrdKind || '-'),
-      encodeURIComponent(pickerOrder.OrdMat || '-'),
-      encodeURIComponent(pickerOrder.CustDueDate || '-')
+      pickedOrder.CustCode || '-',
+      encodeURIComponent(pickedOrder.ShipTo || '-'),
+      encodeURIComponent(pickedOrder.OrdKind || '-'),
+      encodeURIComponent(pickedOrder.OrdMat || '-'),
+      encodeURIComponent(pickedOrder.CustDueDate || '-')
     ].join('/');
-    navigate(`/po-tracker/group/${path}?${query.toString()}`);
-  };
+    return `/po-tracker/group/${path}?${query.toString()}`;
+  }, [pickedOrder, searchParams]);
 
   return (
     <>
-      {pickerOrder && (
-        <ViewPickerModal
-          order={pickerOrder}
-          onClose={() => setPickerOrder(null)}
-          onSelect={handleViewSelect}
+      {picker && (
+        <ViewPickerMenu
+          title={picker.order.PONo || picker.order.OrdNo || 'this order'}
+          anchor={picker}
+          hrefFor={detailHref}
+          onClose={closePicker}
         />
       )}
 
@@ -430,8 +195,8 @@ export default function OrderTable({
             ) : data.map((o, i) => (
               <tr
                 key={o.OrdNo + i}
-                onClick={() => handleRowClick(o)}
-                className="table-row-hover"
+                onClick={(e) => handleRowClick(o, e)}
+                className={picker?.order === o ? 'table-row-hover is-picked' : 'table-row-hover'}
                 style={{
                   cursor: 'pointer',
                   background: 'transparent',
@@ -495,6 +260,16 @@ export default function OrderTable({
         .table-row-hover:hover td.pinned-col {
           color: var(--color-text-primary) !important;
           background: color-mix(in srgb, var(--color-brand-500) 4%, var(--color-ui-canvas)) !important;
+        }
+        /* Row whose menu is open: stays marked while the mouse moves to the menu */
+        .table-row-hover.is-picked {
+          box-shadow: inset 4px 0 0 var(--color-brand-500);
+        }
+        .table-row-hover.is-picked td:not(.pinned-col) {
+          background: color-mix(in srgb, var(--color-brand-500) 12%, transparent) !important;
+        }
+        .table-row-hover.is-picked td.pinned-col {
+          background: color-mix(in srgb, var(--color-brand-500) 12%, var(--color-ui-canvas)) !important;
         }
 
 

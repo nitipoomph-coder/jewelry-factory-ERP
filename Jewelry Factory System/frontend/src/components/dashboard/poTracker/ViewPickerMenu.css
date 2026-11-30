@@ -1,0 +1,87 @@
+/* PO Tracker row menu (ViewPickerMenu.tsx): opens under the mouse, no scrim, one flat surface. */
+.po-view-menu {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9000;
+  display: flex;
+  width: 220px;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--color-border-light);
+  border-radius: 8px;
+  background: var(--color-ui-surface);
+  padding: 6px;
+  box-shadow: var(--shadow-dropdown);
+  visibility: hidden; /* shown once placed */
+}
+
+.po-view-menu__title {
+  overflow: hidden;
+  padding: 4px 8px 6px;
+  color: var(--color-text-tertiary);
+  font-size: var(--erp-text-dense);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.po-view-menu__title b {
+  color: var(--color-text-primary);
+  font-weight: 900;
+}
+
+.po-view-menu__item {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  border-radius: 6px;
+  padding: 8px;
+  color: var(--color-text-primary);
+  font-size: var(--erp-text-control);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.po-view-menu__item:hover,
+.po-view-menu__item:focus-visible {
+  background: color-mix(in srgb, var(--color-brand-500) 12%, transparent);
+  outline: none;
+}
+
+.po-view-menu__item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--color-brand-500);
+}
+
+.po-view-menu__icon {
+  display: inline-flex;
+  color: var(--color-text-secondary);
+}
+
+.po-view-menu__item:hover .po-view-menu__icon,
+.po-view-menu__item:focus-visible .po-view-menu__icon {
+  color: var(--color-brand-600);
+}
+
+.po-view-menu__key {
+  min-width: 18px;
+  border: 1px solid var(--color-border-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 5px;
+  color: var(--color-text-tertiary);
+  font-family: var(--font-body);
+  font-size: var(--erp-text-meta);
+  font-weight: 800;
+  text-align: center;
+}
+
+.po-view-menu__hint {
+  margin-top: 4px;
+  border-top: 1px solid var(--color-border-light);
+  padding: 6px 8px 2px;
+  color: var(--color-text-tertiary);
+  font-size: var(--erp-text-meta);
+  font-weight: 600;
+}
