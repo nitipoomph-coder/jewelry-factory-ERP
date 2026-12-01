@@ -388,6 +388,90 @@
   text-align: center;
 }
 
+/* "No lines" message: a filter found nothing (not an error) */
+.od-nolines {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 56px 24px;
+  text-align: center;
+}
+
+.od-nolines__icon {
+  color: var(--color-text-quaternary);
+}
+
+.od-nolines h3 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--erp-text-section);
+  font-weight: 900;
+}
+
+.od-nolines p {
+  max-width: 48ch;
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--erp-text-body);
+}
+
+.od-nolines__groups,
+.od-nolines__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.od-group-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 99px;
+  background: var(--color-ui-surface);
+  padding: 5px 12px;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  font-family: var(--font-body);
+  font-size: var(--erp-text-control);
+  font-weight: 800;
+}
+
+.od-group-chip b {
+  color: var(--color-brand-600);
+  font-variant-numeric: tabular-nums;
+  font-weight: 900;
+}
+
+.od-group-chip:hover:not(:disabled) {
+  border-color: var(--color-brand-500);
+  background: color-mix(in srgb, var(--color-brand-500) 10%, var(--color-ui-surface));
+}
+
+.od-group-chip:focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 2px;
+}
+
+.od-group-chip.is-zero {
+  border-style: dashed;
+  color: var(--color-text-tertiary);
+  cursor: default;
+}
+
+.od-group-chip.is-zero b {
+  color: var(--color-text-tertiary);
+}
+
+.od-group-chip.is-current {
+  border-style: solid;
+  border-color: var(--color-danger-600);
+  color: var(--color-danger-600);
+}
+
 /* ── Narrow: the panel moves above the table, the process list wraps ── */
 @container app-main (max-width: 1120px) {
   .od-layout {

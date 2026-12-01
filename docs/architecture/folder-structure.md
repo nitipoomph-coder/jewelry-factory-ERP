@@ -96,11 +96,11 @@ gemstone-lifecycle-management/
     │       │   │   └── PeriodSetupPanel.tsx             # ⭐ Centralized period filter popover (used across all dashboards)
     │       │   ├── topOrders/                            # Top orders gallery sub-components
     │       │   ├── orderDetail/
-    │       │   │   ├── LineDetailDrawer.tsx      # Order line detail side drawer (with photo tabs)
+    │       │   │   ├── LineDetailDrawer.tsx      # Order line slide-over: photo, remarks edit, fields not in the table
+    │       │   │   ├── LineDetailDrawer.css      # Its flat styles
     │       │   │   ├── OrderLineTable.tsx        # Order lines data table
     │       │   │   ├── PhotoGalleryModal.tsx     # Photo gallery lightbox modal
-    │       │   │   ├── format.ts                 # Number/date formatting utilities
-    │       │   │   └── shared.tsx                # Shared order detail UI components
+    │       │   │   └── format.ts                 # Number/date formatting utilities
     │       │   ├── report/
     │       │   │   ├── CustomerReportFilters.tsx # Customer report filter panel
     │       │   │   └── CustomerReportTable.tsx   # Customer report matrix table

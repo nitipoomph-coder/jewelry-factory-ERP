@@ -128,10 +128,20 @@ export async function fetchOrders(params?: {
   return { ok: json.ok ?? true, data: json.data ?? [], count: json.count ?? 0 };
 }
 
+// A 404 from a detail route means no line matches the filters (status / group) or the key does not
+// exist. The Order Detail page shows a "no lines" message for it instead of a red error.
+export class DetailNotFoundError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DetailNotFoundError';
+  }
+}
+
 // ─── fetchOrderDetail (by OrdNo) ──────────────────────────────────────────────
 export async function fetchOrderDetail(ordNo: string, qsParams?: URLSearchParams): Promise<OrderDetail> {
   const queryStr = qsParams ? `?${qsParams.toString()}` : '';
   const res = await fetchWithAuth(`${BASE_URL}/orders/${encodeURIComponent(ordNo)}${queryStr}`);
+  if (res.status === 404) throw new DetailNotFoundError(`Order "${ordNo}" has no matching lines`);
   if (!res.ok) throw new Error(`API error: ${res.status}`);
   return await res.json();
 }
@@ -154,6 +164,7 @@ export interface OrderDetailByPo {
 export async function fetchOrderByPo(poNo: string, qsParams?: URLSearchParams): Promise<OrderDetailByPo> {
   const queryStr = qsParams ? `?${qsParams.toString()}` : '';
   const res = await fetchWithAuth(`${BASE_URL}/orders/by-po/${encodeURIComponent(poNo)}${queryStr}`);
+  if (res.status === 404) throw new DetailNotFoundError(`PO "${poNo}" has no matching lines`);
   if (!res.ok) throw new Error(`API error ${res.status} — PO "${poNo}" not found`);
   return await res.json();
 }
@@ -163,6 +174,7 @@ export async function fetchOrderByGroup(cust: string, addr: string, kind: string
   const path = [cust, encodeURIComponent(addr), encodeURIComponent(kind), encodeURIComponent(mat), encodeURIComponent(duedate)].join('/');
   const queryStr = qsParams ? `?${qsParams.toString()}` : '';
   const res = await fetchWithAuth(`${BASE_URL}/orders/group/${path}${queryStr}`);
+  if (res.status === 404) throw new DetailNotFoundError('Group has no matching lines');
   if (!res.ok) throw new Error(`API error ${res.status} — Group data not found`);
   return await res.json();
 }

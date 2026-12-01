@@ -472,6 +472,7 @@ router.get('/group/:cust/:addr/:kind/:mat/:duedate', async (req, res) => {
       return {
         OrdNo: r.OrdNo, LineNo: r.OrdLineNo, ItemNo: r.ItemNo,
         OrdKind: r.OrdKind, // NEW = New Order, anything else (REP) = Replen; shown in the Detail panel
+        OrdStatus: r.OrdStatus, CloseStatus: r.CloseStatus, // which Status filters have lines (Detail greys out the empty ones)
         ItemDesc: r.ItemDesc, ItemMat: r.ItemMat, ItemSize: r.ItemSize,
         Stone: r.ItemStone, Plating: r.ItemPlate, CustItem: r.ItemCust,
         OrdRemark: r.ItemRemark,
@@ -588,6 +589,7 @@ router.get('/by-po/:poNo', async (req, res) => {
       return {
         OrdNo: r.OrdNo, LineNo: r.OrdLineNo, ItemNo: r.ItemNo,
         OrdKind: r.OrdKind, // NEW = New Order, anything else (REP) = Replen; shown in the Detail panel
+        OrdStatus: r.OrdStatus, CloseStatus: r.CloseStatus, // which Status filters have lines (Detail greys out the empty ones)
         ItemDesc: r.ItemDesc, ItemMat: r.ItemMat, ItemSize: r.ItemSize,
         Stone: r.Stone, Plating: r.Plating, CustItem: r.CustItem,
         OrdRemark: r.OrdRemark,
@@ -722,6 +724,7 @@ router.get('/:ordNo', async (req, res) => {
       return {
         OrdNo: r.OrdNo, LineNo: r.OrdLineNo, ItemNo: r.ItemNo,
         OrdKind: r.OrdKind, // NEW = New Order, anything else (REP) = Replen; shown in the Detail panel
+        OrdStatus: r.OrdStatus, CloseStatus: r.CloseStatus, // which Status filters have lines (Detail greys out the empty ones)
         ItemDesc: r.ItemDesc, ItemMat: r.ItemMat, ItemSize: r.ItemSize,
         Stone: r.ItemStone, Plating: r.ItemPlate, CustItem: r.ItemCust,
         OrdRemark: r.ItemRemark,
