@@ -24,8 +24,8 @@ SELECT
     
     -- Sales Information
     ISNULL(CUST.SalesName, HD.SalesName) AS SalesName, 
-    EMP.EmpType,      -- [อิงตามระบบเก่า] เพื่อใช้แยกสิทธิ์ว่าเป็น 'SLA', 'SLC', ฯลฯ
-    EMP.SalesLV,      -- [อิงตามระบบเก่า] เพื่อใช้เรียงลำดับใน Dropdown
+    EMP.EmpType,      -- [as in the legacy system] tells the role apart: 'SLA', 'SLC', etc.
+    EMP.SalesLV,      -- [as in the legacy system] sort order in the dropdown
     
     HD.PONo,
     HD.EXNo AS PO2,
@@ -64,7 +64,7 @@ SELECT
     ISNULL(DT.ItemPrice, 0) AS ItemPrice,
     ISNULL(DT.ItemExchAmnt, DT.ItemAmnt) AS ItemAmnt, 
     ISNULL(DT.ExportAmnt, 0) AS ExportAmnt,
-    ISNULL(HD.SumOrdExchAmnt, 0.0) AS SumOrdExchAmnt, -- [อิงตามระบบเก่า] เป็น Field ยอดรวมที่ใช้คิดในหน้ารายปี
+    ISNULL(HD.SumOrdExchAmnt, 0.0) AS SumOrdExchAmnt, -- [as in the legacy system] the total used by the yearly page
 
     -- Order Status
     ISNULL(HD.OrdStatus, 'P') AS OrdStatus,
@@ -81,10 +81,10 @@ WHERE
     -- 1. Exclude cancelled orders
     (ISNULL(HD.OrdStatus, N'') <> 'C') 
     
-    -- 2. Include active customers only (อิงระบบเก่า: GMCust.CustStatus = 'Y')
+    -- 2. Include active customers only (as in the legacy system: GMCust.CustStatus = 'Y')
     AND (ISNULL(CUST.CustStatus, N'Y') = 'Y')
     
-    -- 3. Exclude non-sales orders (อิงระบบเก่า 100%: SUBSTRING(a.OrdNo,1,3) NOT IN ('BBP','BBK',...))
+    -- 3. Exclude non-sales orders (same as the legacy system: SUBSTRING(a.OrdNo,1,3) NOT IN ('BBP','BBK',...))
     AND (SUBSTRING(HD.OrdNo, 1, 3) NOT IN ('BBP','BBK','BBS','BBL','BBT','BBD'))
 
     -- 4. Exclude test, stock and blank POs

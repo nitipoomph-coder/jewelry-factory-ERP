@@ -99,7 +99,7 @@ function SVGLineChart({
   const points1: { x: number; y: number; val: number; label: string }[] = [];
   const points2: { x: number; y: number; val: number; label: string }[] = [];
 
-  const marginX = 40; // ระยะห่างด้านซ้าย-ขวา เพื่อไม่ให้ตัวเลขกราฟจุดแรกandจุดสุดท้ายชนกับแกน Y andขอบขวา
+  const marginX = 40; // left/right margin so the first and last point labels do not hit the Y axis or the right edge
   monthly.forEach((m, i) => {
     const x = paddingLeft + marginX + (i / (N - 1)) * (chartWidth - 2 * marginX);
     

@@ -172,7 +172,7 @@ export function CustomerSalesChart({
     let minTot = Number.MAX_VALUE;
     const keys = monthlySeries === 'group' ? sortedSel : activeYears;
 
-    // หา Max Bar andคำนวณ Total ของแต่ละช่วง
+    // Find the max bar and the total of each period
     chartData.forEach((d: ChartDatum & { _actualTotal?: number }) => {
       let tot = 0;
       keys.forEach(k => {
@@ -190,8 +190,8 @@ export function CustomerSalesChart({
     if (minTot === Number.MAX_VALUE) minTot = 0;
 
     const hasTotalLine = (activeYears.length > 1 || mode === 'monthly');
-    const BAR_ZONE = hasTotalLine ? 0.65 : 0.88; // เมื่อไม่มีเส้น Total ให้แท่งใช้พื้นที่ได้ถึง 88%
-    const TOT_LO = 0.70;   // เส้น Total ลอยระหว่าง 70% ถึง 88%
+    const BAR_ZONE = hasTotalLine ? 0.65 : 0.88; // without the Total line the bars may use up to 88%
+    const TOT_LO = 0.70;   // the Total line floats between 70% and 88%
     const TOT_HI = 0.88;
 
     let calculatedYMax = 100;

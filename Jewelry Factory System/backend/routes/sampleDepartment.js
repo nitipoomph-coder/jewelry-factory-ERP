@@ -8,7 +8,7 @@ const express = require('express');
 const router = express.Router();
 const { getPool, sql } = require('../db');
 
-// รูปเสิร์ฟจาก network path ผ่าน DocumentLayout (/api/photos/ps|cad/:itemNo) — ใช้ ItemNo จาก d.* โดยตรง
+// Photos come from the network path through DocumentLayout (/api/photos/ps|cad/:itemNo), by d.ItemNo
 
 // ─── Table Configuration Helper ───────────────────────────────────────────────
 function getSampleTableConfig(docTypeOrNo) {
@@ -41,7 +41,7 @@ function getSampleTableConfig(docTypeOrNo) {
 
 // ============================================
 // GET /api/sample/documents/:docType
-// รายการเอกสาร SSA หรือ SIM
+// SSA or SIM document list
 // ============================================
 router.get('/documents/:docType', async (req, res) => {
   try {
@@ -109,7 +109,7 @@ router.get('/documents/:docType', async (req, res) => {
 
 // ============================================
 // GET /api/sample/document/:docuNo
-// ดึงรายละเอียดเอกสาร SSA หรือ SIM (header + detail lines)
+// SSA or SIM document detail (header + detail lines)
 // ============================================
 router.get('/document/:docuNo', async (req, res) => {
   try {
@@ -117,7 +117,7 @@ router.get('/document/:docuNo', async (req, res) => {
     const docuNo = req.params.docuNo;
     const config = getSampleTableConfig(docuNo);
 
-    // ดึง Header — SELECT * เพื่อให้ได้ทุกคอลัมน์
+    // Header: SELECT * to get every column
     const headerQuery = await pool.request()
       .input('docuNo', sql.VarChar, docuNo)
       .query(`
@@ -132,7 +132,7 @@ router.get('/document/:docuNo', async (req, res) => {
 
     const header = headerQuery.recordset[0];
 
-    // ดึง Detail Lines — SELECT d.* + LEFT JOIN photo
+    // Detail lines: SELECT d.* + LEFT JOIN photo
     const detailQuery = await pool.request()
       .input('docID', sql.Int, header[config.idCol])
       .query(`

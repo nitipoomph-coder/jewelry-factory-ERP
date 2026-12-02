@@ -13,16 +13,16 @@ export const OrderTrackStepper: React.FC<OrderTrackStepperProps> = ({ steps }) =
     return (
         <div style={{ width: '100%', overflowX: 'auto', padding: '2px 0' }}>
             <div style={{ minWidth: 980, padding: '2px 0' }}>
-                {/* แถวของStep 17 สเต็ป: เชื่อมต่อด้วยเส้นที่ไม่มีการซ้อนทับ ไม่ยื่นเลยหัวท้าย */}
+                {/* Row of the 17 steps: joined by lines that do not overlap or run past either end */}
                 <div role="list" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', width: '100%' }}>
                     {steps.map((step, idx) => {
                         const isDone = step.status === 2;
                         const isCurrent = step.status === 1;
                         const statusLabel = isDone ? 'Completed' : isCurrent ? 'In Progress' : 'Pending';
 
-                        // เส้นเชื่อมฝั่งซ้าย: สีเขียวเมื่อStepก่อนหน้าเสร็จandStepนี้In Progressหรือเสร็จ
+                        // Left connector: green when the previous step is done and this step is in progress or done
                         const isLeftActive = idx > 0 && steps[idx - 1].status === 2 && step.status >= 1;
-                        // เส้นเชื่อมฝั่งขวา: สีเขียวเมื่อStepนี้เสร็จandStepถัดไปIn Progressหรือเสร็จ
+                        // Right connector: green when this step is done and the next step is in progress or done
                         const isRightActive = idx < steps.length - 1 && isDone && steps[idx + 1].status >= 1;
 
                         return (
@@ -39,9 +39,9 @@ export const OrderTrackStepper: React.FC<OrderTrackStepperProps> = ({ steps }) =
                                     minWidth: 0,
                                 }}
                             >
-                                {/* แถว Node and เส้นเชื่อมต่อ */}
+                                {/* Node row and connectors */}
                                 <div style={{ display: 'flex', alignItems: 'center', width: '100%' }}>
-                                    {/* เส้นครึ่งซ้าย */}
+                                    {/* Left half line */}
                                     <div
                                         style={{
                                             flex: 1,
@@ -54,7 +54,7 @@ export const OrderTrackStepper: React.FC<OrderTrackStepperProps> = ({ steps }) =
                                         }}
                                     />
 
-                                    {/* จุดวงกลม Node */}
+                                    {/* Node circle */}
                                     <div
                                         aria-hidden="true"
                                         className={isCurrent ? 'step-current-blink' : undefined}
@@ -88,7 +88,7 @@ export const OrderTrackStepper: React.FC<OrderTrackStepperProps> = ({ steps }) =
                                         {isDone ? <Check size={14} strokeWidth={3} /> : step.stepIndex}
                                     </div>
 
-                                    {/* เส้นครึ่งขวา */}
+                                    {/* Right half line */}
                                     <div
                                         style={{
                                             flex: 1,
@@ -102,7 +102,7 @@ export const OrderTrackStepper: React.FC<OrderTrackStepperProps> = ({ steps }) =
                                     />
                                 </div>
 
-                                {/* ชื่อ Step EN */}
+                                {/* Step name (EN) */}
                                 <div style={{ marginTop: 6, maxWidth: 72 }}>
                                     <div
                                         style={{
@@ -124,7 +124,7 @@ export const OrderTrackStepper: React.FC<OrderTrackStepperProps> = ({ steps }) =
                                     </div>
                                 </div>
 
-                                {/* Status / Date (Date / In-Progress Blink / Waiting) - ตัด Qty ออกตามที่ผู้ใช้Order */}
+                                {/* Status / Date (Date / In-Progress Blink / Waiting) - Qty removed at the user's request */}
                                 <div style={{ marginTop: 4, fontSize: '11px' }}>
                                     {isCurrent ? (
                                         <div

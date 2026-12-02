@@ -169,7 +169,7 @@ export default function POTrackerAdvanced() {
               />
             </div>
 
-            {/* Status Toggle — SP ทั้ง 5 dateType รับ @Status แล้ว */}
+            {/* Status toggle: filters rows in memory (the SPs take only @FromDate / @ToDate) */}
             <div className="po-toolbar__field">
               <span className="po-toolbar__label">Status</span>
               <ErpSegmentedControl

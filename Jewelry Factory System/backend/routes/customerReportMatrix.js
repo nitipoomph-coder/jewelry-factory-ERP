@@ -30,13 +30,13 @@ const { buildSalesFilters, salesDateBasis } = require('../utils/dateFilters');
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // [CUSTOMER DASHBOARD] GET /api/dashboard/customer-summary?years=2024,2025
-// ใช้โดย: หน้า Customer Dashboard (CustomerDashboard.tsx)
-// หน้าที่: ดึงยอดขายรวม (SumOrdExchAmnt) จับกลุ่มตาม Customer และปี/เดือน
-//         เพื่อแสดง Bar Chart, Monthly Breakdown, Breakdown Table
+// Used by: the Customer Dashboard page (CustomerDashboard.tsx)
+// Job: total sales (SumOrdExchAmnt) grouped by customer and year / month
+//      for the bar chart, the monthly breakdown and the breakdown table
 //
-// ⚠️ OrdNo Filter: ใช้ NOT IN blocklist ตาม Legacy VB.NET (FrmSalesYear_SumCust)
-//    → ไม่นับ BBP, BBK, BBS, BBL, BBT, BBD
-//    → กรองเฉพาะ CustStatus = 'Y' (ลูกค้า Active เท่านั้น)
+// ⚠️ OrdNo filter: NOT IN blocklist, as in legacy VB.NET (FrmSalesYear_SumCust)
+//    → BBP, BBK, BBS, BBL, BBT, BBD are not counted
+//    → only CustStatus = 'Y' (active customers)
 // ═══════════════════════════════════════════════════════════════════════════════
 // Customer Summary cards and Top Orders first ranking source.
 router.get('/customer-summary', async (req, res) => {
@@ -56,9 +56,9 @@ router.get('/customer-summary', async (req, res) => {
       request.input('productType', sql.NVarChar, typeParam);
     }
 
-    // ✅ OPTIMIZED: สร้าง Temporary Table และดึงข้อมูล 4 ชุดในคำสั่งเดียว
+    // ✅ OPTIMIZED: fill a temporary table, then read 4 result sets in one batch
     const multiQuery = `
-      -- 1. กรองข้อมูลเฉพาะช่วงเวลาที่ต้องการมาใส่ Temporary Table (#FilteredSales)
+      -- 1. Put only the requested period into a temporary table (#FilteredSales)
       IF OBJECT_ID('tempdb..#FilteredSales') IS NOT NULL DROP TABLE #FilteredSales;
 
       SELECT 
@@ -80,7 +80,7 @@ router.get('/customer-summary', async (req, res) => {
         AND ISNULL(CustStatus, 'Y') = 'Y'
         ${typeCondition};
 
-      -- 2. ดึงข้อมูล 4 ชุด จาก Temporary Table
+      -- 2. Read 4 result sets from the temporary table
 
       -- [Recordset 0] General Sales
       SELECT
@@ -144,14 +144,14 @@ router.get('/customer-summary', async (req, res) => {
       FROM #FilteredSales
       GROUP BY CustCode, OrdYear, OrdMonth, OrdDay;` : ''}
 
-      -- 3. ลบ Temporary Table
+      -- 3. Drop the temporary table
       DROP TABLE #FilteredSales;
     `;
 
-    // ยิง Query ครั้งเดียวจบ
+    // One round trip
     const multiResult = await request.query(multiQuery);
     
-    // ดึง Recordsets ทั้ง 4 ชุดมาใช้งาน
+    // The 4 recordsets
     const resultRows = multiResult.recordsets[0] || [];
     const topItemRows = multiResult.recordsets[1] || [];
     const topItemByYearRows = multiResult.recordsets[2] || [];
@@ -270,7 +270,7 @@ router.get('/customer-summary', async (req, res) => {
       cust.dailyQty[yrStr][dayKey] = (cust.dailyQty[yrStr][dayKey] || 0) + row.totalQty;
     });
 
-    // เรียงลำดับ: ยอดเดือนปัจจุบันมากสุดก่อน → ถ้าเท่ากันดูยอดปีรวม
+    // Sort: highest current-month sales first → ties by the year total
     const curYearStr = curYear.toString();
     const data = Object.values(custMap).sort((a, b) => {
       if (b.currentMonthSales !== a.currentMonthSales) {

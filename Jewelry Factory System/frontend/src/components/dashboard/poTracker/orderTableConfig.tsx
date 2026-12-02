@@ -5,7 +5,7 @@ import { PhotoCell } from './PhotoCell';
 import { formatDateDDMMYY } from '../../../utils/dateUtils';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-// ช่องที่ไม่มีข้อมูล = เว้นว่าง (ตามที่ผู้ใช้ระบุ ไม่ใส่ placeholder '-')
+// No data = blank cell (user's choice, no '-' placeholder)
 const formatDate = (d: string | null) =>
   d ? formatDateDDMMYY(d) : '';
 const formatQty = (n: number | null | undefined) => (n != null ? n.toLocaleString() : '');
@@ -18,14 +18,14 @@ type ColDef = {
   cellStyle?: (o: OrderSummary) => React.CSSProperties;
 };
 
-// คอลัมน์ข้อความ/Status (Track / QC / Pack) — โชว์ค่าตรง ๆ, ว่างถ้าไม่มี
+// Text / status columns (Track / QC / Pack): shown as is, blank when empty
 const txt = (label: string, key: keyof OrderSummary, w = 100, align: 'left' | 'center' | 'right' = 'center'): ColDef => ({
   label, w, align,
   render: (o) => (o[key] as string | null) || '',
   cellStyle: () => ({ fontWeight: 600, color: 'var(--color-text-secondary)', fontSize: 'var(--erp-text-control)' }),
 });
 
-// คอลัมน์QtyWorkค้าง (Pending Qty) — ติดDelete = ค้าง แสดงสีแดงพื้นแดงอ่อน, ว่างถ้า 0 หรือ null
+// Pending qty columns: negative = pending, shown red on a light red background; blank when 0 or null
 const pen = (label: string, key: keyof OrderSummary, w = 78): ColDef => ({
   label, w, align: 'right',
   render: (o) => { const v = o[key] as number | null; return v != null && v !== 0 ? v.toLocaleString() : ''; },
@@ -37,7 +37,7 @@ const pen = (label: string, key: keyof OrderSummary, w = 78): ColDef => ({
 });
 
 // ─── Master column catalog ─────────────────────────────────────────────────────
-// ลำดับ key = ลำดับการDisplayซ้าย→ขวา (activeCols filter from Object.keys ตามลำดับนี้)
+// Key order = display order left → right (activeCols filters Object.keys in this order)
 // mapping Ref production_stages_mapping_log.md + PO_TRACKER_REVAMP_PLAN.md
 export const MASTER_COLS: Record<string, ColDef> = {
   // ── Always-on / pinned ──
@@ -171,7 +171,7 @@ export const MASTER_COLS: Record<string, ColDef> = {
   qc3date: txt('3. QC Date', 'QC3_Date', 95),
 
   // --- N044 Specific Columns ---
-  // แก้ชื่อในเครื่องหมาย ''
+  // Edit the labels inside the quotes
   qa_n044: txt('Inspection', 'TrackTest', 100),
   cardBox_n044: txt('BBQ/Top', 'PackCard', 120),
   orderTicket_n044: txt('Send Test', 'TickOrd', 110),
@@ -246,8 +246,8 @@ export function getActiveColumnKeys(visibleKeys: string[]): string[] {
   return [...new Set(ordered)];
 }
 
-// ── คอลัมน์ที่ฝ่ายผลิต "คีย์เอง" (ข้อมูลติดตามWorkfromตาราง OrdTrackDT) ──
-// ลงสีพื้นอำพัน (amber) เพื่อแยกให้เห็นชัดfromคอลัมน์Order/ยอดที่SystemคำนวณAuto (OrdHD/OrdDT)
+// ── Columns production types in by hand (tracking data from the OrdTrackDT table) ──
+// Amber background to set them apart from the order / quantity columns the system calculates (OrdHD/OrdDT)
 export const USER_INPUT_KEYS = new Set<string>([
   'qa', 'sgs', 'oor', 'remark',
   'bookInspect', 'bookShip',
@@ -260,7 +260,7 @@ export const USER_INPUT_KEYS = new Set<string>([
   'polyOrd', 'polyRec', 'tagRcyRec',
   'prodRisk', 'pqc',
 ]);
-export const USER_INPUT_HEAD_BG = 'color-mix(in srgb, var(--color-warning-500) 16%, var(--color-surface-1))';     // พื้นหัวตาราง (ทึบ — sticky)
+export const USER_INPUT_HEAD_BG = 'color-mix(in srgb, var(--color-warning-500) 16%, var(--color-surface-1))';     // header background (opaque, sticky)
 
 export const PENDING_QTY_KEYS = new Set<string>([
   'stonePen', 'fitPen', 'wijPen', 'castPen', 'controlPen', 'grindPen', 'polishPen', 'platePen', 'exportQty', 'balQty'
@@ -271,10 +271,10 @@ export const METRICS_KEYS = new Set<string>(['sku', 'qty', 'amount']);
 export const METRICS_BG = 'color-mix(in srgb, var(--color-brand-500) 10%, transparent)';
 export const METRICS_HEAD_BG = 'color-mix(in srgb, var(--color-brand-500) 12%, var(--color-surface-1))';
 
-// Default columns ต่อกลุ่ม (fromSystemเก่า — ดู PO_TRACKER_REVAMP_PLAN.md §4)
-// ลำดับใน array ไม่มีผล (เป็น membership set) — ลำดับDisplayมาfrom key order ของ MASTER_COLS
+// Default columns per group (from the legacy system — see PO_TRACKER_REVAMP_PLAN.md §4)
+// Array order does not matter (membership set); display order comes from the key order of MASTER_COLS
 export const GROUP_PRESETS: Record<string, string[]> = {
-  // General (ปุ่ม "General" map มาที่ key ALL)
+  // General (the "General" button maps to the key ALL)
   ALL: [
     'no', 'week', 'cust', 'po', 'newReplen', 'orddate', 'due', 'custdue', 'sku', 'qty',
     'qc1qty', 'qc1date', 'qc1fail',
@@ -320,7 +320,7 @@ export const GROUP_PRESETS: Record<string, string[]> = {
   ],
 };
 
-// หมวดหมู่คอลัมน์สำหรับ View Columns picker (ให้หาง่าย) — ไม่รวม always-on (no/week/cust/po/arrow)
+// Column categories for the View Columns picker (easier to find) — always-on columns (no/week/cust/po/arrow) excluded
 export const COLUMN_GROUPS: { label: string; keys: string[] }[] = [
   { label: 'Customer Data', keys: ['po2', 'ordno', 'newReplen', 'metal', 'shipto', 'photo', 'orddate', 'due', 'qa', 'sgs', 'qcdate', 'custdue', 'oor', 'sku', 'qty', 'amount', 'remark'] },
   { label: 'Production — Stage', keys: ['stonePen', 'fitPen', 'wijPen', 'castPen', 'controlPen', 'grindPen', 'polishPen', 'platePen', 'exportQty', 'balQty', 'expPct'] },

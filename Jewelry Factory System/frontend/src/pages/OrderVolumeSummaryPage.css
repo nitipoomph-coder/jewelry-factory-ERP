@@ -1722,7 +1722,7 @@
   }
 }
 
-/* KPI Cards unified styling for Trends Page (สอดคล้องกับหน้า Matrix) */
+/* KPI cards for the Trends page (consistent with the Matrix page) */
 .customer-trends-summary {
   display: flex;
   flex-wrap: wrap;

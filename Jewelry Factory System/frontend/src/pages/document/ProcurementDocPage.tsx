@@ -239,7 +239,7 @@ function ProcurementDocWorkspace({ docType }: { docType: string }) {
         <table style={{ width: '100%', borderCollapse: 'collapse', border: '1.5px solid #000000', tableLayout: 'fixed' }}>
           <tbody>
             <tr>
-              {/* คอลัมน์ฝั่งซ้าย: โลโก้andข้อมูDeleteริษัท ใช้ Flexbox Arrangeเรียง */}
+              {/* Left column: logo and company details, laid out with Flexbox */}
               <td colSpan={2} style={{ border: '1.5px solid #000000', padding: '12px 16px', verticalAlign: 'middle' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                   <img
@@ -260,7 +260,7 @@ function ProcurementDocWorkspace({ docType }: { docType: string }) {
                   </div>
                 </div>
               </td>
-              {/* คอลัมน์ฝั่งขวา: ประเภทDocument */}
+              {/* Right column: document type */}
               <td style={{ border: '1px solid #000000', width: '30%', padding: '10px', textAlign: 'center', verticalAlign: 'middle' }}>
                 <div style={{ fontSize: '18px', fontWeight: 'bold', letterSpacing: '0.5px' }}>
                   {docType === 'SPA' ? 'Purchase Order' : (docType === 'SRA' || docType === 'SRB') ? 'Goods Receipt' : 'Goods Return'}

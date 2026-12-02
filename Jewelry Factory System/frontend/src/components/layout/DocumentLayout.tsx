@@ -123,7 +123,7 @@ export default function DocumentLayout({
       }));
     };
 
-    // รูปดึงfrom network path อย่างเดียว (relative ผ่าน Photo Bridge) — เลิกใช้ base64 fallback แล้ว
+    // Photos only from the network path (relative, through the Photo Bridge); no base64 fallback any more
     const psTargetUrl = psPhotoUrl(photoKey);
     const imgPs = new window.Image();
     imgPs.src = psTargetUrl;

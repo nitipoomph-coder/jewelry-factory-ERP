@@ -93,7 +93,7 @@ function CustomTooltip({ active, payload, label, showAvgLine }: CustomTooltipPro
 
 export function ProductionSummaryChart({ data, title, showAvgLine = false }: ProductionSummaryChartProps) {
   // -------------------------------------------------------------
-  // 1. คำนวณสเกล 3-Zone Layering + Ticks แกน Y + Smart Trimming
+  // 1. Scale: 3-zone layering + Y-axis ticks + smart trimming
   // -------------------------------------------------------------
   const { chartData, yAxisMax, yAxisTicks, y2Min, y2Max, hasData } = useMemo(() => {
     if (!data || data.length === 0) {
@@ -137,14 +137,14 @@ export function ProductionSummaryChart({ data, title, showAvgLine = false }: Pro
     if (minTot === Number.MAX_VALUE) minTot = 0;
     if (minAvg === Number.MAX_VALUE) minAvg = 0;
 
-    // โซน 3 ชั้น
-    const BAR_ZONE = 0.52; // แท่งอยู่ล่าง ~52%
-    const TOT_LO = 0.58;   // เส้น Total ลอย 58% - 78%
+    // 3 zones
+    const BAR_ZONE = 0.52; // bars in the bottom ~52%
+    const TOT_LO = 0.58;   // Total line floats at 58% - 78%
     const TOT_HI = 0.78;
-    const AVG_LO = 0.84;   // เส้น Avg ลอย 84% - 94%
+    const AVG_LO = 0.84;   // Avg line floats at 84% - 94%
     const AVG_HI = 0.94;
 
-    // 1) คำนวณเพดานand Ticks แกน Y หลัก
+    // 1) Ceiling and ticks of the main Y axis
     let calculatedYMax = 1000;
     let calculatedTicks: number[] = [0, 500, 1000];
 
@@ -159,7 +159,7 @@ export function ProductionSummaryChart({ data, title, showAvgLine = false }: Pro
       }
     }
 
-    // 2) แกน Y Waitงสำหรับเส้น Avg
+    // 2) Secondary Y axis for the Avg line
     let calculatedY2Min = 0;
     let calculatedY2Max = 100;
     if (maxAvg > 0) {
@@ -173,7 +173,7 @@ export function ProductionSummaryChart({ data, title, showAvgLine = false }: Pro
       }
     }
 
-    // 3) Smart Trimming: ตัดช่วงว่างหัว-ท้ายที่เป็น 0 ออก (ตามแบบSystemเดิม)
+    // 3) Smart trimming: drop leading / trailing periods that are 0 (like the legacy system)
     let firstIdx = -1;
     let lastIdx = -1;
 
@@ -185,7 +185,7 @@ export function ProductionSummaryChart({ data, title, showAvgLine = false }: Pro
       }
     });
 
-    // ถ้าไม่มีข้อมูลเลยในทุกช่วง
+    // No data in any period
     if (firstIdx === -1) {
       return {
         chartData: [] as ProcessedSummaryPoint[],
@@ -197,7 +197,7 @@ export function ProductionSummaryChart({ data, title, showAvgLine = false }: Pro
       };
     }
 
-    // ตัดเอาเฉพาะช่วงวัน/เดือนแรกที่มีข้อมูล ถึงวัน/เดือนสุดท้ายที่มีข้อมูล
+    // Keep from the first day / month with data to the last day / month with data
     const activeData = data.slice(firstIdx, lastIdx + 1);
 
     const processed: ProcessedSummaryPoint[] = activeData.map((d: Record<string, unknown>) => {
@@ -231,7 +231,7 @@ export function ProductionSummaryChart({ data, title, showAvgLine = false }: Pro
 
 
   // -------------------------------------------------------------
-  // 2. Data Labels (Show Numbersจริง)
+  // 2. Data labels (real numbers)
   // -------------------------------------------------------------
   const renderTotalLabel = (props: { x?: number; y?: number; index?: number }) => {
     const { x = 0, y = 0, index = 0 } = props;
@@ -255,7 +255,7 @@ export function ProductionSummaryChart({ data, title, showAvgLine = false }: Pro
 
   const renderAvgLabel = (props: { x?: number; y?: number; value?: unknown }) => {
     const { x = 0, y = 0, value } = props;
-    if (value == null || Number(value) === 0) return <g />; // 👈 เปลี่ยนเป็น <g />;
+    if (value == null || Number(value) === 0) return <g />; // empty group instead of a label
 
     return (
       <text
@@ -319,7 +319,7 @@ export function ProductionSummaryChart({ data, title, showAvgLine = false }: Pro
         {title}
       </h3>
 
-      {/* 👈 กราฟความHeight 100% ตามกล่องแม่ (320px) */}
+      {/* Chart height 100% of the parent box (320px) */}
       <div style={{ width: '100%', height: '100%', minHeight: 0 }}>
         <ResponsiveContainer width="99%" height="100%">
           <ComposedChart data={chartData} margin={{ top: 20, right: 20, left: 10, bottom: 0 }} barGap={0} barCategoryGap="20%">
@@ -341,7 +341,7 @@ export function ProductionSummaryChart({ data, title, showAvgLine = false }: Pro
               tickMargin={8}
             />
 
-            {/* แกน Y หลัก พร้อมกำหนด Ticks ถี่ๆ แบบSystemเดิม */}
+            {/* Main Y axis with dense ticks, like the legacy system */}
             <YAxis
               yAxisId="mainAxis"
               domain={[0, yAxisMax]}
@@ -355,7 +355,7 @@ export function ProductionSummaryChart({ data, title, showAvgLine = false }: Pro
               width={60}
             />
 
-            {/* แกน Y Waitง (ซ่อนรูป สำหรับเส้น Avg) */}
+            {/* Secondary Y axis (hidden, for the Avg line) */}
             <YAxis
               yAxisId="avgAxis"
               orientation="right"
@@ -371,7 +371,7 @@ export function ProductionSummaryChart({ data, title, showAvgLine = false }: Pro
               iconSize={10}
             />
 
-            {/* แท่ง 3 กลุ่ม */}
+            {/* Bars for the 3 groups */}
             {PROD_CUSTOMER_GROUPS.map((g: ProdCustomerGroup) => (
               <Bar
                 key={g.id}
@@ -383,7 +383,7 @@ export function ProductionSummaryChart({ data, title, showAvgLine = false }: Pro
               />
             ))}
 
-            {/* เส้น Total */}
+            {/* Total line */}
             <Line
               yAxisId="mainAxis"
               type="monotone"
@@ -397,7 +397,7 @@ export function ProductionSummaryChart({ data, title, showAvgLine = false }: Pro
               label={renderTotalLabel}
             />
 
-            {/* เส้น Avg */}
+            {/* Avg line */}
             {showAvgLine && (
               <Line
                 yAxisId="avgAxis"

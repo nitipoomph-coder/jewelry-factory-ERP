@@ -563,7 +563,7 @@ function ProductTypeSignificanceKpi({
         </div>
       </div>
 
-      {/* Segmented Bar (แถบRatioสี 4 สี) */}
+      {/* Segmented bar (4-color share bar) */}
       <div
         style={{
           width: "100%",
@@ -591,7 +591,7 @@ function ProductTypeSignificanceKpi({
         ))}
       </div>
 
-      {/* Legend below the bar (จุดสีเล็กๆ บอกชื่อหมวด + %) */}
+      {/* Legend below the bar (small color dots with category name + %) */}
       <div
         style={{
           display: "flex",

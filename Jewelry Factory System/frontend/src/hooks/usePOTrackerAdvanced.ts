@@ -28,7 +28,7 @@ export const getDefaultDateRange = () => {
   return { from: from.toISOString().split('T')[0], to: new Date().toISOString().split('T')[0] };
 };
 
-// ─── Customer Group Matchers (อิงตามระบบเดิม PC_Face_OrdTrack_Sum.vb) ───
+// ─── Customer Group Matchers (as in the legacy PC_Face_OrdTrack_Sum.vb) ───
 export const isN008 = (c?: string | null) => {
   if (!c) return false;
   const upper = c.trim().toUpperCase();
@@ -149,7 +149,7 @@ export function usePOTrackerAdvanced() {
   const setVisibleKeys = (keys: string[]) => setColumnState({ group: groupFilter, keys });
 
   const [refreshVersion, setRefreshVersion] = useState(0);
-  // ordersKey ไม่ขึ้นกับ statusFilter เพื่อให้การกดปุ่ม Pending / Finish / ALL กรองแบบ in-memory ทันทีเหมือนระบบเดิม
+  // ordersKey does not depend on statusFilter, so Pending / Finish / ALL filter in memory at once, like the legacy system
   const ordersKey = `${dateType}:${dateFrom}:${dateTo}:${refreshVersion}`;
   const [ordersState, setOrdersState] = useState<{
     key: string;

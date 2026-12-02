@@ -23,7 +23,7 @@ export interface TrackingStep {
     deptCode: string;
     nameEN: string;
     nameTH: string;
-    status: number; // 0 = Wait, 1 = In Progress (ส้ม), 2 = Done (เขียว)
+    status: number; // 0 = Wait, 1 = In Progress (orange), 2 = Done (green)
     recQty: number;
     senQty: number;
     balance: number;
@@ -47,7 +47,7 @@ export interface OrderTrackingResponse {
 }
 
 /**
- * Searchข้อมูลติดตามStatusOrderในสายการผลิต 17 Step
+ * Search the tracking status of an order on the 17-step production line
  */
 export const getOrderTracking = async (
     ordNo: string,

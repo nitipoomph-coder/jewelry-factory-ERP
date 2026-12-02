@@ -4,7 +4,7 @@ import { ClipboardList, X } from 'lucide-react';
 import { psPhotoUrl, attachPhotoFallback } from '../../utils/photoUrl';
 
 // ─── Photo Gallery Modal ─────────────────────────────────────────────────────
-// รูปดึงfrom network path อย่างเดียว (ps ก่อน, onError fallback ไป cad)
+// Photos only from the network path (PS first, CAD on error)
 function GalleryItemCard({ line, onClick }: { line: Record<string, unknown>, onClick: () => void }) {
   const itemNo = line.ItemNo as string | undefined;
   const photoUrl = psPhotoUrl(itemNo);
@@ -143,7 +143,7 @@ export function PhotoGalleryModal({ lines, onClose }: { lines: Record<string, un
     const startX = 120 + offset;
     const startY = 140 + offset;
 
-    // เCloseหน้าต่างทันทีด้วย URL รูปfrom network path (ps) — <img> Arrangeการ fallback ไป cad เอง
+    // Open the window at once with the network-path photo URL (PS); <img> falls back to CAD by itself
     setActiveWindows(prev => [
       ...prev,
       {

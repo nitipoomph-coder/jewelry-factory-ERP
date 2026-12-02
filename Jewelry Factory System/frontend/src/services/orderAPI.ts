@@ -19,7 +19,7 @@ export interface OrderSummary {
   TotalQty: number;
   NumSKU: number;
   Amount: number | null;
-  SampleItemNo: string | null; // ItemNo ตัวแทนของกลุ่ม (ใช้Assembly URL รูปfrom network path)
+  SampleItemNo: string | null; // representative ItemNo of the row (builds the photo URL from the network path)
   TrackTest: string | null;
   OrdSGS: string | null;
   CustQCDate: string | null;
@@ -39,7 +39,7 @@ export interface OrderSummary {
   EXNo: string | null;          // PO2
   OrdMaker: string | null;      // Group
 
-  // ─── Production stage pending qty (ตัวเลข; ติดDelete = ค้าง) ───
+  // ─── Production stage pending qty (number; negative = pending) ───
   StonePenQty: number | null;
   FitPenQty: number | null;     // Finding
   WijPenQty: number | null;     // Wax
@@ -84,7 +84,7 @@ export interface OrderSummary {
   PQCPlanShip: string | null;   // PQC Plan Ship
 }
 
-// number|null helper สำหรับ pending-qty (คงค่า 0 ไว้, กัน NaN)
+// number|null helper for pending qty (keeps 0, avoids NaN)
 const num = (v: number | string | null | undefined): number | null => {
   if (v == null) return null;
   const x = Number(v);
@@ -111,10 +111,10 @@ export const fetchOrders = async (params: { status?: 'pending' | 'finish' | 'all
 
     const result = await response.json();
 
-    // Waitงรับกรณี Backend Sendมาเป็น Array ตรงๆ หรือSendมาเป็น { ok: true, data: [...] }
+    // Accepts a plain array or { ok: true, data: [...] } from the backend
     const rawData = Array.isArray(result) ? result : (Array.isArray(result.data) ? result.data : []);
 
-    // ⭐️ DATA MAPPING: ดักจับชื่อ Key เผื่อ Backend (C#) Sendมาเป็นตัวPrintเล็ก
+    // ⭐️ DATA MAPPING: also accept lower-case key names, in case a backend (C#) sends them
     const mappedData: OrderSummary[] = (rawData as RawOrderSummary[]).map((item) => ({
       Week: item.OrdWeek || item.Week || item.week || '-',
       OrdNo: item.OrdNo || item.ordNo || item.ord_no || '-',

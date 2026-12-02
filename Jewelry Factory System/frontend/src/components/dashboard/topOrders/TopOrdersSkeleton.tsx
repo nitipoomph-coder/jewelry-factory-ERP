@@ -3,7 +3,7 @@ export function TopOrdersSkeleton() {
     <div style={{ display: "flex", flexDirection: "column", width: "100%" }}>
 
 
-      {/* 1. Summary Header Skeleton (เลียนแบบแถบด้านบน) */}
+      {/* 1. Summary header skeleton (mirrors the top bar) */}
       <div
         style={{
           padding: "12px 20px",
@@ -16,7 +16,7 @@ export function TopOrdersSkeleton() {
           background: "var(--color-surface-0)",
         }}
       >
-        {/* ซ้าย: ชื่อหัวข้อandDetails */}
+        {/* Left: title and details */}
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
             <div className="app-skeleton" style={{ height: "20px", width: "130px", borderRadius: "6px" }} />
@@ -138,7 +138,7 @@ export function TopOrdersSkeleton() {
         </div>
       </div>
 
-      {/* 2. Gallery Grid Skeleton (ส่วนการ์ดสินค้า) */}
+      {/* 2. Gallery grid skeleton (product cards) */}
       <div className="gallery-grid" style={{ padding: "16px 20px" }}>
         {Array.from({ length: 15 }).map((_, i) => (
           <div

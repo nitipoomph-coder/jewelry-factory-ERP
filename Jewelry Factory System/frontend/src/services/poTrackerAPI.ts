@@ -147,12 +147,12 @@ export async function fetchOrderDetail(ordNo: string, qsParams?: URLSearchParams
 }
 
 // ─── fetchOrderByPo (by PONo) ─────────────────────────────────────────────────
-// Key หลัก — ดึงทุก OrdNo ใต้ PONo เดียวกัน
+// Main key: every OrdNo under the same PONo
 export interface OrderDetailByPo {
   ok: boolean;
   header: OrderHeader & {
     PONo: string;
-    OrdNos: string[];    // Item OrdNo Allใต้ PO นี้
+    OrdNos: string[];    // every OrdNo under this PO
     OrdKind: string | null;
     Week: string | null;
   };

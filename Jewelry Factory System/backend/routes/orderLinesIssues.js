@@ -8,7 +8,7 @@ const express = require('express');
 const router = express.Router();
 const { getPool, sql } = require('../db');
 
-// รูปเสิร์ฟจาก network path ผ่าน DocumentLayout (/api/photos/ps|cad/:itemNo) — ใช้ ItemNo จาก detail line โดยตรง
+// Photos come from the network path through DocumentLayout (/api/photos/ps|cad/:itemNo), by the detail line's ItemNo
 
 // ─── Table Configuration Helper ───────────────────────────────────────────────
 function getTableConfig(docTypeOrNo) {
@@ -115,7 +115,7 @@ router.get('/next-number/:docType', async (req, res) => {
 
 // ============================================
 // GET /api/requisition/order/:ordNo
-// ค้นหาข้อมูลออเดอร์เพื่อเตรียมทำ SOA / เบิก
+// Find order data to prepare an SOA / issue
 // ============================================
 router.get('/order/:ordNo', async (req, res) => {
   try {
@@ -166,7 +166,7 @@ router.get('/order/:ordNo', async (req, res) => {
 
 // ============================================
 // GET /api/requisition/document/:docuNo
-// ดึงข้อมูลเอกสาร (เช่น SOA, SIA)
+// Read a document (e.g. SOA, SIA)
 // ============================================
 router.get('/document/:docuNo', async (req, res) => {
   try {

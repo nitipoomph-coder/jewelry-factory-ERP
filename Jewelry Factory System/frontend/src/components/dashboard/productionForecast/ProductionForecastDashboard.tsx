@@ -88,14 +88,14 @@ export function ProductionForecastDashboard() {
     startStr = `${targetYear}-01-01`;
     endStr = `${targetYear}-12-31`;
   } else if (committed.preset === 'custom' || committed.preset === 'month') {
-    // มุมมองเดือน: ดึงรายวันของเดือนนั้น (1 - 31 วัน)
+    // Month view: daily values of that month (days 1 - 31)
     viewModeType = 'month';
     apiViewMode = 'day';
     const lastDay = new Date(targetYear, targetMonth, 0).getDate();
     startStr = `${targetYear}-${String(targetMonth).padStart(2, '0')}-01`;
     endStr = `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
   } else {
-    // มุมมองปี: ดึงราย 12 เดือน (JAN - DEC)
+    // Year view: 12 monthly values (JAN - DEC)
     viewModeType = 'year';
     apiViewMode = 'month';
     startStr = `${targetYear}-01-01`;
@@ -155,7 +155,7 @@ export function ProductionForecastDashboard() {
         let finalData: ForecastSlot[] = [];
 
         if (viewModeType === 'year') {
-          // มุมมองปี: แสดง 12 เดือนเต็ม (JAN - DEC) ของปีนั้น
+          // Year view: all 12 months (JAN - DEC) of that year
           finalData = Array.from({ length: 12 }, (_, i) => {
             const m = i + 1;
             const key = `${targetYear}-${String(m).padStart(2, '0')}`;
@@ -167,7 +167,7 @@ export function ProductionForecastDashboard() {
             return emptySlot(label);
           });
         } else if (viewModeType === 'month') {
-          // มุมมองเดือน: แสดง 1-31 วันเต็มของเดือนนั้น ฟอร์แมต dd/MM/yyyy
+          // Month view: every day 1-31 of that month, format dd/MM/yyyy
           const daysInMonth = new Date(targetYear, targetMonth, 0).getDate();
           finalData = Array.from({ length: daysInMonth }, (_, i) => {
             const d = i + 1;
@@ -180,7 +180,7 @@ export function ProductionForecastDashboard() {
             return emptySlot(label);
           });
         } else if (viewModeType === 'day') {
-          // มุมมองช่วงวัน: ฟอร์แมต dd/MM/yyyy
+          // Date range view: format dd/MM/yyyy
           const cur = new Date(startStr);
           const end = new Date(endStr);
           const daySlots: ForecastSlot[] = [];
@@ -200,7 +200,7 @@ export function ProductionForecastDashboard() {
           }
           finalData = daySlots;
         } else if (viewModeType === 'week') {
-          // มุมมองสัปดาห์: สัปดาห์ W_from ถึง W_to
+          // Week view: weeks W_from to W_to
           finalData = Array.from({ length: toWk - fromWk + 1 }, (_, i) => {
             const wk = fromWk + i;
             const wkStr = String(wk).padStart(2, '0');

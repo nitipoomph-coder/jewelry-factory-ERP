@@ -24,7 +24,7 @@ export interface FormConfig {
   titleTh: string;
   groupLabel: string;                                    // Menu group name e.g. 'Procurement & Receiving'
   apiType: 'procurement' | 'requisition' | 'sample' | 'none'; // Specify backend API used
-  hasPhoto?: boolean;                                    // แสดง photo panel (เฉพาะ SOA)
+  hasPhoto?: boolean;                                    // show the photo panel (SOA only)
   headerFields: FormFieldDef[];
   stoneFields?: FormFieldDef[];
   tableColumns: TableColumnDef[];

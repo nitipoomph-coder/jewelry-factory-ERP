@@ -469,12 +469,12 @@ export default function ProductionSummaryPage() {
             <ProductionDashboardSkeleton />
           ) : (
             <>
-              {/* กล่องกราฟ (ปรับความHeightเป็น 500px) */}
+              {/* Chart box (height 500px) */}
               <div className="print-chart-box" style={{ height: '500px', width: '100%' }}>
                 <ProductionSummaryChart data={data} title={chartTitle} showAvgLine={committed.preset === 'full-year' || committed.preset === 'ytd' || committed.preset === 'week'} />
               </div>
 
-              {/* กล่องตาราง (ใส่ class print-table-box) */}
+              {/* Table box (class print-table-box) */}
               <div className="print-table-box shrink-0">
                 <ProductionSummaryTable data={data} tab={committed.preset === 'week' ? 'week' : (committed.preset === 'month' || committed.preset === 'custom') ? 'month' : committed.preset === 'day' ? 'day' : 'year'} />
               </div>

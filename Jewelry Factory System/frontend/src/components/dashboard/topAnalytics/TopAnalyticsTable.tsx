@@ -251,7 +251,7 @@ export function TopAnalyticsTable({
   onPhotoClick?: (item: TopGalleryItem) => void;
   grandTotalQty?: number;
 }) {
-  // Sorting state: default by Price descending (มาก -> น้อย)
+  // Sorting state: default by Price descending (high -> low)
   const [sortKey, setSortKey] = useState<string>('price');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
 

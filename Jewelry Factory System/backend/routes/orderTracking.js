@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { getPool, sql } = require('../db');
 
-// กำหนดโครงสร้าง 17 ขั้นตอนในสายการผลิต FBE
+// The 17 steps of the FBE production line
 const PRODUCTION_STEPS = [
     { prefix: 'GR', deptCode: '', en: 'Grind', th: 'ลงหิน' },
     { prefix: 'TB', deptCode: 'TB1', en: 'Tumbling 1', th: 'ร่อน 1' },
@@ -97,7 +97,7 @@ router.get('/suggest', async (req, res) => {
 
 /**
  * GET /api/order-tracking/track
- * Query params: ordNo (จำเป็น), ordLineNo (ถ้ามี)
+ * Query params: ordNo (required), ordLineNo (optional)
  */
 router.get('/track', async (req, res) => {
     const { ordNo, ordLineNo } = req.query;
@@ -117,7 +117,7 @@ router.get('/track', async (req, res) => {
     try {
         const pool = await getPool();
 
-        // 1) ดึงข้อมูลหัวออเดอร์ (OrdHD + OrdDT)
+        // 1) Order header (OrdHD + OrdDT)
         let ordSql = `
       SELECT
         hd.CustCode, hd.OrdDate, hd.DueDate, hd.PONo, hd.ProFac,
@@ -145,7 +145,7 @@ router.get('/track', async (req, res) => {
 
         const orderInfo = ordResult.recordset[0];
 
-        // 2) วนลูปอ่านทั้ง 17 ขั้นตอน (Sen = ส่ง, Rec = รับ)
+        // 2) Read all 17 steps (Sen = sent, Rec = received)
         const stepsData = [];
         const historyTimeline = [];
 
@@ -157,7 +157,7 @@ router.get('/track', async (req, res) => {
             let senQty = 0, senDocuNo = '', senDocDate = null, senStatus = '';
             let recQty = 0, recDocuNo = '', recDocDate = null;
 
-            // 2.1) ฝั่งส่งงาน {XX}SenHD / {XX}SenDT
+            // 2.1) Sent side {XX}SenHD / {XX}SenDT
             try {
                 let senSql = `
           SELECT 
@@ -193,7 +193,7 @@ router.get('/track', async (req, res) => {
                 console.warn(`⚠️ [TRACK] ${pfx}SenHD/DT not found — step skipped`);
             }
 
-            // 2.2) ฝั่งรับงาน {XX}RecHD / {XX}RecDT
+            // 2.2) Received side {XX}RecHD / {XX}RecDT
             try {
                 let recSql = `
           SELECT 
@@ -225,7 +225,7 @@ router.get('/track', async (req, res) => {
                 console.warn(`⚠️ [TRACK] ${pfx}RecHD/DT not found — step skipped`);
             }
 
-            // 2.3) กำหนดสถานะ: 2=เสร็จ (เขียว), 1=กำลังทำ (ส้ม), 0=ยังไม่เริ่ม (เทา)
+            // 2.3) Status: 2 = done (green), 1 = in progress (orange), 0 = not started (grey)
             let status = 0;
             const balance = recQty - senQty;
             if (senQty > 0 || recQty > 0) {
@@ -241,7 +241,7 @@ router.get('/track', async (req, res) => {
                 deptCode: step.deptCode,
                 nameEN: step.en,
                 nameTH: step.th,
-                status, // 0=รอ, 1=กำลังทำ, 2=เสร็จ
+                status, // 0 = waiting, 1 = in progress, 2 = done
                 recQty,
                 senQty,
                 balance,
@@ -251,15 +251,15 @@ router.get('/track', async (req, res) => {
 
             stepsData.push(stepObj);
 
-            // ถ้ามีกิจกรรม ให้เพิ่มลงในประวัติไทม์ไลน์
+            // Add the step to the history timeline when it has activity
             if (senQty > 0 || recQty > 0) {
                 historyTimeline.push(stepObj);
             }
         }
-        // 3) (ไม่ต้อง sort อีกต่อไป เพราะ historyTimeline ถูก push ตามลำดับ process อยู่แล้ว)    
+        // 3) (No sort needed: historyTimeline is pushed in process order)    
         historyTimeline.sort((a, b) => a.stepIndex - b.stepIndex);
 
-        // 4) สรุปภาพรวม
+        // 4) Summary
         const totalSteps = stepsData.length;
         const doneSteps = stepsData.filter(s => s.status === 2).length;
         const currentSteps = stepsData.filter(s => s.status === 1);

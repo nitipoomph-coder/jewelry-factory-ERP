@@ -166,7 +166,7 @@ export function TopOrdersFilterBar({
 
   return (
     <div className="sales-gallery-topbar-tools flex min-w-0 flex-1 items-center gap-2 pr-2">
-      {/* Perspective Toggle: Combined (รวมสะสม) vs Compare (เทียบปี) - hidden on analytics table where columns are already juxtaposed */}
+      {/* Perspective Toggle: Combined (cumulative) vs Compare (year against year) - hidden on analytics table where columns are already juxtaposed */}
       {!hidePerspectiveToggle && (
         <div className="flex items-center gap-1.5 shrink-0">
           <ErpSegmentedControl

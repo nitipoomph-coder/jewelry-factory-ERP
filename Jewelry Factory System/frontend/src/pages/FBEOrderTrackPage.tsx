@@ -82,7 +82,7 @@ export default function FBEOrderTrackPage() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isImageOpen]);
 
-  // ฟังก์ชัน Search พร้อม Toast Notifications ตามระบบมาตรฐาน
+  // Search with toast notifications (standard pattern)
   const executeSearch = useCallback(async (targetOrd: string, targetLine: string) => {
     const cleanOrd = targetOrd.trim();
     const cleanLine = targetLine.trim();
@@ -122,7 +122,7 @@ export default function FBEOrderTrackPage() {
     executeSearch(ordNo, ordLineNo);
   };
 
-  // พิมพ์ในช่อง Order No. พร้อมระบบค้นหาแนะนำอัตโนมัติ (Debounce 220ms + Stale Guard)
+  // Typing in Order No. shows suggestions (debounce 220ms + stale guard)
   const handleOrdNoChange = (val: string) => {
     setOrdNo(val);
     setSelectedSuggestIndex(-1);
@@ -144,7 +144,7 @@ export default function FBEOrderTrackPage() {
       setSuggestLoading(true);
       try {
         const results = await getOrderSuggestions(cleanVal);
-        // Stale Response Guard: ป้องกันไม่ให้ผลลัพธ์เก่าเขียนทับคำค้นหาล่าสุด
+        // Stale response guard: an older result never overwrites the latest search
         if (latestSearchQueryRef.current.toUpperCase() === cleanVal.toUpperCase()) {
           setSuggestions(results);
           setIsSuggestOpen(results.length > 0);
@@ -162,7 +162,7 @@ export default function FBEOrderTrackPage() {
     }, 220);
   };
 
-  // คลิกเลือกรายการจาก Dropdown
+  // Pick an item from the dropdown
   const handleSelectSuggestion = (item: OrderSuggestion) => {
     setOrdNo(item.OrdNo);
     setOrdLineNo(String(item.OrdLineNo));
@@ -171,7 +171,7 @@ export default function FBEOrderTrackPage() {
     executeSearch(item.OrdNo, String(item.OrdLineNo));
   };
 
-  // ควบคุมผ่านคีย์บอร์ด (ลูกศรขึ้น/ลง, Enter, Escape)
+  // Keyboard: Arrow Up / Down, Enter, Escape
   const handleOrdNoKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (!isSuggestOpen || suggestions.length === 0) return;
 
@@ -305,12 +305,12 @@ export default function FBEOrderTrackPage() {
         />
       </div>
 
-      {/* Workspace Body: Semantic <main> พร้อม Single-Screen Fit (ไม่เลื่อนจอหลัก) */}
+      {/* Workspace body: semantic <main>, fits one screen (the page itself does not scroll) */}
       <main
         aria-label="FBE Order Tracker Workspace"
         className="app-content-frame app-content-frame--workspace app-page-content flex-1 overflow-y-auto overflow-x-hidden lg:overflow-hidden p-2 flex flex-col min-h-0 gap-2"
       >
-        {/* แถบ Search: ผูก htmlFor/id ชัดเจน + Focus Visible */}
+        {/* Search bar: htmlFor / id linked + visible focus */}
         <div style={{ background: 'var(--color-ui-surface)', border: '1px solid var(--color-border-default)', borderRadius: 8, padding: '6px 12px', flexShrink: 0 }}>
           <form onSubmit={handleSearch} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <div ref={suggestContainerRef} style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
@@ -507,14 +507,14 @@ export default function FBEOrderTrackPage() {
           </form>
         </div>
 
-        {/* พื้นที่หลักแบ่ง 2 คอลัมน์ หรือ Skeleton ขณะโหลด */}
+        {/* Main area in 2 columns, or a skeleton while loading */}
         {loading ? (
           <FBEOrderTrackSkeleton />
         ) : (
           <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-2 min-h-[auto] lg:min-h-0">
 
             {/* ================================================================= */}
-            {/* ฝั่งซ้าย: Order Info + แถบStatus + ไทม์ไลน์ 17 Step + ตารางประวัติ */}
+            {/* Left: order info + status bar + 17-step timeline + history table */}
             {/* ================================================================= */}
             <div className="lg:col-span-9 flex flex-col gap-2 min-h-[auto] lg:min-h-0 lg:overflow-hidden">
 
@@ -558,7 +558,7 @@ export default function FBEOrderTrackPage() {
                   </span>
                 </div>
 
-                {/* Grid 3 คอลัมน์ตามเลย์เอาต์ต้นแบบ */}
+                {/* 3-column grid, as in the reference layout */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[12.5px]">
 
                   {/* Column 1: Customer / Factory / Order Date / Due Date / PO No */}
@@ -939,7 +939,7 @@ export default function FBEOrderTrackPage() {
             </div>
 
             {/* ================================================================= */}
-            {/* ฝั่งขวา: Item Photo + Status Summary                                */}
+            {/* Right: item photo + status summary                                */}
             {/* ================================================================= */}
             <div className="lg:col-span-3 flex flex-col gap-2 min-h-[auto] lg:min-h-0 lg:overflow-hidden">
 
@@ -961,7 +961,7 @@ export default function FBEOrderTrackPage() {
                   </h2>
                 </div>
 
-                {/* พื้นที่รูปภาพ */}
+                {/* Photo area */}
                 <div
                   onClick={() => !imgFailed && info?.ItemNo && setIsImageOpen(true)}
                   title={!imgFailed && info?.ItemNo ? 'Click to enlarge' : ''}
@@ -1038,7 +1038,7 @@ export default function FBEOrderTrackPage() {
                   </h2>
                 </div>
 
-                {/* 1. วงแหวนProgress (Donut Gauge) */}
+                {/* 1. Progress ring (donut gauge) */}
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', flex: 1, minHeight: 0 }}>
                   <svg
                     width="350"
@@ -1050,10 +1050,10 @@ export default function FBEOrderTrackPage() {
                     aria-valuemax={100}
                     aria-label={`Overall progress ${summary?.percent || 0}%`}
                   >
-                    {/* วงแหวนพื้นหลัง */}
+                    {/* Background ring */}
                     <circle cx="59" cy="59" r="47" stroke="var(--color-surface-2)" strokeWidth="9" fill="none" />
 
-                    {/* StatusProcessข้อมูล (Loading State) / StatusProgressNormal (Executive Progress Ring) */}
+                    {/* Loading state / normal progress ring */}
                     {loading ? (
                       <circle
                         cx="59"
@@ -1104,7 +1104,7 @@ export default function FBEOrderTrackPage() {
                       </>
                     )}
 
-                    {/* ตัวเลขPercent */}
+                    {/* Percent number */}
                     <text
                       x="59"
                       y={loading ? "59" : "52"}
@@ -1133,7 +1133,7 @@ export default function FBEOrderTrackPage() {
                   </svg>
                 </div>
 
-                {/* 2. สถิติ 4 ช่อง */}
+                {/* 2. Four stats */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4, textAlign: 'center', width: '100%', flexShrink: 0, paddingBottom: 4 }}>
 
                   {/* 1. All */}
@@ -1184,7 +1184,7 @@ export default function FBEOrderTrackPage() {
           </div>
         )}
 
-        {/* 🖼️ Fullscreen Image Viewer Modal (แบบเดียวกับหน้า PO Detail) */}
+        {/* 🖼️ Fullscreen image viewer (same as the PO Detail page) */}
         {isImageOpen && info?.ItemNo && (
           <div
             onClick={() => setIsImageOpen(false)}

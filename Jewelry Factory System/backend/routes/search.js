@@ -4,7 +4,7 @@ const { getPool, sql } = require('../db');
 const { hasMenu } = require('../middleware/authMiddleware');
 const { PO_TRACKER_MENUS } = require('../middleware/apiMenuRules');
 
-// รูปเสิร์ฟจาก network path (/api/photos/ps|cad/:itemNo) — search คืน itemNo ให้ frontend ประกอบ URL เอง
+// Photos come from the network path (/api/photos/ps|cad/:itemNo); search returns itemNo and the frontend builds the URL
 // All reads are display-only → WITH (NOLOCK) so the global search never waits on (or deadlocks with)
 // the legacy VB.NET writers on OrdHD/OrdDT/GMCust. See docs/debug-history.md (FBE Order Tracker Deadlock).
 // PO / Order / Customer results open PO Tracker pages → only searched for users with PO Tracker permission.

@@ -1,6 +1,6 @@
 // ============================================
 // Procurement & Receiving API Routes
-// SPA (สั่งซื้อพลอย), SRA (รับพลอย), SRB (รับพลอย B), SIR (คืนพลอย)
+// SPA (stone purchase order), SRA (stone receipt), SRB (stone receipt B), SIR (stone return)
 // ============================================
 // ═══════════════════════════════════════════════════════════════════════════════
 // 📌 MODULE: Procurement & Receiving (routes/procurementReceiving.js)
@@ -167,7 +167,7 @@ router.get('/next-number/:docType', async (req, res) => {
 
 // ============================================
 // GET /api/procurement/documents/:docType
-// ดึงรายการเอกสาร (Document List) ตาม docType
+// Document list by docType
 // docType: SPA | SRA | SRB | SIR
 // ============================================
 router.get('/documents/:docType', async (req, res) => {
@@ -260,7 +260,7 @@ router.get('/documents/:docType', async (req, res) => {
 
 // ============================================
 // GET /api/procurement/document/:docNo
-// ดึงรายละเอียดเอกสาร (Document Detail) ตาม DocNo
+// Document detail by DocNo
 // ============================================
 router.get('/document/:docNo', async (req, res) => {
   const { docNo } = req.params;
@@ -384,7 +384,7 @@ router.get('/document/:docNo', async (req, res) => {
 
 // ============================================
 // GET /api/procurement/summary/:docType
-// สรุปภาพรวม — จำนวนเอกสาร, มูลค่ารวม ฯลฯ
+// Summary: document count, total value, etc.
 // ============================================
 router.get('/summary/:docType', async (req, res) => {
   const { docType } = req.params;
@@ -422,12 +422,12 @@ router.get('/summary/:docType', async (req, res) => {
 module.exports = router;
 
 // ═══════════════════════════════════════════════════════════════════════════
-// เพิ่ม endpoint นี้ใน procurement.js ก่อนบรรทัด: module.exports = router;
+// Endpoint kept above: module.exports = router;
 // ═══════════════════════════════════════════════════════════════════════════
 
 // ============================================
 // PUT /api/procurement/document/:docNo
-// อัปเดต header ของเอกสาร (เฉพาะ field ที่แก้ไขได้)
+// Update the document header (editable fields only)
 // ============================================
 router.put('/document/:docNo', async (req, res) => {
   const { docNo } = req.params;
@@ -443,7 +443,7 @@ router.put('/document/:docNo', async (req, res) => {
     const request = pool.request().input('docNo', sql.VarChar(20), docNo);
     const setClauses = [];
 
-    // ─── Fields ที่ทุก docType แก้ได้ ────────────────
+    // ─── Fields every docType can edit ────────────────
     if (header.docDate) {
       const parsed = new Date(header.docDate);
       if (!isNaN(parsed.getTime())) {
@@ -467,7 +467,7 @@ router.put('/document/:docNo', async (req, res) => {
       }
     }
 
-    // ─── SPA เท่านั้น ─────────────────────────────────
+    // ─── SPA only ─────────────────────────────────────
     if (config.type === 'SPA') {
       if (header.dueDate) {
         const parsed = new Date(header.dueDate);
@@ -506,9 +506,9 @@ router.put('/document/:docNo', async (req, res) => {
       return res.status(404).json({ ok: false, error: 'Document not found' });
     }
 
-    // Invalidate cache เพื่อให้ refetch ได้ข้อมูลใหม่
+    // Invalidate the cache so the next read gets fresh data
     cache.delete(`proc_doc_${docNo}`);
-    // Invalidate list cache ทั้งหมดของ docType นี้
+    // Invalidate every list cache of this docType
     for (const key of cache.keys()) {
       if (key.startsWith(`proc_docs_${config.type}`)) {
         cache.delete(key);

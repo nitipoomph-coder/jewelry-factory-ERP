@@ -32,7 +32,7 @@ PRINT 'Created IX_OrdHD_CustDueDate_CustCode';
 GO
 
 -- ==========================================
--- 3. OrdDT(OrdID, OrdNo) สำหรับ View Join
+-- 3. OrdDT(OrdID, OrdNo) for the view join
 -- ==========================================
 IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_OrdDT_OrdID_OrdNo' AND object_id = OBJECT_ID('dbo.OrdDT'))
 BEGIN

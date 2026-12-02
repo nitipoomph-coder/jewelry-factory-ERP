@@ -266,12 +266,12 @@
 
 @media print {
   .sales-summary-page {
-    padding: 16px !important;   /* คืนค่า padding ให้มีขอบ (breathing room) ตอนพิมพ์ จะได้ไม่ชิดขอบกระดาษเกินไป */
+    padding: 16px !important;   /* Padding back for print, so content is not too close to the paper edge */
   }
 
-  /* 1. ปลดล็อกความสูงที่ผูกกับ 100vh ทั้งหมด */
+  /* 1. Release every height tied to 100vh */
   .sales-summary-chart {
-    height: 160mm !important;   /* คืนค่า 160mm เพราะเราจะเอา KPI ไปไว้ด้านขวาแล้ว */
+    height: 160mm !important;   /* 160mm again, because the KPIs go to the right */
     min-height: 0 !important;
   }
 
@@ -280,7 +280,7 @@
     overflow: visible !important;
   }
 
-  /* 2. แสดงผล 2 คอลัมน์ (กราฟซ้าย, KPI ขวา) เหมือนบนหน้าจอ */
+  /* 2. Two columns (chart left, KPIs right) like on screen */
   .sales-summary-main-grid {
     display: grid !important;
     grid-template-columns: minmax(0, 2.2fr) minmax(300px, 1fr) !important;
@@ -288,13 +288,13 @@
     align-items: start !important;
   }
 
-  /* 3. กันการ์ดแต่ละใบโดนตัดกลาง */
+  /* 3. Do not split a card across pages */
   .kpi-card {
     break-inside: avoid;
     page-break-inside: avoid;
   }
 
-  /* 4. คุมสีให้ตรงจอ */
+  /* 4. Keep the screen colors */
   * {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;

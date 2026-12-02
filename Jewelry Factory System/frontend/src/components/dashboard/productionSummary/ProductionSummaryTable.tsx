@@ -25,7 +25,7 @@ export function ProductionSummaryTable({ data, tab }: TableProps) {
   const isDaily = tab === 'month' || tab === 'day';
   const totalCols = data.length;
 
-  // คำนวณยอดรวม TOTAL
+  // TOTAL
   const totals = {
     N008: 0,
     N098: 0,
@@ -51,7 +51,7 @@ export function ProductionSummaryTable({ data, tab }: TableProps) {
     return num.toLocaleString(undefined, { maximumFractionDigits: 0 });
   };
 
-  // ปรับSizeฟอนต์AutoตามQtyคอลัมน์ (ยิ่งวันเยอะ ยิ่งปรับฟอนต์ให้กะทัดรัด)
+  // Font size follows the number of columns (more days = smaller font)
   const cellFontSize = totalCols > 25 ? '11px' : totalCols > 15 ? '12px' : '13px';
 
   return (
@@ -61,16 +61,16 @@ export function ProductionSummaryTable({ data, tab }: TableProps) {
         background: 'var(--color-ui-surface)',
         borderRadius: '6px',
         border: '1px solid var(--color-border-light)',
-        overflow: 'hidden', // ล็อกไม่ให้มี Scrollbar แนวนอน
+        overflow: 'hidden', // no horizontal scrollbar
       }}
     >
       <table
         style={{
           width: '100%',
-          tableLayout: 'fixed', // 👈 บังคับเฉลี่ยคอลัมน์เป๊ะ 100% ไม่ล้นจอ
+          tableLayout: 'fixed', // columns share 100% of the width exactly, no overflow
           borderCollapse: 'collapse',
           fontSize: cellFontSize,
-          fontVariantNumeric: 'tabular-nums', // 👈 ตัวเลขหน้ากว้างเท่ากัน อ่านง่าย
+          fontVariantNumeric: 'tabular-nums', // equal-width digits, easier to read
           textAlign: 'center',
         }}
       >
@@ -83,7 +83,7 @@ export function ProductionSummaryTable({ data, tab }: TableProps) {
               height: isDaily ? '32px' : '26px',
             }}
           >
-            {/* คอลัมน์แรก: ชื่อกลุ่ม (ความกว้างคงที่) */}
+            {/* First column: group name (fixed width) */}
             <th
               style={{
                 width: totalCols > 25 ? '75px' : '95px',
@@ -96,9 +96,9 @@ export function ProductionSummaryTable({ data, tab }: TableProps) {
 
             </th>
 
-            {/* คอลัมน์ข้อมูล (เฉลี่ยความกว้างเท่ากันAll) */}
+            {/* Data columns (equal widths) */}
             {data.map((d) => {
-              // ในโหมด Month/Day แสดงหัวตารางเป็น dd/MM e.g. "01/09", "02/09" .. "31/09"
+              // In Month / Day mode the headers are dd/MM, e.g. "01/09", "02/09" .. "31/09"
               const headerLabel = isDaily && d.periodLabel?.includes('/')
                 ? (() => {
                     const parts = d.periodLabel.split('/');
@@ -124,7 +124,7 @@ export function ProductionSummaryTable({ data, tab }: TableProps) {
               );
             })}
 
-            {/* คอลัมน์สุดท้าย: TOTAL / Avg (ความกว้างคงที่) */}
+            {/* Last column: TOTAL / Avg (fixed width) */}
             <th
               style={{
                 width: isDaily ? '85px' : '75px',
@@ -148,7 +148,7 @@ export function ProductionSummaryTable({ data, tab }: TableProps) {
         </thead>
 
         <tbody>
-          {/* แถว 3 กลุ่มCustomer */}
+          {/* Rows of the 3 customer groups */}
           {PROD_CUSTOMER_GROUPS.map((g: ProdCustomerGroup) => (
             <tr
               key={g.id}
@@ -200,7 +200,7 @@ export function ProductionSummaryTable({ data, tab }: TableProps) {
             </tr>
           ))}
 
-          {/* แถว Total (พื้นหลังสีฟ้าอ่อน) */}
+          {/* Total row (light blue background) */}
           <tr
             style={{
               background: 'var(--color-prod-total-row-bg)',
@@ -245,7 +245,7 @@ export function ProductionSummaryTable({ data, tab }: TableProps) {
             </td>
           </tr>
 
-          {/* แถว Avg. (เฉพาะโหมด Year and Week - พื้นหลังสีม่วงอ่อน) */}
+          {/* Avg. row (Year and Week modes only - light purple background) */}
           {!isDaily && (
             <tr
               style={{
