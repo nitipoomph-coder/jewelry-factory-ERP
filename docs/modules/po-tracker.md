@@ -7,10 +7,11 @@
 The PO tracker is a core operational production feature designed to:
 - Execute Order Stored Procedures (`PC_Show_OrdTrack_Sum_*`) using the strict **Baseline 2-parameter signature: `@FromDate`, `@ToDate`** (Never pass `@Status` to preserve 100% legacy VB.NET compatibility).
 - Aggregate and shape data in Node.js across 5 core dimensions: Cust, PO, Type, ShipTo, Material.
-- **In-Memory Status Filtering** (Node.js/React):
+- **In-Memory Status Filtering** (Node.js/React): the buttons filter the rows the SP already returned; switching does not call the API again.
   - `Pending`: Filters rows where `UnFinishQty !== 0` (work in progress).
-  - `Finish`: Filters rows where `FinishQty !== 0` (completed production).
-  - `ALL`: No filter; displays all records.
+  - `Finish`: Filters rows where `FinishQty !== 0` (at least one piece finished).
+  - `ALL`: No filter; every row the SP returned.
+  - **Closed orders:** the Order Date, Factory Due Date, Cust Due Date and Finish Date SPs return only orders that are not closed (`CloseStatus <> 'Y'` inside the SP). So with those dates, `ALL` means "every open order" and `Finish` means "open orders with some pieces finished". Only **All Dates** returns closed orders too.
 - **Customer Grouping** strictly matching legacy business rules (100% parity):
   - `N008`: N008, N048, N066-N075
   - `N044`: N044, N064, N065
@@ -18,7 +19,14 @@ The PO tracker is a core operational production feature designed to:
   - `N098`: N098
   - `MLT`: U411-U426, MLT
   - `General`: All other customer codes outside the groups above.
-- **Decoupled Date Filter**: Freely switch date filters (Order Date, Factory Due Date, Cust Due Date, Finish Date) to invoke the corresponding SP independently without mutating or constraining status values.
+- **Decoupled Date Filter**: Freely switch date filters (Order Date, Factory Due Date, Cust Due Date, Finish Date, All Dates) to invoke the corresponding SP independently without mutating or constraining status values.
+  - **All Dates** (`PC_Show_OrdTrack_Sum_All`, web only; the legacy app has no such option): the date range is still the **Order Date**, but closed orders are included, the order prefixes add BBQ and BBK, and rows with an empty / TOP / Test / Stock PO are not removed. The name is misleading: it means "Order Date, closed orders included". Its quantities and Order No. lists are recounted by the web (see "All Dates" recount below).
+
+  | To see | Use |
+  |---|---|
+  | Open orders with some pieces finished | Order Date + `Finish` |
+  | Open orders, by the date production finished | Finish Date |
+  | Closed orders | All Dates + `Finish` or `ALL` |
 - **Real-Time Live Data (No Caching)**: In-Memory caching is disabled to guarantee instant real-time synchronization with the database, and `ItemPhoto` image buffers are excluded from payloads to minimize network bandwidth.
 - Serve product photos via **network path Photo Bridge** (`/api/photos/ps|cad/:itemNo`), where SP lists supply `SampleItemNo` (representative item number per group) for frontend dynamic URL resolution — **base64/VARBINARY (`GMItemPhoto`) is completely deprecated system-wide**.
 
@@ -27,6 +35,7 @@ The PO tracker is a core operational production feature designed to:
 - **Summary row**: Pending (or Finished / All Orders, following Status) and Overdue (Cust Due) are the main numbers on the left; Overdue turns red only when it is above zero. PO, Total Qty and Amount follow as smaller, neutral numbers after a thin divider.
 - **Order Detail "no lines" (2026-11-30, option 3)**: a 404 from a detail route (`/orders/:ordNo`, `/by-po/:poNo`, `/group/...`) means no line matches the Status / Group filter, so the API client throws `DetailNotFoundError` and the page shows a message instead of a red error. With a group chosen it lists the groups that have orders as chips with order counts (`BBC 27`, zero groups dashed and disabled, the current one red, uncounted groups clickable without a number); clicking a chip sets that group (and Status All, like the Groups menu). With only a status filter it offers `Show all statuses`; with no filter it says the order has no lines and offers Back. The panel keeps the PO number as the title and shows `—` instead of 0. Real failures (server down, 500) still show the red error. When the search box or the process ticks hide every line, the message says so and offers `Clear search` / `Clear process ticks`.
 - **Order Detail greyed-out filters (2026-12-01)**: on PO and group pages the Status buttons (Pending / Finish / Export) and the Groups menu items with no orders are grey and cannot be clicked; the Groups menu shows the order count of each group. The counts come from one read of the same route with `prefix=ALL&status=ALL` (read-only, once per PO and date range, not per filter click; when the page itself is on All / All it reuses that read). The three detail routes now return `OrdStatus` and `CloseStatus` on every line, and the page counts orders with the server's rules (Pending = `CloseStatus <> 'Y'`, Finish = `'Y'`, Export = `OrdStatus = 'E'`). A Group = All read only covers the default prefix set of `buildDetailFilters` (BBC/BBS/BBE/BBL/BBR/BBT/BBP, plus BBQ/BBK when Date = All), so BBF (and BBQ otherwise) are never greyed in advance; the page counts the current group itself. A failed read greys nothing. The single-order route ignores Status / Group, so nothing is greyed there.
+- **"All Dates" recount (2026-12-01)**: `PC_Show_OrdTrack_Sum_All` sums each row by PO + New/Replen + metal only, so rows of one PO with another customer, ship-to or Cust Due all showed the whole PO total (Total Qty counted it again per row) and listed other customers' orders (e.g. N082 `BBI2600369` in the N098 `SU27` row). For "All Dates" only, the list route reads the quantities and Order No. of every order in the same range with one read-only SELECT (same filters as `_All`: Order Date, prefixes BBC/BBQ/BBP/BBK/BBS/BBE/BBL/BBR/BBT, closed orders included) and sums them per row by customer + Cust Due + PO + New/Replen + metal + ship-to, like the other four SPs. It replaces SumItem, SumQty, the pending columns, UnFinishQty, FinishQty, ExportQty, BalQty, ExpPct, SumAmnt and the Order No. list; tracking columns (Book, QC, Pack…) still come from the SP. If the SELECT fails the SP values stay. Live check (2024-01-01 → 2027-12-31): Total Qty 68.2 M → 16.2 M, other-customer orders in Order No. 1,285,022 → 0; the extra read takes about 1.6 s. The other date types are unchanged (they already group by these keys).
 - **Column sort (2026-11-30)**: `No. of SKU` and `Qty` are sortable. Clicking a header cycles normal order (↕) → largest first (↓) → smallest first (↑) → normal; clicking the other column starts it at largest first (one column at a time). It sorts the whole filtered list in memory (no API call) and goes back to page 1; equal values keep the SP order. Missing values count as 0 (the API maps them to 0). Kept in the URL (`?sort=sku-desc|sku-asc|qty-desc|qty-asc`); Reset clears it. The header's right edge still resizes the column.
 - **Row click menu (2026-11-30)**: clicking a row opens a small menu under the mouse (`ViewPickerMenu.tsx`, no scrim) to open the Detail as `Production` (1), `Sales` (2) or `All columns` (3); it replaced the centered "Select Intelligence View" dialog. The view is chosen every time (users need different views for different tasks). Items are real links: Ctrl / Cmd / middle click opens a new tab and keeps the menu open. Keys 1 / 2 / 3 pick, Arrow Up / Down move, Enter opens, Esc / outside click / scroll close. The picked row stays marked while the menu is open. The Detail URL (`/po-tracker/group/...?view=prod|sales|all`) is unchanged.
 - **PO2 search (2026-11-30)**: the Filters field `PO / PO2 / Order No` and the page search also match PO2 (`EXNo`). The SP returns one PO2 per row (sometimes empty) even when the row's orders carry several, so the list route reads `OrdHD.EXNo` per order in the same read-only SELECT as the row photo and joins every PO2 of the row with `/ ` (like Order No.); the SP value is the fallback. "Group PO By ShipTo" rows keep the SP value (one PO2, not stable between calls), because reading them per OrdNo would scan OrdHD (no OrdNo index).
@@ -54,7 +63,7 @@ The database policy that was repeated here is the guardrail at the top of `CLAUD
 2. **In-Memory Status Filtering**:
    - `Pending`: Filters rows where `UnFinishQty !== 0` (active work in progress).
    - `Finish`: Filters rows where `FinishQty !== 0` (completed production).
-   - `ALL`: No filtering; outputs all rows.
+   - `ALL`: No filtering; outputs every row the SP returned (open orders only, except with All Dates).
 3. **Customer Group Mapping**:
    - `N008`: Customer codes `N008`, `N048`, `N066-N075`
    - `N044`: Customer codes `N044`, `N064`, `N065`
@@ -63,5 +72,5 @@ The database policy that was repeated here is the guardrail at the top of `CLAUD
    - `MLT`: Customer codes `U411-U426`, `MLT`
    - `General`: All other customers not categorized above
 4. **Decoupled Date Filter**:
-   - Date dropdown selects the target Stored Procedure (Order Date, Factory Due Date, Cust Due Date, Finish Date).
+   - Date dropdown selects the target Stored Procedure (Order Date, Factory Due Date, Cust Due Date, Finish Date, All Dates).
    - Toggling status filters (Pending / Finish / ALL) operates independently without mutating date criteria.

@@ -70,6 +70,7 @@ Checked read-only on CLLDBS / dbGeneration (`sys.objects`, `sys.parameters`, `OB
   - `docs/dba/sp-all-restore-2026-11-30.sql` — restores the baseline body (2 params, Order Date filter; header "Modify Date 01/02/2025", same as the team's saved original).
   - `docs/dba/sp-all-rollback-current-2026-11-30.sql` — puts back the exact version live on 2026-11-30, if the restore must be undone.
 - **Restored 2026-11-30 10:14** by the team (script above, run in SSMS). Read-only check afterwards: all 5 SPs have 2 parameters and match `backend/sql/_baseline/*.sql` exactly. PO Tracker "All Dates" (web) now filters by Order Date, shows no "Group PO By ShipTo" rows and includes closed orders (live test: 4,437 rows for the default 7 months, about 9 s). No web code change was needed.
+- **Web recount for "All Dates" (2026-12-01)**: `_All` sums quantities and lists orders by `PONo + OrdKind + OrdMat` only (the other four group by `CustCode + CustDueDate + PONo + OrdKind + OrdMat + CustMultiAddr`). Every row of a PO split by customer / ship-to / Cust Due carried the whole PO total and other customers' orders. The list route now replaces each "All Dates" row's quantities and Order No. list with one read-only SELECT (`recountAllDatesRows` in `routes/poTracker.js`, same filters as `_All`, grouped by the six keys). The SP is not changed. Details in `docs/debug-history.md`.
 
 ### Database Indexes (Current State — 🛑 Never Execute Index Creation/Modification Scripts on DB)
 

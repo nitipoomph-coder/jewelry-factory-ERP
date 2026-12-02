@@ -13,9 +13,9 @@ const express = require('express');
 const router = express.Router();
 const { getPool, sql } = require('../db');
 
-// หมายเหตุ: เลิกใช้รูปแบบ base64 (VARBINARY จาก GMItemPhoto) แล้ว — รูปทั้งหมดเสิร์ฟจาก
-// network path ผ่าน Photo Bridge (/api/photos/ps|cad/:itemNo) โดยหน้าเว็บประกอบ URL จาก ItemNo เอง
-// SP list คืน SampleItemNo (ItemNo ตัวแทน 1 ค่า/กลุ่ม) แทนก้อนรูป
+// Note: base64 photos (VARBINARY from GMItemPhoto) are no longer used. Every photo is served from
+// the network path through the Photo Bridge (/api/photos/ps|cad/:itemNo); the page builds the URL
+// from the ItemNo. The SP list returns SampleItemNo (one representative ItemNo per row) instead of image data.
 
 // --- helper: calculate pending quantities following legacy Stored Procedure ---
 function computePendingProcessQuantities(r, isAliased = false) {
@@ -96,12 +96,92 @@ const inFlight = new Map();
 
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
-// ปิดการล็อค Cache เพื่อให้ข้อมูลสดใหม่ (Real-time) เสมอจาก Database
+// Cache disabled: PO Tracker data is always read live from the database
 function getCached(key) {
   return null;
 }
 function setCached(key, data) {
-  // ไม่ล็อคข้อมูลค้างในหน่วยความจำ
+  // Nothing is kept in memory
+}
+
+// === "All Dates" recount (2026-12-01) ==========================================
+// PC_Show_OrdTrack_Sum_All sums quantities and lists orders by PONo + OrdKind + OrdMat only, so
+// (1) every row of a PO split by customer / ship-to / Cust Due carries the whole PO total (Total Qty
+// counted again per row) and (2) a row's Order No. list holds other customers' orders of the same PO.
+// The other four SPs group by CustCode + CustDueDate + PONo + OrdKind + OrdMat + CustMultiAddr.
+// Here: one read-only SELECT with the same filters as _All (Order Date range, its prefix set, closed
+// orders included) grouped by those six keys; the web replaces the row's quantities and Order No.
+// list with it. The SP is untouched (the legacy app does not call _All). On error: SP values stay.
+const ALL_DATES_QTY_FIELDS = [
+  'SumItem', 'SumQty', 'StonePenQty', 'FitPenQty', 'WijPenQty', 'WstPenQty', 'CastPenQty',
+  'ControlPenQty', 'GrindPenQty', 'PolishPenQty', 'PlatePenQty', 'QCPenQty',
+  'UnFinishQty', 'FinishQty', 'ExportQty', 'BalQty', 'SumAmnt',
+];
+
+// Same six keys as the Node grouping below; OrdKind as the SP returns it (NEW -> New, else Replen)
+function rowKey(r) {
+  const kind = String(r.OrdKind ?? '').trim();
+  const kindLabel = kind === 'New' || kind.toUpperCase() === 'NEW' ? 'New' : 'Replen';
+  const due = r.CustDueDate ? new Date(r.CustDueDate).toISOString() : '';
+  return [r.CustCode, r.PONo, kindLabel, r.CustMultiAddr, r.OrdMat].map(v => String(v ?? '').trim()).join('|') + '|' + due;
+}
+
+async function recountAllDatesRows(pool, startDate, endDate) {
+  try {
+    const t0 = Date.now();
+    const q = pool.request();
+    q.input('FromDate', sql.DateTime, startDate);
+    q.input('ToDate', sql.DateTime, endDate);
+    // One row per order (sums of its lines, same expressions as the SPs); rolled up per row in Node
+    const result = await q.query(`
+      SELECT h.OrdNo, h.CustCode, h.CustDueDate, h.PONo, h.OrdKind, h.OrdMat, h.CustMultiAddr,
+        COUNT(d.ItemNo) AS SumItem,
+        SUM(d.ItemQty) AS SumQty,
+        SUM(ISNULL(d.StoneQty, 0) - ISNULL(d.ItemQty, 0)) AS StonePenQty,
+        SUM(ISNULL(d.FitQty, 0) - ISNULL(d.ItemQty, 0)) AS FitPenQty,
+        SUM(ISNULL(d.WijQty, 0) - ISNULL(d.ItemQty, 0)) AS WijPenQty,
+        SUM(CASE WHEN d.WijQty = d.ItemQty THEN ISNULL(d.WstQty, 0) - ISNULL(d.WijQty, 0) ELSE ISNULL(d.WstQty, 0) - ISNULL(d.ItemQty, 0) END) AS WstPenQty,
+        SUM(CASE WHEN d.WijQty = d.ItemQty THEN ISNULL(d.CastQty, 0) - ISNULL(d.WijQty, 0) ELSE ISNULL(d.CastQty, 0) - ISNULL(d.ItemQty, 0) END) AS CastPenQty,
+        SUM(ISNULL(d.ControlQty, 0) - ISNULL(d.ItemQty, 0)) AS ControlPenQty,
+        SUM(CASE WHEN d.CastQty = d.ItemQty THEN ISNULL(d.GrindQty, 0) - ISNULL(d.CastQty, 0) ELSE ISNULL(d.GrindQty, 0) - ISNULL(d.ItemQty, 0) END) AS GrindPenQty,
+        SUM(CASE WHEN d.GrindQty = d.ItemQty THEN ISNULL(d.PolishQty, 0) - ISNULL(d.GrindQty, 0) ELSE ISNULL(d.PolishQty, 0) - ISNULL(d.ItemQty, 0) END) AS PolishPenQty,
+        SUM(CASE WHEN d.PolishQty = d.ItemQty THEN ISNULL(d.PlateQty, 0) - ISNULL(d.PolishQty, 0) ELSE ISNULL(d.PlateQty, 0) - ISNULL(d.ItemQty, 0) END) AS PlatePenQty,
+        SUM(CASE WHEN d.PlateQty = d.ItemQty THEN ISNULL(d.QCQty, 0) - ISNULL(d.PlateQty, 0) ELSE ISNULL(d.QCQty, 0) - ISNULL(d.ItemQty, 0) END) AS QCPenQty,
+        SUM(ISNULL(d.FinishQty, 0) - ISNULL(d.ItemQty, 0)) AS UnFinishQty,
+        SUM(ISNULL(d.FinishQty, 0)) AS FinishQty,
+        SUM(ISNULL(d.ExportQty, 0)) AS ExportQty,
+        SUM(ISNULL(d.ExportQty, 0) - ISNULL(d.ItemQty, 0)) AS BalQty,
+        SUM(d.ItemExchAmnt) AS SumAmnt
+      FROM OrdHD h WITH (NOLOCK)
+      LEFT JOIN OrdDT d WITH (NOLOCK) ON d.OrdNo = h.OrdNo
+      WHERE h.OrdDate BETWEEN @FromDate AND @ToDate
+        AND SUBSTRING(h.OrdNo, 1, 3) IN ('BBC','BBQ','BBP','BBK','BBS','BBE','BBL','BBR','BBT')
+        AND h.OrdNo <> ''
+      GROUP BY h.OrdNo, h.CustCode, h.CustDueDate, h.PONo, h.OrdKind, h.OrdMat, h.CustMultiAddr
+    `);
+
+    const byRow = new Map();
+    result.recordset.forEach(o => {
+      const key = rowKey(o);
+      let row = byRow.get(key);
+      if (!row) {
+        row = { sums: Object.fromEntries(ALL_DATES_QTY_FIELDS.map(f => [f, 0])), ords: new Set() };
+        byRow.set(key, row);
+      }
+      ALL_DATES_QTY_FIELDS.forEach(f => { row.sums[f] += Number(o[f]) || 0; });
+      row.ords.add(String(o.OrdNo).trim());
+    });
+    byRow.forEach(row => {
+      row.sums.SumAmnt = Math.round(row.sums.SumAmnt * 100) / 100; // float sums vary with row order
+      row.sums.ExpPct = row.sums.SumQty > 0 ? Math.round((row.sums.ExportQty / row.sums.SumQty) * 100) : 0;
+      row.ords = [...row.ords].sort();
+    });
+    console.log(`[ALL DATES] recount: ${result.recordset.length} orders -> ${byRow.size} rows (${Date.now() - t0} ms)`);
+    return byRow;
+  } catch (err) {
+    console.error('❌ [POTracker] All Dates recount failed, using the SP values:', err.message);
+    return null;
+  }
 }
 
 // === GET /api/orders =========================================================
@@ -119,8 +199,8 @@ router.get('/', async (req, res) => {
     const endDate = dateTo ? new Date(dateTo) : defaultTo;
 
 
-    // --- 1. หาชื่อ SP ให้เรียบร้อยก่อนใช้ทำ Cache Key ---
-    // SP name mapping — รองรับค่าจาก Frontend dropdown ทั้งหมด
+    // --- 1. Pick the SP name first (it is part of the in-flight key) ---
+    // SP name mapping: accepts every value of the frontend Date dropdown
     let spName = 'dbo.PC_Show_OrdTrack_Sum_OrdDate';
     if (dateType === 'Due Date' || dateType === 'DueDate' || dateType === 'Factory Due Date') {
       spName = 'dbo.PC_Show_OrdTrack_Sum_DueDate';
@@ -157,10 +237,10 @@ router.get('/', async (req, res) => {
       console.log(`[EXEC SP] ${spName} (${startDate.toLocaleDateString()} - ${endDate.toLocaleDateString()})`);
       const request = pool.request();
 
-      // === [พารามิเตอร์ที่ใช้เรียกใช้งาน Stored Procedure (SP) ในฐานข้อมูล (Baseline 2 ตัว)] ===
-      // 1) FromDate -> ตรงกับตัวแปร @FromDate ใน SP (กำหนดขอบเขตวันที่เริ่มต้น)
+      // === [Stored Procedure parameters (the 2 baseline parameters)] ===
+      // 1) FromDate -> @FromDate in the SP (start of the date range)
       request.input('FromDate', sql.DateTime, startDate);
-      // 2) ToDate -> ตรงกับตัวแปร @ToDate ใน SP (กำหนดขอบเขตวันที่สิ้นสุด)
+      // 2) ToDate -> @ToDate in the SP (end of the date range)
       request.input('ToDate', sql.DateTime, endDate);
 
       const result = await request.execute(spName);
@@ -217,26 +297,26 @@ router.get('/', async (req, res) => {
         }
       }
 
-      // === [ADDED: มัดรวม 5 แกนหลักด้วย Node.js] ===
-      // 2. มัดรวมออเดอร์ที่กระจัดกระจาย โดยยึด 5 แกนหลัก + 1 วันกำหนดส่ง
+      // === [Group rows in Node.js] ===
+      // 2. Merge the SP rows by 5 keys + Cust Due (Cust, PO, Type, Ship To, Metal, Cust Due Date)
       const groupedMap = new Map();
       // PO2 (EXNo): every PO2 of the row's orders is kept and joined like OrdNo, so the PO filter and
       // search find each one. From OrdHD per order (po2ByOrd); the SP's own value is the fallback.
       const splitNos = (v) => (v ? String(v).split('/').map(x => x.trim()).filter(Boolean) : []);
 
       rawData.forEach(r => {
-        // สร้างกุญแจ 6 เงื่อนไข (รวม CustDueDate เพื่อป้องกันไม่ให้ข้อมูลต่างกำหนดส่งถูกรวมทับกัน)
+        // 6-part key (CustDueDate included so rows with different due dates are not merged together)
         const key = `${r.CustCode}|${r.PONo}|${r.OrdKind}|${r.CustMultiAddr}|${r.OrdMat}|${r.CustDueDate || ''}`;
 
         if (!groupedMap.has(key)) {
-          // ถ้ายังไม่เคยมัดรวม ให้บันทึกเป็นก้อนใหม่
+          // First row for this key: start a new group
           groupedMap.set(key, {
             ...r,
             OrdNos: new Set(r.OrdNo ? r.OrdNo.split('/').map(x => x.trim()) : []),
             EXNos: new Set(splitNos(r.EXNo))
           });
         } else {
-          // ถ้าเจอกุญแจซ้ำ ให้อัปเดตก้อนเดิม (ยุบรวม)
+          // Key seen before: merge into the existing group
           const existing = groupedMap.get(key);
 
           if (r.OrdNo) {
@@ -244,7 +324,7 @@ router.get('/', async (req, res) => {
           }
           splitNos(r.EXNo).forEach(x => existing.EXNos.add(x));
 
-          // รวมจำนวน Qty ต่างๆ
+          // Quantity fields
           const qtyFields = [
             'SumItem', 'SumQty', 'StonePenQty', 'FitPenQty', 'WijPenQty',
             'WstPenQty', 'CastPenQty', 'ControlPenQty', 'GrindPenQty',
@@ -252,16 +332,16 @@ router.get('/', async (req, res) => {
             'FinishQty', 'ExportQty', 'BalQty', 'SumAmnt'
           ];
           qtyFields.forEach(f => {
-            // ใช้ค่าผลรวมที่ถูก pre-aggregated จาก SP โดยตรง (ป้องกันการบวกเบิ้ลกรณี SP return หลาย row ซ้ำกันเพราะ DueDate ต่าง)
+            // Take the SP's pre-aggregated totals as they are (adding them would double count when the SP repeats a row for each DueDate)
             existing[f] = r[f] || 0;
           });
 
-          // คำนวณเปอร์เซ็นต์ส่งออกใหม่
+          // Recompute the export percentage
           if (existing.SumQty > 0) {
             existing.ExpPct = Math.round((existing.ExportQty / existing.SumQty) * 100);
           }
 
-          // วันที่ DueDate ให้ยึดวันที่เร็วที่สุด
+          // Keep the earliest DueDate
           if (r.DueDate && (!existing.DueDate || new Date(r.DueDate) < new Date(existing.DueDate))) {
             existing.DueDate = r.DueDate;
           }
@@ -272,11 +352,18 @@ router.get('/', async (req, res) => {
         }
       });
 
-      // 3. แปลงร่างกลับเป็น Array ปกติส่งให้ React (SampleItemNo ไหลผ่าน ...rest ไปให้ frontend ประกอบ URL รูปเอง)
+      // "All Dates" only: recount each row like the other four SPs (see recountAllDatesRows)
+      const allDatesCounts = spName === 'dbo.PC_Show_OrdTrack_Sum_All'
+        ? await recountAllDatesRows(pool, startDate, endDate)
+        : null;
+
+      // 3. Back to a plain array for React (SampleItemNo passes through ...rest; the frontend builds the photo URL)
       const data = Array.from(groupedMap.values()).map(r => {
         const { OrdNos, EXNos, ItemPhoto, ...rest } = r;
+        const recount = allDatesCounts ? allDatesCounts.get(rowKey(r)) : null;
+        if (recount) Object.assign(rest, recount.sums);
         // Row photo: first order of the row (Detail order) that has an item
-        const ordList = Array.from(OrdNos).filter(Boolean);
+        const ordList = recount ? [...recount.ords] : Array.from(OrdNos).filter(Boolean);
         const sortedOrds = [...ordList].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
         const firstOrd = sortedOrds.find(o => firstItemByOrd.has(o));
         const po2List = Array.from(new Set(sortedOrds.map(o => po2ByOrd.get(o)).filter(Boolean)));
@@ -325,7 +412,7 @@ function buildDetailFilters(reqQuery, sqlReq, isSinglePo = false) {
     sqlReq.input('dateTo', reqQuery.dateTo);
   }
 
-  // 2. Prefix Filter — ให้ตรงกับ SP: _All ใช้ชุด prefix กว้างกว่า (รวม BBQ/BBK) ส่วน dateType อื่นใช้ชุดแคบ
+  // 2. Prefix Filter, same as the SPs: _All uses the wider prefix set (adds BBQ/BBK), the other date types the narrow one
   if (prefix && prefix !== 'ALL') {
     filters += ` AND SUBSTRING(h.OrdNo, 1, 3) = @prefix`;
     sqlReq.input('prefix', prefix);
@@ -439,7 +526,7 @@ router.get('/group/:cust/:addr/:kind/:mat/:duedate', async (req, res) => {
     if (result.recordset.length === 0)
       return res.status(404).json({ ok: false, error: 'Group data not found' });
 
-    // Aggregate Header — คำนวณจาก OrdDT lines จริง (ตรงกับ SP ที่ใช้ SUM(OrdDT.ItemQty))
+    // Aggregate Header: summed from the real OrdDT lines (same as the SP, which uses SUM(OrdDT.ItemQty))
     const first = result.recordset[0];
     const uniqueOrds = new Set();
     const uniquePOs = new Set();
@@ -447,8 +534,8 @@ router.get('/group/:cust/:addr/:kind/:mat/:duedate', async (req, res) => {
     result.recordset.forEach(r => {
       uniqueOrds.add(r.OrdNo);
       if (r.PONo) uniquePOs.add(r.PONo.trim());
-      sumQty += (r.ItemQty || 0);     // ใช้ OrdDT.ItemQty (ยอด line จริง) ไม่ใช่ OrdHD.SumOrdQty
-      sumAmnt += (r.ItemAmnt || 0);   // ใช้ OrdDT.ItemAmnt (ยอด line จริง) ไม่ใช่ OrdHD.SumOrdAmnt
+      sumQty += (r.ItemQty || 0);     // OrdDT.ItemQty (real line qty), not OrdHD.SumOrdQty
+      sumAmnt += (r.ItemAmnt || 0);   // OrdDT.ItemAmnt (real line amount), not OrdHD.SumOrdAmnt
     });
 
     const header = {
@@ -513,8 +600,8 @@ router.get('/group/:cust/:addr/:kind/:mat/:duedate', async (req, res) => {
   }
 });
 
-// หมายเหตุ: เลิกใช้ endpoint GET /api/orders/photo/:itemNo (base64 จาก GMItemPhoto) แล้ว
-// รูปเสิร์ฟจาก network path ผ่าน /api/photos/ps|cad/:itemNo (Photo Bridge ใน server.js) แทน
+// Note: GET /api/orders/photo/:itemNo (base64 from GMItemPhoto) is no longer used.
+// Photos are served from the network path through /api/photos/ps|cad/:itemNo (Photo Bridge in server.js).
 
 // === GET /api/orders/by-po/:poNo (MUST be BEFORE /:ordNo) ====================
 router.get('/by-po/:poNo', async (req, res) => {
@@ -563,14 +650,14 @@ router.get('/by-po/:poNo', async (req, res) => {
     if (result.recordset.length === 0)
       return res.status(404).json({ ok: false, error: 'PO not found' });
 
-    // Aggregate Header — คำนวณจาก OrdDT lines จริง (ตรงกับ SP)
+    // Aggregate Header: summed from the real OrdDT lines (same as the SP)
     const first = result.recordset[0];
     const uniqueOrds = new Set();
     let sumQty = 0, sumAmnt = 0;
     result.recordset.forEach(r => {
       uniqueOrds.add(r.OrdNo);
-      sumQty += (r.Qty || 0);       // ใช้ OrdDT.ItemQty (alias Qty) ไม่ใช่ OrdHD.SumOrdQty
-      sumAmnt += (r.Amount || 0);    // ใช้ OrdDT.ItemAmnt (alias Amount) ไม่ใช่ OrdHD.SumOrdAmnt
+      sumQty += (r.Qty || 0);       // OrdDT.ItemQty (alias Qty), not OrdHD.SumOrdQty
+      sumAmnt += (r.Amount || 0);    // OrdDT.ItemAmnt (alias Amount), not OrdHD.SumOrdAmnt
     });
 
     const header = {

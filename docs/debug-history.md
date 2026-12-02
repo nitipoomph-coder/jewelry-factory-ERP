@@ -587,7 +587,7 @@ The years API returns only years up to the current server year (`YEAR(OrdDate) <
 **Component:** `components/dashboard/poTracker/OrderTable.tsx`, `pages/POTrackerAdvanced.tsx`, `components/orderDetail/OrderLineTable.tsx`, `hooks/useColumnWidths.ts`
 
 ### Symptoms:
-Dragging a PO Tracker column wider felt slow ("หน่วง"): the column followed the mouse with a visible delay. The Order Detail line table resized the same way.
+Dragging a PO Tracker column wider felt slow (laggy): the column followed the mouse with a visible delay. The Order Detail line table resized the same way.
 
 ### Root Cause:
 1. Every PO Tracker cell had `transition: 'all 0.2s'`, so each width change animated for 200 ms on every cell instead of following the pointer. Rows and headers also had background transitions (the same pattern fixed on Order List on 2026-11-21).
@@ -794,3 +794,20 @@ The web project prepared `docs/dba/sp-all-restore-2026-11-30.sql` (baseline body
 ### Prevention & Lessons Learned:
 1. After restoring SPs, compare every live definition with the saved baseline (`OBJECT_DEFINITION` vs `sql/_baseline`) and check `sys.parameters`, not only the ones that broke.
 2. An SSMS "Script As" header shows when the script was made, not which server it came from; check `@@SERVERNAME` and `modify_date`.
+
+---
+
+## Issue: PO Tracker "All Dates" Counted PO Totals Again and Mixed Customers (2026-12-01)
+
+### Symptoms:
+With Date = All Dates, one PO split into several rows (different Cust Due, ship-to or customer) showed the same quantities on every row, e.g. N098 `SP27` Replen: three rows of -107,558 pending; Total Qty for 2024–2027 was 68.2 M. The Order No. list of a row held other customers' orders, e.g. N082 `BBI2600369` in the N098 `SU27` row, while the row's Detail (by customer) did not. The legacy app shows six identical `SU27` rows for Order Date; the web's other date types were already correct.
+
+### Root Cause:
+`PC_Show_OrdTrack_Sum_All` aggregates `OrdDT` by `PONo, OrdKind, OrdMat` and builds the Order No. list by the same three keys, without customer, Cust Due or ship-to. The other four SPs group by `CustCode, CustDueDate, PONo, OrdKind, OrdMat, CustMultiAddr`. The web grouping took one SP row's totals per row, so the PO total landed on every row of that PO.
+
+### Fix:
+`routes/poTracker.js` `recountAllDatesRows`: for `_All` only, one read-only SELECT (`OrdHD` LEFT JOIN `OrdDT`, NOLOCK, same Order Date range and prefix set as the SP) returns the line sums per order; Node rolls them up per row key and replaces the row's quantities and Order No. list. The SP is not changed. Live check (2024-01-01 → 2027-12-31): Total Qty 68,204,970 → 16,195,508; other-customer orders in Order No. 1,285,022 → 0; `SP27` Replen now 101,608 + 5,270 + 680 (= the old 107,558 total); `SU27` Replen 15,154 like the legacy row. 57 groups still show equal quantities on two rows, all with different orders (same size by chance). The extra read takes about 1.6 s.
+
+### Prevention & Lessons Learned:
+1. When one SP of a family groups by fewer keys than the others, compare the totals row by row, not only the row count.
+2. Check that a row's Order No. list and its Detail page return the same orders.
