@@ -112,9 +112,10 @@ The system follows an operational **"Precision Control Room"** philosophy tailor
 ## 🚀 Getting Started
 
 ### Prerequisites
-- Node.js (v18.x or higher)
-- npm or pnpm
-- Access to an MS SQL Server instance (or local compatibility container)
+- Node.js **20.19+ or 22.12+** (required by Vite 8; older versions fail on `npm ci` or `npm run dev`)
+- npm (the repo ships `package-lock.json` files, so use `npm ci`)
+- Network access to the MS SQL Server instance and to the photo network shares
+- A SQL login with **read access** to `dbGeneration`, `dbInventory` and `CostDB` (the app only reads these databases; it never changes the schema)
 
 ### 1. Clone the repository
 ```bash
@@ -127,35 +128,66 @@ cd jewelry-factory-ERP
 cd "Jewelry Factory System/backend"
 cp .env.example .env
 ```
-Edit `.env` with your actual database and network share credentials:
+`.env` is never committed, so every machine needs its own copy. Edit it with your actual database and network share values:
 ```env
-DB_HOST=localhost
+DB_HOST=your-sql-server-host
 DB_PORT=1433
 DB_NAME=dbGeneration
-DB_USER=sa
+DB_USER=your-read-only-login
 DB_PASS="YourSecurePassword"
 PORT=3001
-JWT_SECRET="super-secret-jwt-key"
+
+# Photo Bridge network folders (semicolon-separated)
+PHOTO_PS_DIRS=\\file-server\share\ps;\\file-server\share\ps2
+PHOTO_CAD_DIRS=\\file-server\share\cad
+
+# Auth
+JWT_SECRET="a-long-random-string"
+APP_ADMIN_PASSWORD="admin-confirmation-password"
 ```
 
+| Variable | Required | Notes |
+| :--- | :--- | :--- |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS` | Yes | `DB_NAME` is the main database (`dbGeneration`). The app reaches `dbInventory` and `CostDB` through the same login |
+| `PORT` | No | API port, default `3001` (`API_PORT` overrides it). The frontend dev server proxies `/api` to it |
+| `PHOTO_PS_DIRS`, `PHOTO_CAD_DIRS` | No | Product photos. If a folder cannot be reached, photos show as missing and the rest of the app keeps working |
+| `JWT_SECRET` | Yes | The API refuses to issue login tokens without it |
+| `APP_ADMIN_PASSWORD` | Yes for admin actions | Used by the admin password confirmation |
+| `CORS_ORIGINS` | No | Defaults to `http://localhost:3000` |
+
 ### 3. Install Dependencies & Run Development
-Open two terminal windows:
+Use `npm ci` (installs exactly what the lockfile says). Open two terminal windows:
 
 **Terminal 1: Backend**
 ```bash
 cd "Jewelry Factory System/backend"
-npm install
+npm ci
 npm run dev
 ```
 
 **Terminal 2: Frontend**
 ```bash
 cd "Jewelry Factory System/frontend"
-npm install
+npm ci
 npm run dev
 ```
 
-The web application will be accessible at `http://localhost:3000`.
+The web application will be accessible at `http://localhost:3000`. Other computers on the intranet can open it at `http://<this-machine-ip>:3000` (the dev server listens on all interfaces).
+
+### 4. Verify the setup
+```bash
+curl http://localhost:3001/api/health
+```
+Expect `{"ok":true,...}`. If it returns `Database connection failed`, check the `DB_*` values and that this machine can reach the SQL Server.
+
+### Troubleshooting
+| Symptom | Likely cause |
+| :--- | :--- |
+| `npm ci` or `npm run dev` fails with an engine/syntax error | Node.js is older than 20.19 |
+| Login returns a server error | `JWT_SECRET` is missing in `backend/.env` |
+| Pages load but photos are blank | The photo network shares are unreachable from this machine or the `PHOTO_*_DIRS` paths are wrong |
+| Material Readiness opens but part photos are blank | The SQL login cannot read `CostDB` (the rest of the page still works) |
+| Data pages show a "database is busy" message | The shared database is under load (deadlock); wait a moment and retry |
 
 ---
 
