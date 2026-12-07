@@ -52,6 +52,9 @@ function getFallbackBreadcrumbs(pathname: string): BreadcrumbItem[] {
   if (pathname === '/dashboard/production-forecast') {
     return [{ label: 'Production' }, { label: 'Production Forecast' }];
   }
+  if (pathname === '/dashboard/material-readiness') {
+    return [{ label: 'Production' }, { label: 'Material Readiness' }];
+  }
   if (pathname === '/dashboard/fbe-order-track') {
     return [{ label: 'Production' }, { label: 'FBE Order Tracker' }];
   }

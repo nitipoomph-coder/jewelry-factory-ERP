@@ -48,6 +48,7 @@ const PRESETS: Record<string, { label: string; ids: string[] }> = {
       'po-tracker',
       'pro-sum',
       'pro-forecast',
+      'material-forecast',
       'fbe-order-track',
       'subcontract',
       'sub-vendor-performance',

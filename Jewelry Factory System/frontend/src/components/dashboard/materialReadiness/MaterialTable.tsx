@@ -1,0 +1,121 @@
+import { useMemo, useState } from 'react';
+import { Search } from 'lucide-react';
+import { MATERIAL_BUCKET_BY_ID, MATERIAL_TONE_COLOR, TABLE_PAGE_SIZE } from '../../../config/materialBuckets';
+import type { MaterialBucketId, MaterialLine } from '../../../types/materialForecast';
+import { daysLeftText, fmtDate, fmtQty, isPoOverdue, lineKey, lineMessage } from './materialFormat';
+
+interface MaterialTableProps {
+  lines: MaterialLine[];
+  today: string;
+  bucketFilter: MaterialBucketId | null;
+  onClearBucket: () => void;
+  onOpenLine: (line: MaterialLine) => void;
+}
+
+/** Drill-down: every order line (all buckets) with search and the bucket filter chosen in the summary. */
+export function MaterialTable({ lines, today, bucketFilter, onClearBucket, onOpenLine }: MaterialTableProps) {
+  const [search, setSearch] = useState('');
+  const [visible, setVisible] = useState(TABLE_PAGE_SIZE);
+
+  const rows = useMemo(() => {
+    const q = search.trim().toUpperCase();
+    return lines.filter(l => {
+      if (bucketFilter && l.bucket !== bucketFilter) return false;
+      if (!q) return true;
+      return l.ordNo.toUpperCase().includes(q) || l.itemNo.toUpperCase().includes(q) || l.custCode.toUpperCase().includes(q);
+    });
+  }, [lines, bucketFilter, search]);
+
+  const shown = rows.slice(0, visible);
+  const active = bucketFilter ? MATERIAL_BUCKET_BY_ID[bucketFilter] : null;
+
+  return (
+    <div className="flex flex-col gap-2 min-h-0">
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="relative flex items-center">
+          <span className="sr-only">Search order, item or customer</span>
+          <Search size={14} aria-hidden="true" className="absolute left-2.5 text-[var(--color-text-tertiary)]" />
+          <input
+            type="search"
+            value={search}
+            onChange={e => { setSearch(e.target.value); setVisible(TABLE_PAGE_SIZE); }}
+            placeholder="Order, item or customer"
+            className="h-8 w-64 pl-8 pr-2 rounded-md border border-[var(--color-border-default)] bg-[var(--color-ui-surface)] text-[var(--color-text-primary)] text-[length:var(--erp-text-body)]"
+          />
+        </label>
+        {active && (
+          <button
+            type="button"
+            onClick={onClearBucket}
+            className="h-8 px-3 rounded-md border border-[var(--color-border-default)] bg-[var(--color-ui-surface)] text-[var(--color-text-primary)] text-[length:var(--erp-text-control)] font-bold cursor-pointer"
+          >
+            {active.label} ✕
+          </button>
+        )}
+        <span className="text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">{fmtQty(rows.length)} order lines</span>
+      </div>
+
+      <div className="overflow-auto min-h-0">
+        <table className="w-full border-collapse text-[length:var(--erp-text-body)]" style={{ minWidth: 1100 }}>
+          <thead>
+            <tr className="bg-[var(--color-table-header)] text-left text-[length:var(--erp-text-control)] text-[var(--color-text-primary)]">
+              {['Order · Line', 'Item', 'Cust.', 'Fac.', 'Qty', 'Factory due', 'Days left', 'Material ready', 'Status', 'Started', 'Finished'].map((h, i) => (
+                <th key={h} scope="col" className={`px-3 py-2 font-bold sticky top-0 bg-[var(--color-table-header)] ${i === 4 || i === 6 ? 'text-right' : ''}`}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((l, i) => {
+              const msg = lineMessage(l, today);
+              const def = MATERIAL_BUCKET_BY_ID[l.bucket];
+              const readyText = l.readyDate
+                ? (l.readyDate <= today ? 'Today' : fmtDate(l.readyDate))
+                : (!l.hasRecipe || l.bucket === 'done' ? '—' : 'Unknown');
+              const poLate = l.parts.some(p => p.shortage > 0 && isPoOverdue(p.eta, today));
+              return (
+                <tr
+                  key={lineKey(l)}
+                  onClick={() => onOpenLine(l)}
+                  className={`cursor-pointer border-b border-[var(--color-border-light)] hover:bg-[var(--color-ui-selected)] ${i % 2 ? 'bg-[var(--color-table-row-alt)]' : ''}`}
+                >
+                  <td className="px-3 py-2 font-semibold text-[var(--color-text-primary)] whitespace-nowrap">
+                    <span aria-hidden="true" className="inline-block w-2 h-2 rounded-full mr-2" style={{ background: def.color }} />
+                    <span className="sr-only">{def.label}: </span>
+                    <button type="button" onClick={e => { e.stopPropagation(); onOpenLine(l); }} className="bg-transparent border-0 p-0 font-semibold text-[var(--color-ui-interactive)] cursor-pointer hover:underline">
+                      {l.ordNo} · {l.ordLineNo}
+                    </button>
+                  </td>
+                  <td className="px-3 py-2">{l.itemNo}</td>
+                  <td className="px-3 py-2">{l.custCode}</td>
+                  <td className="px-3 py-2">{l.proFac || '—'}</td>
+                  <td className="px-3 py-2 text-right">{fmtQty(l.itemQty)}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{fmtDate(l.factoryDue)}</td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap" style={{ color: l.overdue ? MATERIAL_TONE_COLOR.bad : undefined, fontWeight: l.overdue ? 700 : 400 }}>{daysLeftText(l)}</td>
+                  <td className="px-3 py-2 whitespace-nowrap" style={{ color: poLate ? MATERIAL_TONE_COLOR.bad : undefined }}>
+                    {readyText}{poLate ? ' (PO overdue)' : ''}
+                  </td>
+                  <td className="px-3 py-2" style={{ color: MATERIAL_TONE_COLOR[msg.tone] }}>{l.bucket === 'done' ? 'Started or finished' : msg.text}</td>
+                  <td className="px-3 py-2">{l.started ? 'Yes' : 'No'}</td>
+                  <td className="px-3 py-2">{l.finished ? 'Yes' : 'No'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {rows.length === 0 && (
+          <p className="m-0 py-6 text-center text-[var(--color-text-tertiary)]">No order lines match.</p>
+        )}
+      </div>
+
+      {rows.length > shown.length && (
+        <button
+          type="button"
+          onClick={() => setVisible(v => v + TABLE_PAGE_SIZE)}
+          className="self-start px-1 py-1 text-[length:var(--erp-text-control)] font-bold bg-transparent border-0 cursor-pointer text-[var(--color-ui-interactive)] hover:underline"
+        >
+          Show {fmtQty(Math.min(TABLE_PAGE_SIZE, rows.length - shown.length))} more ({fmtQty(rows.length - shown.length)} left)
+        </button>
+      )}
+    </div>
+  );
+}

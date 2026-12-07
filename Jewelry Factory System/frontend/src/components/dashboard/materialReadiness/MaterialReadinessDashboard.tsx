@@ -1,0 +1,260 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
+import PageHeader from '../../layout/PageHeader';
+import CustomSelect from '../../ui/CustomSelect';
+import { ErpButton, ErpSegmentedControl } from '../../ui/ErpButtons';
+import { BREADCRUMBS } from '../../../config/breadcrumbs';
+import { ALL_GROUPS, getCustomerGroupId } from '../../../config/customerGroups';
+import {
+  FD_ISSUE_NOTE_MAX_STARTED_SHARE,
+  FD_ISSUE_NOTE_MIN_LINES,
+  MATERIAL_BUCKETS,
+  NEAR_DUE_DEFAULT_DAYS,
+} from '../../../config/materialBuckets';
+import { fetchMaterialForecast } from '../../../services/materialForecastAPI';
+import type {
+  MaterialBucketId,
+  MaterialFilterFactory,
+  MaterialFilterMaterial,
+  MaterialForecastData,
+  MaterialLine,
+} from '../../../types/materialForecast';
+import { MaterialBoard } from './MaterialBoard';
+import { MaterialKpiStrip } from './MaterialKpiStrip';
+import { MaterialLineDrawer } from './MaterialLineDrawer';
+import { MaterialReadinessSkeleton } from './MaterialReadinessSkeleton';
+import { MaterialTable } from './MaterialTable';
+import { MaterialTimeline } from './MaterialTimeline';
+import { addDaysYmd, fmtQty, localYmd } from './materialFormat';
+
+type ViewMode = 'board' | 'timeline' | 'table';
+
+const FACTORY_OPTIONS: { value: MaterialFilterFactory; label: string }[] = [
+  { value: 'ALL', label: 'All Factory' },
+  { value: 'CLL', label: 'CLL' },
+  { value: 'FBE', label: 'FBE' },
+];
+const MATERIAL_OPTIONS: { value: MaterialFilterMaterial; label: string }[] = [
+  { value: 'both', label: 'Both' },
+  { value: 'findings', label: 'Findings' },
+  { value: 'packaging', label: 'Packaging' },
+];
+const VIEW_OPTIONS: { value: ViewMode; label: string }[] = [
+  { value: 'board', label: 'Board' },
+  { value: 'timeline', label: 'Timeline' },
+  { value: 'table', label: 'Table' },
+];
+const GROUP_OPTIONS = [
+  { value: 'ALL', label: 'All Customer' },
+  ...ALL_GROUPS.map(g => ({ value: g.id, label: g.label })),
+];
+
+const BOARD_BUCKET_IDS = new Set<MaterialBucketId>(MATERIAL_BUCKETS.filter(b => b.onBoard).map(b => b.id));
+
+const FIELD_CLASS =
+  'h-8 rounded-md border border-[var(--color-border-default)] bg-[var(--color-ui-surface)] px-2 text-[length:var(--erp-text-body)] text-[var(--color-text-primary)]';
+
+export function MaterialReadinessDashboard() {
+  const today = useMemo(() => localYmd(), []);
+
+  const [dateFrom, setDateFrom] = useState(() => addDaysYmd(today, -30));
+  const [dateTo, setDateTo] = useState(() => addDaysYmd(today, 90));
+  // Urgency always uses the factory due date; the customer due date is only shown (docs/modules/material-forecast.md §4.3)
+  const dateBasis = 'factory' as const;
+  const [factory, setFactory] = useState<MaterialFilterFactory>('ALL');
+  const [material, setMaterial] = useState<MaterialFilterMaterial>('both');
+  const [nearDueDays, setNearDueDays] = useState(NEAR_DUE_DEFAULT_DAYS);
+  const [nearDueDraft, setNearDueDraft] = useState(String(NEAR_DUE_DEFAULT_DAYS));
+  const [group, setGroup] = useState('ALL');
+  const [view, setView] = useState<ViewMode>('board');
+  const [bucketFilter, setBucketFilter] = useState<MaterialBucketId | null>(null);
+  const [selected, setSelected] = useState<MaterialLine | null>(null);
+
+  const [data, setData] = useState<MaterialForecastData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+
+  // Server-side filters: refetch. The customer group is applied in the browser (config/customerGroups.ts).
+  useEffect(() => {
+    if (!dateFrom || !dateTo || dateFrom > dateTo) return;
+    const controller = new AbortController();
+    const run = async () => {
+      await Promise.resolve(); // start after the effect body, so state is set outside it
+      if (controller.signal.aborted) return;
+      setLoading(true);
+      setError(null);
+      try {
+        const d = await fetchMaterialForecast({ dateFrom, dateTo, dateBasis, factory, material, nearDueDays }, controller.signal);
+        if (!controller.signal.aborted) setData(d);
+      } catch (err: unknown) {
+        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Failed to load Material Readiness');
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    run();
+    return () => controller.abort();
+  }, [dateFrom, dateTo, dateBasis, factory, material, nearDueDays, reloadTick]);
+
+  const lines = useMemo(() => {
+    if (!data) return [];
+    if (group === 'ALL') return data.lines;
+    return data.lines.filter(l => getCustomerGroupId(l.custCode) === group);
+  }, [data, group]);
+
+  const boardLines = useMemo(() => lines.filter(l => BOARD_BUCKET_IDS.has(l.bucket)), [lines]);
+
+  const handleSelectBucket = useCallback((b: MaterialBucketId | null) => {
+    setBucketFilter(b);
+    if (b) setView('table');
+  }, []);
+
+  const handleShowAll = useCallback((b: MaterialBucketId) => {
+    setBucketFilter(b);
+    setView('table');
+  }, []);
+
+  const handleCloseDrawer = useCallback(() => setSelected(null), []);
+
+  // Near-due days apply on blur or Enter, so typing does not refetch on every key
+  const commitNearDue = () => {
+    const n = Number(nearDueDraft);
+    const next = nearDueDraft.trim() === '' || !Number.isFinite(n) ? nearDueDays : Math.min(Math.max(Math.round(n), 0), 365);
+    setNearDueDays(next);
+    setNearDueDraft(String(next));
+  };
+
+  const fdIssueNote = useMemo(() => {
+    if (!data) return null;
+    const withRecipe = data.lines.filter(l => l.hasRecipe);
+    if (withRecipe.length < FD_ISSUE_NOTE_MIN_LINES) return null;
+    const started = withRecipe.filter(l => l.started).length;
+    return started / withRecipe.length < FD_ISSUE_NOTE_MAX_STARTED_SHARE ? { started, total: withRecipe.length } : null;
+  }, [data]);
+
+  const notes: string[] = [];
+  if (data) {
+    if (fdIssueNote) notes.push(`Only ${fmtQty(fdIssueNote.started)} of ${fmtQty(fdIssueNote.total)} lines with a recipe are marked as started in FD, so orders already in production may show as ready or short.`);
+    if (data.summary.noBaselinePartsInUse > 0) notes.push(`${fmtQty(data.summary.noBaselinePartsInUse)} parts in use have a stock figure that is not verified.`);
+    if (data.notes.packagingApproximate) notes.push('Packaging figures are approximate.');
+  }
+
+  const dateInvalid = !dateFrom || !dateTo || dateFrom > dateTo;
+  const refetching = loading && data !== null;
+
+  const filters = (
+    <div className="flex flex-wrap items-center gap-2 min-w-0">
+      <label className="flex items-center gap-1.5 text-[length:var(--erp-text-control)] font-bold text-[var(--color-text-secondary)]">
+        <span>Factory due</span>
+        <span className="sr-only">From</span>
+        <input type="date" value={dateFrom} max={dateTo} onChange={e => setDateFrom(e.target.value)} aria-label="From date" className={FIELD_CLASS} />
+      </label>
+      <span aria-hidden="true" className="text-[var(--color-text-tertiary)]">–</span>
+      <label className="flex items-center gap-1.5">
+        <span className="sr-only">To</span>
+        <input type="date" value={dateTo} min={dateFrom} onChange={e => setDateTo(e.target.value)} aria-label="To date" className={FIELD_CLASS} />
+      </label>
+      <ErpSegmentedControl ariaLabel="Factory" value={factory} onChange={v => setFactory(v)} options={FACTORY_OPTIONS} />
+      <div style={{ width: 160 }}>
+        <CustomSelect ariaLabel="Customer group" options={GROUP_OPTIONS} value={group} onChange={v => setGroup(v)} />
+      </div>
+      <ErpSegmentedControl ariaLabel="Material" value={material} onChange={v => setMaterial(v)} options={MATERIAL_OPTIONS} />
+      <label className="flex items-center gap-1.5 text-[length:var(--erp-text-control)] font-bold text-[var(--color-text-secondary)]">
+        Near due
+        <input
+          type="number"
+          min={0}
+          max={365}
+          value={nearDueDraft}
+          onChange={e => setNearDueDraft(e.target.value)}
+          onBlur={commitNearDue}
+          onKeyDown={e => { if (e.key === 'Enter') commitNearDue(); }}
+          className={`${FIELD_CLASS} w-16`}
+          aria-label="Near due days"
+        />
+        days
+      </label>
+    </div>
+  );
+
+  return (
+    <div className="erp-page-container flex flex-col h-full bg-[var(--color-ui-canvas)]">
+      <div className="no-print">
+        <PageHeader
+          breadcrumb={BREADCRUMBS.MATERIAL_READINESS}
+          contentLayout="dashboard-wide"
+          bottomContent={filters}
+          rightContent={
+            <ErpButton
+              variant="secondary"
+              size="sm"
+              icon={<RefreshCw size={14} className={loading ? 'animate-spin' : ''} />}
+              onClick={() => setReloadTick(t => t + 1)}
+              disabled={loading}
+              aria-label="Refresh data"
+            >
+              Refresh
+            </ErpButton>
+          }
+        />
+      </div>
+
+      <div className="app-content-frame app-content-frame--dashboard-wide app-page-content flex-1 min-h-0 overflow-auto px-2.5 pb-2.5 flex flex-col gap-3">
+        {dateInvalid && (
+          <p role="alert" className="m-0 text-[length:var(--erp-text-body)]" style={{ color: 'var(--color-danger-600)' }}>
+            Choose a From date that is on or before the To date.
+          </p>
+        )}
+
+        {error && (
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-[length:var(--erp-text-body)]" style={{ color: 'var(--color-danger-600)' }}>
+            <AlertTriangle size={16} aria-hidden="true" />
+            <span>{error}</span>
+            <ErpButton variant="secondary" size="sm" onClick={() => setReloadTick(t => t + 1)}>Try again</ErpButton>
+          </div>
+        )}
+
+        {!data && loading && <MaterialReadinessSkeleton />}
+
+        {data && (
+          <div
+            className={`flex flex-col gap-3 min-h-0 ${refetching ? 'opacity-50 pointer-events-none' : ''}`}
+            aria-busy={refetching}
+          >
+            <MaterialKpiStrip lines={lines} activeBucket={bucketFilter} onSelect={handleSelectBucket} />
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <ErpSegmentedControl ariaLabel="View" value={view} onChange={v => setView(v)} options={VIEW_OPTIONS} />
+              <details className="text-[length:var(--erp-text-control)] text-[var(--color-text-secondary)]">
+                <summary className="flex items-center gap-1.5 cursor-pointer list-none select-none">
+                  <AlertTriangle size={13} aria-hidden="true" style={{ color: notes.length > 0 ? 'var(--color-warning-600)' : undefined }} />
+                  <span className="font-bold">Data notes{notes.length > 0 ? ` (${notes.length})` : ''}</span>
+                  <span className="text-[var(--color-text-tertiary)]">· {fmtQty(lines.length)} lines · as of {new Date(data.asOf).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>
+                </summary>
+                <ul className="m-0 mt-2 pl-4 flex flex-col gap-1 max-w-[620px]">
+                  {notes.map(n => <li key={n}>{n}</li>)}
+                  <li>Urgency uses the factory due date. &quot;Due soon&quot; means within {data.params.nearDueDays} days.</li>
+                </ul>
+              </details>
+            </div>
+
+            {view === 'board' && <MaterialBoard lines={boardLines} today={data.today} onOpenLine={setSelected} onShowAll={handleShowAll} />}
+            {view === 'timeline' && <MaterialTimeline lines={boardLines} today={data.today} onOpenLine={setSelected} />}
+            {view === 'table' && (
+              <MaterialTable
+                lines={lines}
+                today={data.today}
+                bucketFilter={bucketFilter}
+                onClearBucket={() => setBucketFilter(null)}
+                onOpenLine={setSelected}
+              />
+            )}
+          </div>
+        )}
+      </div>
+
+      {selected && data && <MaterialLineDrawer line={selected} today={data.today} onClose={handleCloseDrawer} />}
+    </div>
+  );
+}

@@ -55,6 +55,11 @@ export const BREADCRUMBS = {
     { label: 'Production Forecast' },
   ],
 
+  MATERIAL_READINESS: [
+    { label: 'Production' },
+    { label: 'Material Readiness' },
+  ],
+
   PO_TRACKER: [
     { label: 'Production' },
     { label: 'PO Tracker' },
