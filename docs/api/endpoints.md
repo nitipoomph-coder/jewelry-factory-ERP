@@ -63,6 +63,7 @@ Routers: `procurementReceiving.js`, `orderLinesIssues.js`, `sampleDepartment.js`
 |--------|-----------------------------|------------------------------------------|
 | GET    | `/api/photos/ps/:itemNo`    | PS Photo (Cost) from `\\<FILE_SERVER>\Photo\Cost` |
 | GET    | `/api/photos/cad/:itemNo`   | CAD Photo from `\\<FILE_SERVER>\Photo\Mold(CAD)` |
+| GET    | `/api/photos/fitting/:code` | Part (finding) photo: one `SELECT` of `CostDB.dbo.Fitting_Code.FitImage` by `FitNum` (= FD part code), cached in memory and in the browser (ETag, 24 h), unauthenticated like the other photo routes. Exception to the "no binary photos" rule, only for parts, because no photo folder exists for them |
 | GET    | `/api/photos/:itemNo`       | Legacy endpoint (backwards compatibility) |
 
 ### Search & System

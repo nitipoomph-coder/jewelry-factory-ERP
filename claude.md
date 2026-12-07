@@ -42,6 +42,7 @@ Operated within the internal enterprise intranet, connected to live MSSQL (`<DB_
 | Stock Audit & Inventory Count | Check Dispatch/Sample/Purchase/Stock | ⬜ Placeholder      |
 | Production / PO Tracker | —                                  | ✅ Live (core feature, admin + sales by default menu permissions) |
 | FBE Order Tracker       | —                                    | ✅ Live (FBE 17-Step Production Tracker) |
+| Material Readiness      | —                                    | 🟡 Built, awaiting user test (admin only, FD findings + PK packaging) |
 | Spare Parts Stock      | SP-Order, SP-Issue, SP-Receive, …    | ⬜ Placeholder      |
 | Subcontract Management | —                                    | 🟡 UI Preview (1/3, No Backend) |
 | Audit — CCTV IT Audit Report | —                              | ✅ Live (admin only, Zero-DB) |
@@ -145,7 +146,7 @@ interface DocumentLayoutProps {
 5. **Response Format**: All API responses must follow the standard envelope: `{ ok: boolean, data?: any, error?: string }`.
 6. **Logging**: Use `console.log` with emoji prefixes for debugging (`[EXEC SP]`, `[CACHE HIT]`, `❌`).
 7. **Caching**: Utilize existing In-Memory Cache (`cache` Map + `inFlight` Map) for heavy analytical queries, but PO Tracker queries must always fetch live from the DB (no cache) to ensure real-time operational precision.
-8. **Photo Handling**: Serve product images from network file shares via the Photo Bridge (`/api/photos/ps|cad/:itemNo` in `server.js` → `res.sendFile`) — **`toBase64Photo()` and VARBINARY queries are completely deprecated**, and never join `GMItemPhoto` in SQL queries.
+8. **Photo Handling**: Serve product images from network file shares via the Photo Bridge (`/api/photos/ps|cad/:itemNo` in `server.js` → `res.sendFile`) — **`toBase64Photo()` and VARBINARY queries are completely deprecated**, and never join `GMItemPhoto` in SQL queries. Only exception: part (finding) photos in Material Readiness, read one row at a time from `CostDB.dbo.Fitting_Code` by `routes/fittingPhotos.js` (cached; no photo folder exists for parts).
 9. **Stored Procedures**: Execute via `request.execute(spName)` — passing **strictly 2 Baseline Parameters (`@FromDate`, `@ToDate`)**. Never pass `@Status` or additional arguments, and never modify/ALTER SPs on the database (status filtering is performed In-Memory).
 
 ### Database Rules
@@ -268,6 +269,7 @@ Open the file for the area you are working on. Together they hold everything tha
 | PO Tracker (SPs, status filter, customer groups, design notes) | `docs/modules/po-tracker.md` |
 | Top Item Gallery | `docs/modules/top-item-gallery.md` |
 | FBE Order Tracker (17 steps, Send/Receive tables, status logic, page design) | `docs/modules/fbe-order-tracker.md` |
+| Material Readiness (order buckets by findings + packaging availability, Board / Timeline / Table) | `docs/modules/material-forecast.md` |
 | Period Setup, customer group Active/Inactive filter | `docs/modules/period-and-customer-groups.md` |
 | Production Summary table | `docs/modules/production-summary.md` |
 | CCTV IT Audit Report | `docs/modules/cctv-audit.md` |

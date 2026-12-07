@@ -80,6 +80,7 @@ gemstone-lifecycle-management/
     │       │   │   │   ├── ProductionSummaryTable.tsx   # Data table for production output
     │       │   │   │   ├── ProductionSummaryToolbar.tsx # Toolbar component
     │       │   │   │   └── ProductionDashboardSkeleton.tsx # Loading skeleton
+    │       │   │   ├── materialReadiness/       # Material Readiness (Board, Timeline, Table, line drawer, skeleton, photo, format helpers)
     │       │   │   ├── productionForecast/
     │       │   │   │   ├── ProductionForecastChart.tsx  # ComposedChart for forecast
     │       │   │   │   ├── ProductionForecastDashboard.tsx # Dashboard wrapper
@@ -135,6 +136,7 @@ gemstone-lifecycle-management/
     │       │   ├── OrderDetail.css             # Order detail layout: left summary panel (collapsible) + table
     │       │   ├── ProductionSummaryPage.tsx   # ⭐ Production Summary (chart + table, period-aware)
     │       │   ├── ProductionForecastPage.tsx  # Production Forecast (wrapper)
+    │       │   ├── MaterialReadinessPage.tsx   # Material Readiness (admin): findings + packaging vs due date
     │       │   ├── FBEOrderTrackPage.tsx       # ⭐ FBE 17-step order tracker
     │       │   ├── PlaceholderPage.tsx         # Placeholder for unimplemented modules
     │       │   ├── NoAccessPage.tsx            # Shown at /no-access when a user has no permitted page
@@ -154,6 +156,7 @@ gemstone-lifecycle-management/
     │       │   ├── itemYearlySummaryAPI.ts # Item yearly comparison
     │       │   ├── orderVolumeSummaryAPI.ts # Order List order lines (/api/dashboard/sales-orders)
     │       │   ├── orderTrackingAPI.ts     # FBE order tracking
+    │       │   ├── materialForecastAPI.ts  # Material Readiness (/api/material-forecast)
     │       │   ├── productionSummaryAPI.ts # Production summary (year/month/week/day)
     │       │   ├── procurementAPI.ts       # Procurement document endpoints
     │       │   ├── requisitionAPI.ts       # Requisition document endpoints
@@ -225,7 +228,9 @@ gemstone-lifecycle-management/
         │   ├── orderVolumeSummary.js  # /api/dashboard/sales-orders — Order List
         │   ├── productionSummary.js   # /api/production-summary — Production Summary (year/week/month/daily, holidays)
         │   ├── productionForecast.js  # /api/production-forecast — Production Forecast
+        │   ├── materialForecast.js    # /api/material-forecast — Material Readiness (FD findings + PK packaging vs due date, admin)
         │   ├── orderTracking.js       # /api/order-tracking — FBE Order Tracker (/suggest, /track)
+        │   ├── fittingPhotos.js       # /api/photos/fitting/:code — part (finding) photo from CostDB.Fitting_Code (cached, read-only)
         │   ├── topOrdersGallery.js    # /api/items — Top Item Gallery + item yearly summaries + salespersons
         │   ├── search.js              # /api/search — Global search (results filtered per user)
         │   ├── procurementReceiving.js # /api/procurement — Procurement & Receiving documents (SPA/SRA/SRB/SIR, admin)

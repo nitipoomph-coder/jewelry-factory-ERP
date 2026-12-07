@@ -11,6 +11,10 @@
 export const psPhotoUrl = (itemNo?: string | null): string =>
   itemNo ? `/api/photos/ps/${encodeURIComponent(itemNo)}` : '';
 
+/** Photo of a part (finding) by its FD code, e.g. FS-EA009-003. Served from CostDB by routes/fittingPhotos.js. */
+export const fittingPhotoUrl = (code?: string | null): string =>
+  code ? `/api/photos/fitting/${encodeURIComponent(code)}` : '';
+
 /**
  * onError handler for <img>: if the photo cannot load, hide it and call onMissing (if given)
  * to show a placeholder

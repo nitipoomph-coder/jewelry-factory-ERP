@@ -390,6 +390,9 @@ class AuditService {
     } else if (cleanPath.startsWith('/dashboard/production-forecast')) {
       pageTitle = 'Production Forecast';
       pageIcon = 'calendar';
+    } else if (cleanPath.startsWith('/dashboard/material-readiness')) {
+      pageTitle = 'Material Readiness';
+      pageIcon = 'package';
     } else if (cleanPath.startsWith('/admin/users')) {
       pageTitle = 'User Management';
       pageIcon = 'users';
@@ -454,6 +457,9 @@ class AuditService {
       actionType = 'chart';
     } else if (originalUrl.includes('/api/production-forecast')) {
       actionDesc = `Fetching Production Forecast`;
+      actionType = 'chart';
+    } else if (originalUrl.includes('/api/material-forecast')) {
+      actionDesc = `Fetching Material Readiness`;
       actionType = 'chart';
     } else if (originalUrl.includes('/api/admin/users')) {
       if (method === 'POST') actionDesc = `Creating New System User`;
