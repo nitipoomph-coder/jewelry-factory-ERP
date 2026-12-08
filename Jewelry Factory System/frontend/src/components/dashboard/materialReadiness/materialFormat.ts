@@ -54,9 +54,17 @@ export function firstShortPart(line: MaterialLine): MaterialLinePart | undefined
   return line.parts.find(p => p.shortage > 0);
 }
 
-/** PO is overdue when its expected arrival is before today */
-export function isPoOverdue(eta: string | null, today: string): boolean {
-  return !!eta && eta < today;
+/**
+ * A short part that is not covered and has a PO whose date has already passed. Overdue POs cover nothing
+ * (decided 2026-12-08); they are shown so the purchase can be chased.
+ */
+export function waitsOnOverduePo(p: MaterialLinePart): boolean {
+  return p.shortage > 0 && !p.unverified && !p.incomingCovered && p.overduePoQty > 0;
+}
+
+/** Overdue and not started or finished: the lines counted in the "past factory due" sentence and table filter */
+export function isOpenOverdue(line: Pick<MaterialLine, 'overdue' | 'bucket'>): boolean {
+  return line.overdue && line.bucket !== 'done';
 }
 
 export interface DueMargin {
@@ -74,11 +82,9 @@ export interface DueMargin {
 export function dueMargin(line: MaterialLine, today: string): DueMargin | null {
   if (line.bucket === 'done' || !line.hasRecipe || !line.factoryDue) return null;
   // Still short with no usable arrival date: either the missing parts have no PO that covers them,
-  // or a PO exists but its date has already passed (the readyDate is then clamped to today).
-  const stillShort = firstShortPart(line) !== undefined;
-  if (line.readyDate == null || (stillShort && line.readyDate <= today)) {
-    const poOverdue = line.parts.some(p => p.shortage > 0 && p.incomingQty > 0 && isPoOverdue(p.eta, today));
-    return poOverdue
+  // or the only PO left has already passed its date (overdue POs cover nothing).
+  if (line.readyDate == null) {
+    return line.parts.some(waitsOnOverduePo)
       ? { kind: 'poOverdue', days: 0, text: 'PO overdue, arrival unknown', tone: 'bad' }
       : { kind: 'noPo', days: 0, text: 'No PO for missing parts', tone: 'warn' };
   }
@@ -92,16 +98,13 @@ export function dueMargin(line: MaterialLine, today: string): DueMargin | null {
 }
 
 /** Short status of a line (no part codes: those are in the drawer) */
-export function lineMessage(line: MaterialLine, today: string): { text: string; tone: 'bad' | 'warn' | 'ok' | 'muted' } {
+export function lineMessage(line: MaterialLine): { text: string; tone: 'bad' | 'warn' | 'ok' | 'muted' } {
   if (!line.hasRecipe) return { text: 'No recipe', tone: 'muted' };
   const short = firstShortPart(line);
   if (short) {
     const parts = line.shortParts > 1 ? ` · ${line.shortParts} parts` : '';
-    if (short.incomingQty > 0 && short.eta) {
-      return isPoOverdue(short.eta, today)
-        ? { text: `Short · PO overdue${parts}`, tone: 'bad' }
-        : { text: `Short · PO ${fmtDateShort(short.eta)}${parts}`, tone: 'warn' };
-    }
+    if (waitsOnOverduePo(short)) return { text: `Short · PO overdue${parts}`, tone: 'bad' };
+    if (short.incomingQty > 0 && short.eta) return { text: `Short · PO ${fmtDateShort(short.eta)}${parts}`, tone: 'warn' };
     return { text: `Short · no PO${parts}`, tone: 'bad' };
   }
   if (line.unverifiedParts > 0) return { text: 'Stock not verified', tone: 'warn' };

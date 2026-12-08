@@ -2,18 +2,23 @@ import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { MATERIAL_BUCKET_BY_ID, MATERIAL_TONE_COLOR, TABLE_PAGE_SIZE } from '../../../config/materialBuckets';
 import type { MaterialBucketId, MaterialLine } from '../../../types/materialForecast';
-import { daysLeftText, dueMargin, fmtDate, fmtQty, isPoOverdue, lineKey, lineMessage } from './materialFormat';
+import { daysLeftText, dueMargin, fmtDate, fmtQty, isOpenOverdue, lineKey, lineMessage, waitsOnOverduePo } from './materialFormat';
 
 interface MaterialTableProps {
   lines: MaterialLine[];
   today: string;
   bucketFilter: MaterialBucketId | null;
   onClearBucket: () => void;
+  /** Only lines past the factory due date and not started or finished */
+  overdueOnly: boolean;
+  onClearOverdue: () => void;
   onOpenLine: (line: MaterialLine) => void;
 }
 
-/** Drill-down: every order line (all buckets) with search and the bucket filter chosen in the summary. */
-export function MaterialTable({ lines, today, bucketFilter, onClearBucket, onOpenLine }: MaterialTableProps) {
+const CHIP_CLASS = 'h-8 px-3 rounded-md border border-[var(--color-border-default)] bg-[var(--color-ui-surface)] text-[var(--color-text-primary)] text-[length:var(--erp-text-control)] font-bold cursor-pointer';
+
+/** Drill-down: every order line (all buckets) with search and the bucket or overdue filter chosen in the summary. */
+export function MaterialTable({ lines, today, bucketFilter, onClearBucket, overdueOnly, onClearOverdue, onOpenLine }: MaterialTableProps) {
   const [search, setSearch] = useState('');
   const [visible, setVisible] = useState(TABLE_PAGE_SIZE);
 
@@ -21,10 +26,11 @@ export function MaterialTable({ lines, today, bucketFilter, onClearBucket, onOpe
     const q = search.trim().toUpperCase();
     return lines.filter(l => {
       if (bucketFilter && l.bucket !== bucketFilter) return false;
+      if (overdueOnly && !isOpenOverdue(l)) return false;
       if (!q) return true;
       return l.ordNo.toUpperCase().includes(q) || l.itemNo.toUpperCase().includes(q) || l.custCode.toUpperCase().includes(q);
     });
-  }, [lines, bucketFilter, search]);
+  }, [lines, bucketFilter, overdueOnly, search]);
 
   const shown = rows.slice(0, visible);
   const active = bucketFilter ? MATERIAL_BUCKET_BY_ID[bucketFilter] : null;
@@ -44,12 +50,13 @@ export function MaterialTable({ lines, today, bucketFilter, onClearBucket, onOpe
           />
         </label>
         {active && (
-          <button
-            type="button"
-            onClick={onClearBucket}
-            className="h-8 px-3 rounded-md border border-[var(--color-border-default)] bg-[var(--color-ui-surface)] text-[var(--color-text-primary)] text-[length:var(--erp-text-control)] font-bold cursor-pointer"
-          >
+          <button type="button" onClick={onClearBucket} className={CHIP_CLASS}>
             {active.label} ✕
+          </button>
+        )}
+        {overdueOnly && (
+          <button type="button" onClick={onClearOverdue} className={CHIP_CLASS}>
+            Past factory due ✕
           </button>
         )}
         <span className="text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">{fmtQty(rows.length)} order lines</span>
@@ -66,13 +73,13 @@ export function MaterialTable({ lines, today, bucketFilter, onClearBucket, onOpe
           </thead>
           <tbody>
             {shown.map((l, i) => {
-              const msg = lineMessage(l, today);
+              const msg = lineMessage(l);
               const def = MATERIAL_BUCKET_BY_ID[l.bucket];
               const readyText = l.readyDate
                 ? (l.readyDate <= today ? 'Today' : fmtDate(l.readyDate))
                 : (!l.hasRecipe || l.bucket === 'done' ? '—' : 'Unknown');
               const margin = dueMargin(l, today);
-              const poLate = l.parts.some(p => p.shortage > 0 && isPoOverdue(p.eta, today));
+              const poLate = l.parts.some(waitsOnOverduePo);
               return (
                 <tr
                   key={lineKey(l)}

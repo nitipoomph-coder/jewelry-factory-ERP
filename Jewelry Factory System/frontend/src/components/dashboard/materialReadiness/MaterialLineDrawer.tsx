@@ -5,7 +5,7 @@ import { MATERIAL_BUCKET_BY_ID, MATERIAL_TONE_COLOR } from '../../../config/mate
 import type { MaterialLine, MaterialLinePart } from '../../../types/materialForecast';
 import { fittingPhotoUrl, psPhotoUrl } from '../../../utils/photoUrl';
 import { MaterialItemPhoto } from './MaterialItemPhoto';
-import { daysLeftText, dueMargin, fmtDate, fmtDateShort, fmtQty, isPoOverdue } from './materialFormat';
+import { daysLeftText, dueMargin, fmtDate, fmtDateShort, fmtQty, waitsOnOverduePo } from './materialFormat';
 
 interface MaterialLineDrawerProps {
   line: MaterialLine;
@@ -14,12 +14,18 @@ interface MaterialLineDrawerProps {
 }
 
 /** Short status of one part; the reason for "not verified" is in the tooltip */
-function partStatus(p: MaterialLinePart, today: string): { text: string; title?: string; color: string; rank: number } {
+function partStatus(p: MaterialLinePart): { text: string; title?: string; color: string; rank: number } {
   if (p.shortage > 0 && !p.unverified) {
     if (p.incomingCovered && p.eta) {
-      return isPoOverdue(p.eta, today)
-        ? { text: 'PO overdue', title: `PO was due ${fmtDate(p.eta)}`, color: MATERIAL_TONE_COLOR.bad, rank: 0 }
-        : { text: `PO ${fmtDateShort(p.eta)}`, title: `PO arrives ${fmtDate(p.eta)}`, color: MATERIAL_TONE_COLOR.warn, rank: 1 };
+      return { text: `PO ${fmtDateShort(p.eta)}`, title: `PO arrives ${fmtDate(p.eta)}`, color: MATERIAL_TONE_COLOR.warn, rank: 1 };
+    }
+    if (waitsOnOverduePo(p)) {
+      return {
+        text: `PO overdue since ${fmtDateShort(p.overduePoEta)}`,
+        title: `${fmtQty(p.overduePoQty)} still open on overdue POs (first due ${fmtDate(p.overduePoEta)}); not counted as arriving`,
+        color: MATERIAL_TONE_COLOR.bad,
+        rank: 0,
+      };
     }
     return { text: p.incomingQty > 0 ? 'PO too small' : 'No PO', color: MATERIAL_TONE_COLOR.bad, rank: 0 };
   }
@@ -54,9 +60,9 @@ export function MaterialLineDrawer({ line, today, onClose }: MaterialLineDrawerP
   const rows = useMemo(
     () =>
       line.parts
-        .map(p => ({ p, st: partStatus(p, today) }))
+        .map(p => ({ p, st: partStatus(p) }))
         .sort((a, b) => a.st.rank - b.st.rank || a.p.kind.localeCompare(b.p.kind) || a.p.code.localeCompare(b.p.code)),
-    [line.parts, today],
+    [line.parts],
   );
 
   const ready = line.readyDate ? (line.readyDate <= today ? 'Today' : fmtDate(line.readyDate)) : (line.hasRecipe ? 'Unknown' : '—');

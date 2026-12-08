@@ -50,7 +50,7 @@ export function MaterialBoard({ lines, today, onOpenLine, onShowAll }: MaterialB
             ) : (
               <ul className="m-0 p-0 list-none">
                 {col.items.map(line => {
-                  const msg = lineMessage(line, today);
+                  const msg = lineMessage(line);
                   const margin = dueMargin(line, today);
                   return (
                     <li key={lineKey(line)} className="border-b border-[var(--color-border-light)]">

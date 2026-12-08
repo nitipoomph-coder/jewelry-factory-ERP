@@ -25,7 +25,7 @@ import { MaterialLineDrawer } from './MaterialLineDrawer';
 import { MaterialReadinessSkeleton } from './MaterialReadinessSkeleton';
 import { MaterialTable } from './MaterialTable';
 import { MaterialTimeline } from './MaterialTimeline';
-import { addDaysYmd, dueMargin, fmtQty, localYmd } from './materialFormat';
+import { addDaysYmd, dueMargin, fmtQty, isOpenOverdue, localYmd, remainingQty } from './materialFormat';
 
 type ViewMode = 'board' | 'timeline' | 'table';
 
@@ -68,6 +68,7 @@ export function MaterialReadinessDashboard() {
   const [group, setGroup] = useState('ALL');
   const [view, setView] = useState<ViewMode>('board');
   const [bucketFilter, setBucketFilter] = useState<MaterialBucketId | null>(null);
+  const [overdueOnly, setOverdueOnly] = useState(false);
   const [selected, setSelected] = useState<MaterialLine | null>(null);
 
   const [data, setData] = useState<MaterialForecastData | null>(null);
@@ -117,15 +118,35 @@ export function MaterialReadinessDashboard() {
     return r;
   }, [lines, data]);
 
+  // Lines already past the factory due date and not started or finished (shown whatever the From date)
+  const pastDue = useMemo(() => {
+    const r = { lines: 0, pcs: 0 };
+    for (const l of lines) {
+      if (!isOpenOverdue(l)) continue;
+      r.lines += 1;
+      r.pcs += remainingQty(l);
+    }
+    return r;
+  }, [lines]);
+
   const boardLines = useMemo(() => lines.filter(l => BOARD_BUCKET_IDS.has(l.bucket)), [lines]);
 
+  // The table shows one summary filter at a time: a bucket or the past-due lines
   const handleSelectBucket = useCallback((b: MaterialBucketId | null) => {
     setBucketFilter(b);
+    setOverdueOnly(false);
     if (b) setView('table');
   }, []);
 
   const handleShowAll = useCallback((b: MaterialBucketId) => {
     setBucketFilter(b);
+    setOverdueOnly(false);
+    setView('table');
+  }, []);
+
+  const handleShowPastDue = useCallback(() => {
+    setBucketFilter(null);
+    setOverdueOnly(true);
     setView('table');
   }, []);
 
@@ -149,7 +170,6 @@ export function MaterialReadinessDashboard() {
 
   const notes: string[] = [];
   if (data) {
-    if (fdIssueNote) notes.push(`Only ${fmtQty(fdIssueNote.started)} of ${fmtQty(fdIssueNote.total)} lines with a recipe are marked as started in FD, so orders already in production may show as ready or short.`);
     if (data.summary.noBaselinePartsInUse > 0) notes.push(`${fmtQty(data.summary.noBaselinePartsInUse)} parts in use have a stock figure that is not verified.`);
     if (data.notes.packagingApproximate) notes.push('Packaging figures are approximate.');
   }
@@ -236,9 +256,34 @@ export function MaterialReadinessDashboard() {
             className={`flex flex-col gap-3 min-h-0 ${refetching ? 'opacity-50 pointer-events-none' : ''}`}
             aria-busy={refetching}
           >
+            {/* Visible on top while FD issue records are missing; disappears by itself (config/materialBuckets.ts) */}
+            {fdIssueNote && (
+              <p role="status" className="m-0 flex items-start gap-2 pb-2 border-b border-[var(--color-border-light)] text-[length:var(--erp-text-body)] text-[var(--color-text-primary)]">
+                <AlertTriangle size={16} aria-hidden="true" className="shrink-0 mt-0.5" style={{ color: 'var(--color-warning-600)' }} />
+                <span>
+                  <strong style={{ color: 'var(--color-warning-600)' }}>Numbers are provisional.</strong>{' '}
+                  FD issue records are incomplete: only {fmtQty(fdIssueNote.started)} of {fmtQty(fdIssueNote.total)} lines with a recipe are marked as started.
+                  Orders already in production may show as ready or short, and stock may look higher than it is.
+                </span>
+              </p>
+            )}
+
             <MaterialKpiStrip lines={lines} activeBucket={bucketFilter} onSelect={handleSelectBucket} />
 
             <p className="m-0 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)]" style={{ minHeight: 20 }}>
+              {pastDue.lines > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleShowPastDue}
+                    className="bg-transparent border-0 p-0 font-bold cursor-pointer hover:underline"
+                    style={{ color: 'var(--color-danger-600)' }}
+                  >
+                    {fmtQty(pastDue.lines)} lines ({fmtQty(pastDue.pcs)} pcs)
+                  </button>{' '}
+                  are past the factory due date.{' '}
+                </>
+              )}
               {dueRisk.late + dueRisk.noPo + dueRisk.poOverdue === 0 ? (
                 'No order line is held up by late parts.'
               ) : (
@@ -276,6 +321,8 @@ export function MaterialReadinessDashboard() {
                 <ul className="m-0 mt-2 pl-4 flex flex-col gap-1 max-w-[620px]">
                   {notes.map(n => <li key={n}>{n}</li>)}
                   <li>Urgency uses the factory due date. &quot;Due soon&quot; means within {data.params.nearDueDays} days.</li>
+                  <li>Lines past the factory due date that have a findings recipe are always included, whatever the From date.</li>
+                  <li>A PO whose date has passed is not counted as arriving.</li>
                 </ul>
               </details>
             </div>
@@ -288,6 +335,8 @@ export function MaterialReadinessDashboard() {
                 today={data.today}
                 bucketFilter={bucketFilter}
                 onClearBucket={() => setBucketFilter(null)}
+                overdueOnly={overdueOnly}
+                onClearOverdue={() => setOverdueOnly(false)}
                 onOpenLine={setSelected}
               />
             )}

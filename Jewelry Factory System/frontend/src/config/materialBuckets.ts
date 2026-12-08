@@ -40,7 +40,8 @@ export const TABLE_PAGE_SIZE = 100;
 export const NEAR_DUE_DEFAULT_DAYS = 30;
 
 /**
- * Data note about FD issue history (observed 2026-12-07: 37 issue rows left in FDOutStockDT, down from 7,673).
+ * Warning bar about FD issue history, shown at the top of the page (observed 2026-12-07: 37 issue rows left in
+ * FDOutStockDT, down from 7,673; issue document FDO26110005 was taken out on 2026-12-02 and no issue was keyed after 2026-12-01).
  * Shown only while few lines with a findings recipe are marked as started, so it disappears by itself once FD issues
  * are recorded again. Remove this block and its use in MaterialReadinessDashboard when the FD data is confirmed healthy.
  */
