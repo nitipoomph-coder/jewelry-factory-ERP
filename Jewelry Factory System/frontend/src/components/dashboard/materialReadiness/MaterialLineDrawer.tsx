@@ -90,7 +90,7 @@ export function MaterialLineDrawer({ line, today, onClose }: MaterialLineDrawerP
             aria-label={`Enlarge photo of ${line.itemNo}`}
             className="shrink-0 p-0 bg-transparent border-0 cursor-zoom-in"
           >
-            <MaterialItemPhoto itemNo={line.itemNo} size={96} fit="contain" />
+            <MaterialItemPhoto itemNo={line.itemNo} size={96} />
           </button>
           <div className="flex-1 min-w-0 flex flex-col gap-0.5">
             <span className="text-[length:var(--erp-text-control)] font-bold" style={{ color: def.color }}>{def.label}</span>

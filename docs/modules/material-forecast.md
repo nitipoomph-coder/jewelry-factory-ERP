@@ -309,6 +309,9 @@ Decisions in the build:
 - Default date range is today - 30 days to today + 90 days (the API allows up to 731 days).
 - The customer group is applied in the browser with `getCustomerGroupId`; KPI numbers, board and table all use the filtered lines.
 - Item photos use the Photo Bridge (`psPhotoUrl`), `loading="lazy"`, and an icon when the file is missing.
+  Product thumbnails (Board, Timeline, drawer header) zoom 1.3x on the piece (origin 50% 36%), because every product photo
+  is a 1024x768 template with white margins, a side view and a size label (decided 2026-12-08, checked on 12 photos; 1.45 cut
+  earrings and bracelets). Part photos are not zoomed. Clicking a photo still shows the full image.
 - **Part (finding) photos** are in the drawer: a 48 px thumbnail per finding, click to enlarge. Source: `CostDB.dbo.Fitting_Code.FitImage` (binary), matched on `FitNum` = FD part code (checked 2026-12-07: 526 of 531 FD parts matched, all with a real, different JPEG; 8,270 of 8,280 open need rows covered). Served by `GET /api/photos/fitting/:code` (`backend/routes/fittingPhotos.js`): one parameterized `SELECT` per part, in-memory cache (400 parts) and browser cache. The old `GMGoodFitting.GoodPic` in `dbInventory` is not used: for FD parts it holds one identical placeholder image. Packaging has no photos. Board and Timeline are capped so a page never asks for more than about 50 photos at once.
 - Refetch dims the content (`opacity-50 pointer-events-none`); the skeleton is only for the first load.
 - Text is kept minimal (decided 2026-12-07 after the first browser test): the summary is numbers only, Board cards have three short lines (item and pieces, order and due, status without part codes), and the data notes sit in a collapsed "Data notes" control. Part codes and details are in the drawer.
