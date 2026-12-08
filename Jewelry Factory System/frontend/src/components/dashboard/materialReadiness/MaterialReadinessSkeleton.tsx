@@ -12,6 +12,7 @@ export function MaterialReadinessSkeleton() {
           </div>
         ))}
       </div>
+      <div className="app-skeleton" style={{ height: 16, width: 'min(520px, 80%)', borderRadius: 4 }} />
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
         {Array.from({ length: 4 }).map((_, c) => (
           <div key={c} className={`flex flex-col px-3 ${c > 0 ? 'border-l border-[var(--color-border-light)]' : ''}`}>

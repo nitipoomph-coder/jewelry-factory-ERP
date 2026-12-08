@@ -5,7 +5,7 @@ import { MATERIAL_BUCKET_BY_ID, MATERIAL_TONE_COLOR } from '../../../config/mate
 import type { MaterialLine, MaterialLinePart } from '../../../types/materialForecast';
 import { fittingPhotoUrl, psPhotoUrl } from '../../../utils/photoUrl';
 import { MaterialItemPhoto } from './MaterialItemPhoto';
-import { daysLeftText, fmtDate, fmtDateShort, fmtQty, isPoOverdue } from './materialFormat';
+import { daysLeftText, dueMargin, fmtDate, fmtDateShort, fmtQty, isPoOverdue } from './materialFormat';
 
 interface MaterialLineDrawerProps {
   line: MaterialLine;
@@ -60,6 +60,7 @@ export function MaterialLineDrawer({ line, today, onClose }: MaterialLineDrawerP
   );
 
   const ready = line.readyDate ? (line.readyDate <= today ? 'Today' : fmtDate(line.readyDate)) : (line.hasRecipe ? 'Unknown' : '—');
+  const margin = dueMargin(line, today);
   const progress = line.finished ? 'Finished' : line.started ? 'Started' : 'Not started';
 
   return createPortal(
@@ -119,6 +120,7 @@ export function MaterialLineDrawer({ line, today, onClose }: MaterialLineDrawerP
             <div>
               <dt className="text-[length:var(--erp-text-control)] font-bold">Material ready</dt>
               <dd className="m-0 text-[var(--color-text-primary)]">{ready}</dd>
+              {margin && <dd className="m-0 font-semibold" style={{ color: MATERIAL_TONE_COLOR[margin.tone] }}>{margin.text}</dd>}
             </div>
             <div>
               <dt className="text-[length:var(--erp-text-control)] font-bold">Progress</dt>

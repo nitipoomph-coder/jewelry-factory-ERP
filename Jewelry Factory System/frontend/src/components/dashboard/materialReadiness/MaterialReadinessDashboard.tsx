@@ -25,7 +25,7 @@ import { MaterialLineDrawer } from './MaterialLineDrawer';
 import { MaterialReadinessSkeleton } from './MaterialReadinessSkeleton';
 import { MaterialTable } from './MaterialTable';
 import { MaterialTimeline } from './MaterialTimeline';
-import { addDaysYmd, fmtQty, localYmd } from './materialFormat';
+import { addDaysYmd, dueMargin, fmtQty, localYmd } from './materialFormat';
 
 type ViewMode = 'board' | 'timeline' | 'table';
 
@@ -102,6 +102,20 @@ export function MaterialReadinessDashboard() {
     if (group === 'ALL') return data.lines;
     return data.lines.filter(l => getCustomerGroupId(l.custCode) === group);
   }, [data, group]);
+
+  // Lines whose parts arrive after the factory due date (or have no known arrival): the number executives chase
+  const dueRisk = useMemo(() => {
+    const r = { late: 0, latePcs: 0, noPo: 0, noPoPcs: 0, poOverdue: 0, poOverduePcs: 0 };
+    if (!data) return r;
+    for (const l of lines) {
+      const m = dueMargin(l, data.today);
+      const pcs = Math.max(l.itemQty - l.finishQty, 0);
+      if (m?.kind === 'late') { r.late += 1; r.latePcs += pcs; }
+      else if (m?.kind === 'noPo') { r.noPo += 1; r.noPoPcs += pcs; }
+      else if (m?.kind === 'poOverdue') { r.poOverdue += 1; r.poOverduePcs += pcs; }
+    }
+    return r;
+  }, [lines, data]);
 
   const boardLines = useMemo(() => lines.filter(l => BOARD_BUCKET_IDS.has(l.bucket)), [lines]);
 
@@ -223,6 +237,33 @@ export function MaterialReadinessDashboard() {
             aria-busy={refetching}
           >
             <MaterialKpiStrip lines={lines} activeBucket={bucketFilter} onSelect={handleSelectBucket} />
+
+            <p className="m-0 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)]" style={{ minHeight: 20 }}>
+              {dueRisk.late + dueRisk.noPo + dueRisk.poOverdue === 0 ? (
+                'No order line is held up by late parts.'
+              ) : (
+                <>
+                  {dueRisk.late > 0 && (
+                    <>
+                      <strong style={{ color: 'var(--color-danger-600)' }}>{fmtQty(dueRisk.late)} lines ({fmtQty(dueRisk.latePcs)} pcs)</strong>{' '}
+                      get their parts after the factory due date.{' '}
+                    </>
+                  )}
+                  {dueRisk.poOverdue > 0 && (
+                    <>
+                      <strong style={{ color: 'var(--color-danger-600)' }}>{fmtQty(dueRisk.poOverdue)} lines ({fmtQty(dueRisk.poOverduePcs)} pcs)</strong>{' '}
+                      wait for a PO that is overdue.{' '}
+                    </>
+                  )}
+                  {dueRisk.noPo > 0 && (
+                    <>
+                      <strong style={{ color: 'var(--color-warning-600)' }}>{fmtQty(dueRisk.noPo)} lines ({fmtQty(dueRisk.noPoPcs)} pcs)</strong>{' '}
+                      are missing parts that have no PO.
+                    </>
+                  )}
+                </>
+              )}
+            </p>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <ErpSegmentedControl ariaLabel="View" value={view} onChange={v => setView(v)} options={VIEW_OPTIONS} />

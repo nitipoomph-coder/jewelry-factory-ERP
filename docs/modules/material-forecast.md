@@ -469,6 +469,15 @@ Nothing is written to any database (read-only rule); the planner decides.
   daily piece limit is not exceeded; if no day fits, mark it "cannot fit".
 - Output example: "Material ready 15 Dec, latest release 8 Dec: 7 days late, chase the purchase or accept the delay."
 
+### 16.2b Built 2026-12-08: parts arrival vs factory due (no standard production days)
+
+Planning has no standard production days (user, 2026-12-08: "the only rule is not to go past the due date"), so steps 2 and 3 below are **not built**. What is built needs only data we already trust:
+
+- Rule: for a line still waiting for parts, compare **material ready date** with **factory due**. After due: "Parts N d after due" (red). Before due: "Parts in N d before due" (green). Two cases with no usable date: the missing parts have no PO that covers them, "No PO for missing parts" (amber); or a PO exists but its date has passed and the line is still short, "PO overdue, arrival unknown" (red). A line that is ready today shows only the normal days left.
+- Helper: `dueMargin()` in `materialFormat.ts` (frontend only, no API change).
+- Shown in: Board card (third row, right), Table (column "Parts vs due"), line drawer (under Material ready), and one summary sentence under the KPI strip (lines and pcs that get parts after due, and lines with unknown arrival). The Timeline already drew the same late / slack bars.
+- If planning later gives standard days, add them in `src/config/` and extend `dueMargin()` with a "latest release" date; nothing built here needs to be undone.
+
 ### 16.3 Production duration (decided 2026-12-02)
 
 History cannot give a trustworthy duration (section 17), so:

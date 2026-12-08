@@ -59,6 +59,38 @@ export function isPoOverdue(eta: string | null, today: string): boolean {
   return !!eta && eta < today;
 }
 
+export interface DueMargin {
+  kind: 'late' | 'spare' | 'noPo' | 'poOverdue';
+  /** Whole days: how late the parts arrive after the factory due date, or how many days to spare. 0 when no date is known. */
+  days: number;
+  text: string;
+  tone: 'bad' | 'warn' | 'ok';
+}
+
+/**
+ * Parts arrival vs factory due date. Only for lines still waiting for parts (material ready after today):
+ * a line that is ready today shows the plain "days left" instead. No standard production days are used (decided 2026-12-08).
+ */
+export function dueMargin(line: MaterialLine, today: string): DueMargin | null {
+  if (line.bucket === 'done' || !line.hasRecipe || !line.factoryDue) return null;
+  // Still short with no usable arrival date: either the missing parts have no PO that covers them,
+  // or a PO exists but its date has already passed (the readyDate is then clamped to today).
+  const stillShort = firstShortPart(line) !== undefined;
+  if (line.readyDate == null || (stillShort && line.readyDate <= today)) {
+    const poOverdue = line.parts.some(p => p.shortage > 0 && p.incomingQty > 0 && isPoOverdue(p.eta, today));
+    return poOverdue
+      ? { kind: 'poOverdue', days: 0, text: 'PO overdue, arrival unknown', tone: 'bad' }
+      : { kind: 'noPo', days: 0, text: 'No PO for missing parts', tone: 'warn' };
+  }
+  if (line.readyDate <= today) return null;
+  if (line.readyDate > line.factoryDue) {
+    const days = diffDays(line.readyDate, line.factoryDue);
+    return { kind: 'late', days, text: `Parts ${days} d after due`, tone: 'bad' };
+  }
+  const days = diffDays(line.factoryDue, line.readyDate);
+  return { kind: 'spare', days, text: `Parts in ${days} d before due`, tone: 'ok' };
+}
+
 /** Short status of a line (no part codes: those are in the drawer) */
 export function lineMessage(line: MaterialLine, today: string): { text: string; tone: 'bad' | 'warn' | 'ok' | 'muted' } {
   if (!line.hasRecipe) return { text: 'No recipe', tone: 'muted' };

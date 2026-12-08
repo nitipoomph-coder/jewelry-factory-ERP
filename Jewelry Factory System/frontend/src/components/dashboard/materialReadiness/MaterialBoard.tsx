@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { BOARD_CARDS_PER_COLUMN, MATERIAL_BUCKETS, MATERIAL_TONE_COLOR } from '../../../config/materialBuckets';
 import type { MaterialBucketId, MaterialLine } from '../../../types/materialForecast';
 import { MaterialItemPhoto } from './MaterialItemPhoto';
-import { daysLeftText, fmtDateShort, fmtQty, lineKey, lineMessage } from './materialFormat';
+import { daysLeftText, dueMargin, fmtDateShort, fmtQty, lineKey, lineMessage } from './materialFormat';
 
 interface MaterialBoardProps {
   lines: MaterialLine[];
@@ -51,6 +51,7 @@ export function MaterialBoard({ lines, today, onOpenLine, onShowAll }: MaterialB
               <ul className="m-0 p-0 list-none">
                 {col.items.map(line => {
                   const msg = lineMessage(line, today);
+                  const margin = dueMargin(line, today);
                   return (
                     <li key={lineKey(line)} className="border-b border-[var(--color-border-light)]">
                       <button
@@ -70,8 +71,9 @@ export function MaterialBoard({ lines, today, onOpenLine, onShowAll }: MaterialB
                               {fmtDateShort(line.factoryDue)} · {daysLeftText(line)}
                             </span>
                           </span>
-                          <span className="text-[length:var(--erp-text-dense)] font-semibold" style={{ color: MATERIAL_TONE_COLOR[msg.tone] }}>
-                            {msg.text}
+                          <span className="flex items-baseline justify-between gap-2 text-[length:var(--erp-text-dense)] font-semibold">
+                            <span className="truncate" style={{ color: MATERIAL_TONE_COLOR[msg.tone] }}>{msg.text}</span>
+                            {margin && <span className="whitespace-nowrap" style={{ color: MATERIAL_TONE_COLOR[margin.tone] }}>{margin.text}</span>}
                           </span>
                         </span>
                       </button>

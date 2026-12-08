@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { MATERIAL_BUCKET_BY_ID, MATERIAL_TONE_COLOR, TABLE_PAGE_SIZE } from '../../../config/materialBuckets';
 import type { MaterialBucketId, MaterialLine } from '../../../types/materialForecast';
-import { daysLeftText, fmtDate, fmtQty, isPoOverdue, lineKey, lineMessage } from './materialFormat';
+import { daysLeftText, dueMargin, fmtDate, fmtQty, isPoOverdue, lineKey, lineMessage } from './materialFormat';
 
 interface MaterialTableProps {
   lines: MaterialLine[];
@@ -56,10 +56,10 @@ export function MaterialTable({ lines, today, bucketFilter, onClearBucket, onOpe
       </div>
 
       <div className="overflow-auto min-h-0">
-        <table className="w-full border-collapse text-[length:var(--erp-text-body)]" style={{ minWidth: 1100 }}>
+        <table className="w-full border-collapse text-[length:var(--erp-text-body)]" style={{ minWidth: 1260 }}>
           <thead>
             <tr className="bg-[var(--color-table-header)] text-left text-[length:var(--erp-text-control)] text-[var(--color-text-primary)]">
-              {['Order · Line', 'Item', 'Cust.', 'Fac.', 'Qty', 'Factory due', 'Days left', 'Material ready', 'Status', 'Started', 'Finished'].map((h, i) => (
+              {['Order · Line', 'Item', 'Cust.', 'Fac.', 'Qty', 'Factory due', 'Days left', 'Material ready', 'Parts vs due', 'Status', 'Started', 'Finished'].map((h, i) => (
                 <th key={h} scope="col" className={`px-3 py-2 font-bold sticky top-0 bg-[var(--color-table-header)] ${i === 4 || i === 6 ? 'text-right' : ''}`}>{h}</th>
               ))}
             </tr>
@@ -71,6 +71,7 @@ export function MaterialTable({ lines, today, bucketFilter, onClearBucket, onOpe
               const readyText = l.readyDate
                 ? (l.readyDate <= today ? 'Today' : fmtDate(l.readyDate))
                 : (!l.hasRecipe || l.bucket === 'done' ? '—' : 'Unknown');
+              const margin = dueMargin(l, today);
               const poLate = l.parts.some(p => p.shortage > 0 && isPoOverdue(p.eta, today));
               return (
                 <tr
@@ -94,6 +95,7 @@ export function MaterialTable({ lines, today, bucketFilter, onClearBucket, onOpe
                   <td className="px-3 py-2 whitespace-nowrap" style={{ color: poLate ? MATERIAL_TONE_COLOR.bad : undefined }}>
                     {readyText}{poLate ? ' (PO overdue)' : ''}
                   </td>
+                  <td className="px-3 py-2 whitespace-nowrap" style={{ color: margin ? MATERIAL_TONE_COLOR[margin.tone] : undefined, fontWeight: margin?.kind === 'late' ? 700 : 400 }}>{margin ? margin.text : '—'}</td>
                   <td className="px-3 py-2" style={{ color: MATERIAL_TONE_COLOR[msg.tone] }}>{l.bucket === 'done' ? 'Started or finished' : msg.text}</td>
                   <td className="px-3 py-2">{l.started ? 'Yes' : 'No'}</td>
                   <td className="px-3 py-2">{l.finished ? 'Yes' : 'No'}</td>
