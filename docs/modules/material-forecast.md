@@ -1,6 +1,6 @@
 # Material Readiness (Planned)
 
-> Status: **step 1 built** (backend 2026-12-02, frontend 2026-12-07, build/type/lint pass, not yet tested by the user in a browser). Design written 2026-12-01.
+> Status: **step 1 built** (backend 2026-12-02, frontend 2026-12-07; base tested by the user and committed in `acff487`). Overdue PO and past-due rules (section 16.2c) built 2026-12-08 on branch `feat/material-readiness-overdue`, tested by the user the same day. Design written 2026-12-01.
 > Menu: Production group, right after `Production Forecast` (`pro-forecast`).
 > Related memory/plan notes: findings (อะไหล่) + packaging only. Stone is out of scope for now.
 
@@ -129,6 +129,7 @@ Cross-database reads use fully qualified names (`dbInventory.dbo.FDOrdStockDT`),
 - **Incoming**: open PO quantity (`POQty - RecQty` where `RecStatus` is `N` or `P`; PK: open purchase quantity) with an expected arrival date.
   Expected arrival = `FDPendingTrack.EstArrivalCLLDate` if present, else `FDPurStockDT.FidDueDate`, else `DocuDate + LeadDays`.
   (Exact priority to be confirmed against real rows before release.)
+  A PO whose expected arrival is **before today** is overdue and is **not** counted as incoming (decided 2026-12-08, section 16.2c).
 - **No recipe**: the order line has no row in `FDOrdStockDT` (orders from before 2026-10-02 are expected here). Never guess a recipe.
 - **Stock not verified** (`noBaseline`, section 6): the balance of the part is negative or has issues without receipts, so it cannot be trusted yet.
 
@@ -261,7 +262,8 @@ Response `data`: `asOf`, `today`, `params`, `notes` (`packagingApproximate`, `pa
 
 Reads (all bulk, joined in memory):
 
-1. Lines on the page: `OrdHD` + `OrdDT`, not closed, due date in range, prefix and factory filters.
+1. Lines on the page: `OrdHD` + `OrdDT`, not closed, due date in range, prefix and factory filters. Also every line due
+   before the range and before today that is not finished, on an order with FD rows (column `InSelectedRange` = 0; section 16.2c).
 2. Demand lines: every open order line whose order appears in `FDOrdStockDT` or `PKReqStockDT` (all dates, all factories),
    because stock is shared: an order outside the filter can still take stock first.
 3. FD need (`FDOrdStockDT` + `FDOrdStockHD.FidDueDate`). 4. PK need (`PKReqStockDT` with an order number).
@@ -279,7 +281,9 @@ Implementation facts learned while building (verified on live data):
   flagged `noRecord` and treated as "stock not verified", otherwise they produced about 150,000 pieces of false shortage.
 - `PKReqStockDT.OrdLineNo` is empty on 3,165 of 4,017 rows; packaging is matched to the first line of the same order + item.
 - No "cancelled" status exists on `FDPurStockHD` (`N` / `P`), `PKInStockHD` or `PKOutStockHD` (`N` only), so no status filter is applied.
-- A purchase line whose expected arrival is already past is still counted as incoming (ready date = today). The UI should show it as "PO overdue".
+- ~~A purchase line whose expected arrival is already past is still counted as incoming (ready date = today).~~ Changed 2026-12-08:
+  an overdue purchase line covers nothing; its open quantity is returned per part (`incomingOverdue`, `overdueEta`) and on
+  each short line part (`overduePoQty`, `overduePoEta`) so the UI can show "PO overdue" (section 16.2c).
 
 ## 9. Frontend design
 
@@ -308,7 +312,7 @@ Decisions in the build:
 - **Part (finding) photos** are in the drawer: a 48 px thumbnail per finding, click to enlarge. Source: `CostDB.dbo.Fitting_Code.FitImage` (binary), matched on `FitNum` = FD part code (checked 2026-12-07: 526 of 531 FD parts matched, all with a real, different JPEG; 8,270 of 8,280 open need rows covered). Served by `GET /api/photos/fitting/:code` (`backend/routes/fittingPhotos.js`): one parameterized `SELECT` per part, in-memory cache (400 parts) and browser cache. The old `GMGoodFitting.GoodPic` in `dbInventory` is not used: for FD parts it holds one identical placeholder image. Packaging has no photos. Board and Timeline are capped so a page never asks for more than about 50 photos at once.
 - Refetch dims the content (`opacity-50 pointer-events-none`); the skeleton is only for the first load.
 - Text is kept minimal (decided 2026-12-07 after the first browser test): the summary is numbers only, Board cards have three short lines (item and pieces, order and due, status without part codes), and the data notes sit in a collapsed "Data notes" control. Part codes and details are in the drawer.
-- The data notes state which due date is used, how many parts are unverified and that packaging is approximate. The FD-issue sentence appears only while fewer than 10% of lines with a recipe are marked started (thresholds and removal instructions in `config/materialBuckets.ts`).
+- The data notes state which due date is used, how many parts are unverified and that packaging is approximate. The FD-issue warning is a visible bar at the top of the page (moved out of the data notes 2026-12-08) and appears only while fewer than 10% of lines with a recipe are marked started (thresholds and removal instructions in `config/materialBuckets.ts`).
 - The near-due box applies on blur or Enter, so typing does not refetch.
 - Money is not shown yet (needs `ItemPrice` in the backend line read).
 
@@ -369,6 +373,13 @@ because the issue rows are gone, not because stock was recounted (this is our re
 and lines already in production now show as ready or short (buckets on 2026-12-07: ready due soon 1,207, short due soon 407, short waiting 366, done 575).
 The page shows a note and does not work around it. The owner of the FD data is outside this project; fix at the source, or decide later on a cut-off date
 for orders to include.
+
+Update 2026-12-08: the table `FDOutStockDT_Bak_FDO26110005_20261202` (2,245 rows) shows that issue document `FDO26110005` was
+taken out on 2026-12-02 after being backed up, so the removal looks deliberate (wrong entry). Only 4 issue documents remain and the
+last is dated 2026-12-01: no issue has been keyed into FD since. Need, receipts (to 2026-12-08) and POs are current.
+Decisions: the warning is now a visible bar at the top of the page and disappears by itself when issues are keyed again.
+The user asks the warehouse whether issues are keyed into FD every day. Only if FD issues will **not** come back: mark FBE lines
+as started from the first department Send document, and show CLL lines as "started: unknown" (not built).
 
 | Case | Behaviour |
 |------|-----------|
@@ -477,6 +488,23 @@ Planning has no standard production days (user, 2026-12-08: "the only rule is no
 - Helper: `dueMargin()` in `materialFormat.ts` (frontend only, no API change).
 - Shown in: Board card (third row, right), Table (column "Parts vs due"), line drawer (under Material ready), and one summary sentence under the KPI strip (lines and pcs that get parts after due, and lines with unknown arrival). The Timeline already drew the same late / slack bars.
 - If planning later gives standard days, add them in `src/config/` and extend `dueMargin()` with a "latest release" date; nothing built here needs to be undone.
+
+### 16.2c Built 2026-12-08: overdue POs and past-due lines
+
+Decided with the user 2026-12-08 (data checked the same day: 31 of 126 open FD PO lines were past their date, 23 of them by 1 to 7 days, none by more than 30;
+2,097 open lines were past the factory due date, the 434 more than 90 days late had no FD recipe at all, the oldest from 2018).
+
+- **Overdue PO covers nothing.** A PO lot whose expected arrival is before today is not allocated to any line, with no grace days.
+  A line that depended on it has no material ready date, so when it is near due it moves to "Short, due soon". The lot's open quantity
+  and earliest date stay visible: drawer "PO overdue since …", table "(PO overdue)", status "Short · PO overdue", Parts vs due "PO overdue, arrival unknown".
+  `waitsOnOverduePo()` in `materialFormat.ts`. First run: 6 lines moved from "Short, waiting" to "Short, due soon" (5 others that had used an overdue PO were covered by a later PO that still arrives before due).
+  A short line whose PO arrives today has ready date today and shows only its days left (before this change it showed "PO overdue" or "No PO").
+- **Past-due lines always shown.** A line due before the From date (and before today), not finished, on an order with an FD recipe, is shown
+  whatever the From date. Such a line is dropped when the line itself has no recipe, so stale unclosed orders do not fill "No recipe".
+  First run (default range): +153 lines.
+- **Past-due sentence.** Under the KPI strip: "N lines (N pcs) are past the factory due date", counting lines that are overdue and not started
+  or finished (`isOpenOverdue()`). Clicking it opens the Table filtered to those lines (chip "Past factory due ✕"); a bucket filter and this
+  filter are never active together.
 
 ### 16.3 Production duration (decided 2026-12-02)
 

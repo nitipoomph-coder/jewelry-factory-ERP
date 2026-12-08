@@ -42,7 +42,7 @@ Operated within the internal enterprise intranet, connected to live MSSQL (`<DB_
 | Stock Audit & Inventory Count | Check Dispatch/Sample/Purchase/Stock | ⬜ Placeholder      |
 | Production / PO Tracker | —                                  | ✅ Live (core feature, admin + sales by default menu permissions) |
 | FBE Order Tracker       | —                                    | ✅ Live (FBE 17-Step Production Tracker) |
-| Material Readiness      | —                                    | 🟡 Built, awaiting user test (admin only, FD findings + PK packaging) |
+| Material Readiness      | —                                    | 🟡 Built and tested (admin only, FD findings + PK packaging); FD issue data incomplete, page shows a warning |
 | Spare Parts Stock      | SP-Order, SP-Issue, SP-Receive, …    | ⬜ Placeholder      |
 | Subcontract Management | —                                    | 🟡 UI Preview (1/3, No Backend) |
 | Audit — CCTV IT Audit Report | —                              | ✅ Live (admin only, Zero-DB) |

@@ -84,13 +84,21 @@ router.get('/', async (req, res) => {
     const today = localToday();
     const dateCol = DATE_COLUMNS[dateBasis];
 
-    // ── 1) Order lines shown on the page: due date in range, not closed ──
+    // ── 1) Order lines shown on the page: not closed, and either due in range, or overdue before the
+    //       range and not finished on an order with an FD recipe (always shown, decided 2026-12-08;
+    //       the service drops such a line when the line itself has no recipe) ──
     const displaySql = `
-      SELECT ${ORDER_LINE_COLUMNS}
+      SELECT ${ORDER_LINE_COLUMNS},
+        CASE WHEN ${dateCol} >= @dateFrom AND ${dateCol} < @dateToNext THEN 1 ELSE 0 END AS InSelectedRange
       FROM OrdHD h WITH (NOLOCK)
       INNER JOIN OrdDT d WITH (NOLOCK) ON d.OrdNo = h.OrdNo
       WHERE ISNULL(h.CloseStatus, '') <> 'Y'
-        AND ${dateCol} >= @dateFrom AND ${dateCol} < @dateToNext
+        AND (
+          (${dateCol} >= @dateFrom AND ${dateCol} < @dateToNext)
+          OR (${dateCol} < @dateFrom AND ${dateCol} < @today
+              AND ISNULL(d.FinishQty, 0) < ISNULL(d.ItemQty, 0)
+              AND h.OrdNo IN (SELECT f.OrdNo FROM ${INV}FDOrdStockDT f WITH (NOLOCK)))
+        )
         AND LEFT(h.OrdNo, 3) NOT IN ${EXCLUDED_PREFIXES}
         ${FACTORY_FILTERS[factory]}
       ORDER BY h.OrdNo, d.OrdLineNo`;
@@ -170,7 +178,8 @@ router.get('/', async (req, res) => {
     // Date-only ISO strings parse as UTC midnight; mssql sends UTC components (useUTC), so the DB sees the same calendar day.
     const ranged = () => pool.request()
       .input('dateFrom', sql.DateTime, new Date(dateFrom))
-      .input('dateToNext', sql.DateTime, new Date(addDays(dateTo, 1)));
+      .input('dateToNext', sql.DateTime, new Date(addDays(dateTo, 1)))
+      .input('today', sql.DateTime, new Date(today));
 
     const [displayRes, demandRes, fdNeedRes, pkNeedRes, fdBalRes, fdIncRes, pkBalRes] = await Promise.all([
       queryWithDeadlockRetry(ranged, displaySql, 'material-forecast display lines'),
@@ -188,6 +197,7 @@ router.get('/', async (req, res) => {
       custCode: trim(r.CustCode), proFac: trim(r.ProFac),
       itemQty: num(r.ItemQty), finishQty: num(r.FinishQty),
       factoryDue: ymdOf(r.DueDate), custDue: ymdOf(r.CustDueDate), inRange,
+      overdueExtra: inRange && num(r.InSelectedRange) === 0, // overdue line shown from before the chosen range
     });
     // Display rows first so a line in range is marked inRange (the service keeps the first copy of a key).
     const lines = [

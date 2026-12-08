@@ -22,6 +22,10 @@ export interface MaterialLinePart {
   incomingQty: number;
   incomingCovered: boolean;
   eta: string | null;
+  /** Open quantity on POs for this part whose date has passed; they cover nothing. Set only when the part is short. */
+  overduePoQty: number;
+  /** Earliest date among those overdue POs */
+  overduePoEta: string | null;
   unverified: boolean;
   baselineReason: MaterialBaselineReason;
 }
@@ -64,6 +68,8 @@ export interface MaterialPart {
   shortage: number;
   incomingOpen: number;
   incomingUsed: number;
+  incomingOverdue: number;
+  overdueEta: string | null;
   nextEta: string | null;
   lineCount: number;
 }

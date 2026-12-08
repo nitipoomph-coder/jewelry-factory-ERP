@@ -41,7 +41,7 @@ function compareByDue(a, b) {
 
 /**
  * @param {object} input
- * @param {Array} input.lines       open order lines: { ordNo, ordLineNo, itemNo, custCode, proFac, itemQty, finishQty, factoryDue, custDue, inRange }
+ * @param {Array} input.lines       open order lines: { ordNo, ordLineNo, itemNo, custCode, proFac, itemQty, finishQty, factoryDue, custDue, inRange, overdueExtra }
  * @param {Array} input.fdRows      FD need rows: { ordNo, ordLineNo, code, desc, findingQty, issQty, issStatus, fidDueDate }
  * @param {Array} input.pkRows      PK need rows: { ordNo, ordLineNo, itemNo, code, desc, type, goodQty }
  * @param {Array} input.fdBalances  { code, desc, unit, balance, inQty, outQty }
@@ -64,7 +64,7 @@ function buildMaterialForecast(input, options) {
         kind, code, desc: desc || '', unit: unit || '',
         balance: 0, inQty: 0, outQty: 0, inLedger: false, noBaseline: false, baselineReason: null,
         available: 0, openNeed: 0, allocated: 0, shortage: 0,
-        lots: [], incomingOpen: 0, incomingUsed: 0, lineCount: 0,
+        lots: [], incomingOpen: 0, incomingUsed: 0, incomingOverdue: 0, overdueEta: null, lineCount: 0,
       };
       parts.set(key, p);
     }
@@ -176,8 +176,15 @@ function buildMaterialForecast(input, options) {
   }
 
   // ── Pass 2: allocate open purchase orders (findings only) to the shortages ──
+  // A PO whose expected arrival is before today is overdue: it covers no line (decided 2026-12-08),
+  // but its quantity and earliest date are kept so short lines can show "PO overdue" to chase.
   for (const lot of input.fdIncoming) {
     const p = getPart('finding', lot.code, null, null);
+    if (lot.eta && lot.eta < today) {
+      p.incomingOverdue = round4(p.incomingOverdue + lot.openQty);
+      if (!p.overdueEta || lot.eta < p.overdueEta) p.overdueEta = lot.eta;
+      continue;
+    }
     p.lots.push({ ...lot, left: lot.openQty });
     p.incomingOpen = round4(p.incomingOpen + lot.openQty);
   }
@@ -213,7 +220,9 @@ function buildMaterialForecast(input, options) {
   // ── Buckets ──
   const out = [];
   const bucketCounts = Object.fromEntries(BUCKETS.map(b => [b, 0]));
-  for (const line of [...lines.values()].filter(l => l.inRange).sort(compareByDue)) {
+  // An overdue line from before the chosen range is shown only when the line itself has a recipe.
+  const shown = l => l.inRange && !(l.overdueExtra && !l.hasRecipe);
+  for (const line of [...lines.values()].filter(shown).sort(compareByDue)) {
     const shortRes = line.results.filter(r => r.shortage > EPS);
     let readyDate = null;
     if (!line.isDone && line.hasRecipe) {
@@ -260,6 +269,8 @@ function buildMaterialForecast(input, options) {
           kind: p.kind, code: p.code, desc: p.desc, unit: p.unit,
           need: r.need, allocated: r.allocated, shortage: r.shortage,
           incomingQty: r.incomingQty || 0, incomingCovered: !!r.incomingCovered, eta: r.eta || null,
+          overduePoQty: r.shortage > EPS ? p.incomingOverdue : 0,
+          overduePoEta: r.shortage > EPS ? p.overdueEta : null,
           unverified: r.unverified, baselineReason: p.baselineReason,
         };
       }),
@@ -273,6 +284,7 @@ function buildMaterialForecast(input, options) {
       balance: p.balance, noBaseline: p.noBaseline, baselineReason: p.baselineReason, inLedger: p.inLedger,
       openNeed: p.openNeed, allocated: p.allocated, shortage: p.shortage,
       incomingOpen: p.incomingOpen, incomingUsed: p.incomingUsed,
+      incomingOverdue: p.incomingOverdue, overdueEta: p.overdueEta,
       nextEta: (p.lots.find(l => l.eta) || {}).eta || null,
       lineCount: p.lineCount,
     }))
