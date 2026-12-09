@@ -19,16 +19,19 @@ import type {
   MaterialFilterMaterial,
   MaterialForecastData,
   MaterialLine,
+  MaterialPart,
 } from '../../../types/materialForecast';
 import { MaterialBoard } from './MaterialBoard';
 import { MaterialKpiStrip } from './MaterialKpiStrip';
+import { MaterialPartDrawer } from './MaterialPartDrawer';
+import { MaterialPartsTable } from './MaterialPartsTable';
 import { MaterialLineDrawer } from './MaterialLineDrawer';
 import { MaterialReadinessSkeleton } from './MaterialReadinessSkeleton';
 import { MaterialTable } from './MaterialTable';
 import { MaterialTimeline } from './MaterialTimeline';
 import { addDaysYmd, dueLabel, dueMargin, fmtQty, isOpenOverdue, localYmd, remainingQty } from './materialFormat';
 
-type ViewMode = 'board' | 'timeline' | 'table';
+type ViewMode = 'board' | 'timeline' | 'table' | 'parts';
 
 const BASIS_OPTIONS: { value: MaterialFilterBasis; label: string }[] = [
   { value: 'factory', label: 'Factory due' },
@@ -48,6 +51,7 @@ const VIEW_OPTIONS: { value: ViewMode; label: string }[] = [
   { value: 'board', label: 'Board' },
   { value: 'timeline', label: 'Timeline' },
   { value: 'table', label: 'Table' },
+  { value: 'parts', label: 'Parts' },
 ];
 const GROUP_OPTIONS = [
   { value: 'ALL', label: 'All Customer' },
@@ -76,6 +80,8 @@ export function MaterialReadinessDashboard() {
   const [bucketFilter, setBucketFilter] = useState<MaterialBucketId | null>(null);
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [selected, setSelected] = useState<MaterialLine | null>(null);
+  // Part drawer: stays open under a line drawer, so closing the line returns to the part
+  const [selectedPart, setSelectedPart] = useState<MaterialPart | null>(null);
 
   const [data, setData] = useState<MaterialForecastData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -157,6 +163,7 @@ export function MaterialReadinessDashboard() {
   }, []);
 
   const handleCloseDrawer = useCallback(() => setSelected(null), []);
+  const handleClosePartDrawer = useCallback(() => setSelectedPart(null), []);
 
   // Near-due days apply on blur or Enter, so typing does not refetch on every key
   const commitNearDue = () => {
@@ -338,6 +345,7 @@ export function MaterialReadinessDashboard() {
 
             {view === 'board' && <MaterialBoard lines={boardLines} today={data.today} onOpenLine={setSelected} onShowAll={handleShowAll} />}
             {view === 'timeline' && <MaterialTimeline lines={boardLines} today={data.today} basis={data.params.dateBasis} onOpenLine={setSelected} />}
+            {view === 'parts' && <MaterialPartsTable parts={data.parts} lines={lines} onOpenPart={setSelectedPart} />}
             {view === 'table' && (
               <MaterialTable
                 lines={lines}
@@ -354,6 +362,16 @@ export function MaterialReadinessDashboard() {
         )}
       </div>
 
+      {selectedPart && data && (
+        <MaterialPartDrawer
+          part={selectedPart}
+          lines={lines}
+          basis={data.params.dateBasis}
+          suspended={selected !== null}
+          onOpenLine={setSelected}
+          onClose={handleClosePartDrawer}
+        />
+      )}
       {selected && data && <MaterialLineDrawer line={selected} today={data.today} basis={data.params.dateBasis} onClose={handleCloseDrawer} />}
     </div>
   );

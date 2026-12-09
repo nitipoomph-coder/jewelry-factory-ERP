@@ -302,11 +302,14 @@ Layout follows the user's earlier choice (Board with item photos + Timeline), wi
 | `.../MaterialTimeline.tsx` | Ready date vs factory due, at most 40 rows, today line, "PO overdue" and "unknown ready date" shown |
 | `.../MaterialTable.tsx` | All lines, search, bucket filter, 100 rows per "Show more"; both due dates are columns, "Days left" names the one in use |
 | `.../MaterialLineDrawer.tsx` | Parts of one line (findings and packaging), shortage, PO arrival, not-verified reasons |
+| `.../MaterialPartsTable.tsx`, `MaterialPartDrawer.tsx` | Parts view (4th view) and the drawer of one part: who needs it, in due-date order, and who gets stock |
+| `.../MaterialPhotoLightbox.tsx` | Enlarged photo shared by both drawers |
 | `.../MaterialReadinessSkeleton.tsx`, `MaterialItemPhoto.tsx`, `materialFormat.ts` | Skeleton, lazy photo with fallback, date and quantity helpers |
 | `src/services/materialForecastAPI.ts`, `src/types/materialForecast.ts`, `src/config/materialBuckets.ts` | API client, types (re-exported from `types/index.ts`), bucket ids, labels, colours, caps |
 
 Decisions in the build:
 
+- **Parts view** (built 2026-12-09, decided in grilling Q1-Q6): the 4th view after Board, Timeline and Table, using the same top filters. It lists the parts used by the lines in view (customer group, factory, dates, material), worst shortage first, 50 rows per "Show more" (each row has a part photo). The stock numbers (On hand, Open need, Short, PO open, status) come from `data.parts` and cover **all open orders**, because stock is shared across factories and dates; only "Lines in view" follows the page filters, and the toolbar says so. Columns: Part (photo, code, description up to 3 lines), On hand, Open need, Short, PO open (quantity, first date, overdue quantity), Lines in view, Status (OK, Short with PO covers / too small / overdue / no PO, Not verified). Search by code or description, chip "Short only". Clicking a row opens a drawer with the figures and the lines in view that use the part in due-date order (Needs, Gets, Short per line); a line opens the normal line drawer on top, and closing it returns to the part. A part with unverified stock shows "Not verified" and is never counted as short. Packaging follows the Material filter, with a "packaging" tag. Excel export is not built (postponed until purchasing asks). No backend change: the data was already in the response.
 - Default date range is today - 30 days to today + 90 days (the API allows up to 731 days).
 - The customer group is applied in the browser with `getCustomerGroupId`; KPI numbers, board and table all use the filtered lines.
 - Item photos use the Photo Bridge (`psPhotoUrl`), `loading="lazy"`, and an icon when the file is missing.

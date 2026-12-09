@@ -36,6 +36,8 @@ export const BOARD_CARDS_PER_COLUMN = 12;
 export const TIMELINE_MAX_ROWS = 40;
 /** Table rows drawn before "Show more" */
 export const TABLE_PAGE_SIZE = 100;
+/** Parts view rows drawn before "Show more": each row has a part photo, so keep it near the 50-photo cap */
+export const PARTS_PAGE_SIZE = 50;
 
 export const NEAR_DUE_DEFAULT_DAYS = 30;
 

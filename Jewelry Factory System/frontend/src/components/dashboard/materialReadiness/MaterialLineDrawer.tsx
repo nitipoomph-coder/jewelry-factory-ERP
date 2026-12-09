@@ -5,6 +5,7 @@ import { MATERIAL_BUCKET_BY_ID, MATERIAL_TONE_COLOR } from '../../../config/mate
 import type { MaterialFilterBasis, MaterialLine, MaterialLinePart } from '../../../types/materialForecast';
 import { fittingPhotoUrl, psPhotoUrl } from '../../../utils/photoUrl';
 import { MaterialItemPhoto } from './MaterialItemPhoto';
+import { MaterialPhotoLightbox, type LightboxPhoto } from './MaterialPhotoLightbox';
 import { daysLeftText, dueMargin, fmtDate, fmtDateShort, fmtQty, waitsOnOverduePo } from './materialFormat';
 
 interface MaterialLineDrawerProps {
@@ -46,7 +47,7 @@ export function MaterialLineDrawer({ line, today, basis, onClose }: MaterialLine
   const closeRef = useRef<HTMLButtonElement>(null);
   const def = MATERIAL_BUCKET_BY_ID[line.bucket];
   // Enlarged photo: the product (header) or one part (table)
-  const [zoom, setZoom] = useState<{ src: string; fallback?: string; title: string; desc?: string } | null>(null);
+  const [zoom, setZoom] = useState<LightboxPhoto | null>(null);
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -190,36 +191,7 @@ export function MaterialLineDrawer({ line, today, basis, onClose }: MaterialLine
         </div>
       </aside>
 
-      {zoom && (
-        <div
-          className="fixed inset-0 z-[1001] flex items-center justify-center p-4 bg-[var(--color-overlay-scrim)]"
-          onClick={() => setZoom(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Photo of ${zoom.title}`}
-        >
-          <figure className="m-0 flex flex-col items-center gap-2 max-w-full" onClick={e => e.stopPropagation()}>
-            <img
-              src={zoom.src}
-              alt={zoom.desc || zoom.title}
-              onError={e => {
-                // Product photo: try the CAD picture once when the PS photo is missing
-                const img = e.currentTarget;
-                if (zoom.fallback && !img.dataset.triedFallback) {
-                  img.dataset.triedFallback = 'true';
-                  img.src = zoom.fallback;
-                }
-              }}
-              className="block bg-[var(--color-ui-surface)] rounded-md object-contain"
-              style={{ width: 'auto', height: 'auto', minWidth: 'min(480px, 90vw)', maxWidth: 'min(760px, 92vw)', maxHeight: '72vh' }}
-            />
-            <figcaption className="text-center text-[length:var(--erp-text-body)] text-[var(--color-text-primary)]">
-              <strong>{zoom.title}</strong>
-              {zoom.desc && <div className="max-w-[640px] text-[length:var(--erp-text-dense)] text-[var(--color-text-secondary)]">{zoom.desc}</div>}
-            </figcaption>
-          </figure>
-        </div>
-      )}
+      {zoom && <MaterialPhotoLightbox photo={zoom} onClose={() => setZoom(null)} />}
     </>,
     document.body,
   );
