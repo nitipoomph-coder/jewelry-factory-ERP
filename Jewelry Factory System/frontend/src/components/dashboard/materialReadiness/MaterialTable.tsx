@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { MATERIAL_BUCKET_BY_ID, MATERIAL_TONE_COLOR, TABLE_PAGE_SIZE } from '../../../config/materialBuckets';
 import type { MaterialBucketId, MaterialFilterBasis, MaterialLine } from '../../../types/materialForecast';
-import { daysLeftText, dueLabel, dueMargin, fmtDate, fmtQty, isOpenOverdue, lineKey, lineMessage, waitsOnOverduePo } from './materialFormat';
+import { CHIP_CLASS, daysLeftText, dueLabel, dueMargin, fmtDate, fmtQty, isOpenOverdue, lineKey, lineMessage, waitsOnOverduePo } from './materialFormat';
 
 interface MaterialTableProps {
   lines: MaterialLine[];
@@ -16,8 +16,6 @@ interface MaterialTableProps {
   onClearOverdue: () => void;
   onOpenLine: (line: MaterialLine) => void;
 }
-
-const CHIP_CLASS = 'h-8 px-3 rounded-md border border-[var(--color-border-default)] bg-[var(--color-ui-surface)] text-[var(--color-text-primary)] text-[length:var(--erp-text-control)] font-bold cursor-pointer';
 
 /** Drill-down: every order line (all buckets) with search and the bucket or overdue filter chosen in the summary. */
 export function MaterialTable({ lines, today, basis, bucketFilter, onClearBucket, overdueOnly, onClearOverdue, onOpenLine }: MaterialTableProps) {

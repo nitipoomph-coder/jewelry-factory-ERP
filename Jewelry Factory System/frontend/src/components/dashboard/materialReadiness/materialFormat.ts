@@ -1,4 +1,4 @@
-import type { MaterialFilterBasis, MaterialLine, MaterialLinePart } from '../../../types/materialForecast';
+import type { MaterialFilterBasis, MaterialLine, MaterialLinePart, MaterialPart } from '../../../types/materialForecast';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -65,6 +65,30 @@ export function waitsOnOverduePo(p: MaterialLinePart): boolean {
 /** Overdue and not started or finished: the lines counted in the "past factory due" sentence and table filter */
 export function isOpenOverdue(line: Pick<MaterialLine, 'overdue' | 'bucket'>): boolean {
   return line.overdue && line.bucket !== 'done';
+}
+
+/** Identity of a part: finding and packaging codes could overlap, so the kind is part of the key */
+export const partKey = (p: { kind: string; code: string }): string => `${p.kind}:${p.code}`;
+
+/** Toolbar chip (filter on/off, clear) shared by the Table and Parts views */
+export const CHIP_CLASS = 'h-8 px-3 rounded-md border border-[var(--color-border-default)] bg-[var(--color-ui-surface)] text-[var(--color-text-primary)] text-[length:var(--erp-text-control)] font-bold cursor-pointer';
+
+/** Status of a part across all open orders (the Parts view); the same wording as one line's part status in the drawer */
+export function partListStatus(p: MaterialPart): { text: string; title?: string; tone: 'bad' | 'warn' | 'ok' } {
+  if (p.noBaseline) {
+    const why =
+      p.baselineReason === 'issuedNoReceipt' ? 'Issued but never received in FD'
+        : p.baselineReason === 'noRecord' ? 'No stock record for this packaging'
+          : 'Stock figure is negative';
+    return { text: 'Not verified', title: why, tone: 'warn' };
+  }
+  if (p.shortage > 0) {
+    if (p.incomingUsed >= p.shortage - 0.0001) return { text: 'Short · PO covers', title: 'Open POs cover the shortage; see the PO column for the date', tone: 'warn' };
+    if (p.incomingUsed > 0) return { text: 'Short · PO too small', tone: 'bad' };
+    if (p.incomingOverdue > 0) return { text: 'Short · PO overdue', title: 'Only overdue POs: they are not counted as arriving', tone: 'bad' };
+    return { text: 'Short · no PO', tone: 'bad' };
+  }
+  return { text: 'OK', tone: 'ok' };
 }
 
 /** Name of the due date the page is using: "Factory due" or "Customer due" */
