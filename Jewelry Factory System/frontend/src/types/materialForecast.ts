@@ -38,6 +38,8 @@ export interface MaterialLine {
   proFac: string;
   itemQty: number;
   finishQty: number;
+  /** The due date used for urgency: factory or customer due, by the chosen basis */
+  due: string | null;
   factoryDue: string | null;
   custDue: string | null;
   fidDueDate: string | null;

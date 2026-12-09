@@ -250,6 +250,7 @@ function buildMaterialForecast(input, options) {
       proFac: line.proFac,
       itemQty: line.itemQty,
       finishQty: line.finishQty,
+      due: line.due, // the date the page decides on (factory or customer, by dateBasis)
       factoryDue: line.factoryDue,
       custDue: line.custDue,
       fidDueDate: line.fidDueDate,

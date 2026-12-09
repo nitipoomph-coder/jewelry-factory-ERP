@@ -68,7 +68,7 @@ export function MaterialBoard({ lines, today, onOpenLine, onShowAll }: MaterialB
                           <span className="flex items-baseline justify-between gap-2 text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">
                             <span className="truncate">{line.ordNo} / {line.ordLineNo}</span>
                             <span className="whitespace-nowrap" style={{ color: line.overdue ? MATERIAL_TONE_COLOR.bad : undefined, fontWeight: line.overdue ? 700 : 400 }}>
-                              {fmtDateShort(line.factoryDue)} · {daysLeftText(line)}
+                              {fmtDateShort(line.due)} · {daysLeftText(line)}
                             </span>
                           </span>
                           <span className="flex items-baseline justify-between gap-2 text-[length:var(--erp-text-dense)] font-semibold">
