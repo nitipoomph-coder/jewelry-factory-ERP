@@ -1,26 +1,28 @@
 import { useMemo } from 'react';
 import { MATERIAL_BUCKET_BY_ID, MATERIAL_TONE_COLOR, TIMELINE_MAX_ROWS } from '../../../config/materialBuckets';
-import type { MaterialLine } from '../../../types/materialForecast';
+import type { MaterialFilterBasis, MaterialLine } from '../../../types/materialForecast';
 import { MaterialItemPhoto } from './MaterialItemPhoto';
-import { addDaysYmd, diffDays, fmtDateShort, fmtQty, lineKey } from './materialFormat';
+import { addDaysYmd, diffDays, dueLabel, fmtDateShort, fmtQty, lineKey } from './materialFormat';
 
 interface MaterialTimelineProps {
   /** Lines in the four board buckets (short/ready), already filtered by the page */
   lines: MaterialLine[];
   today: string;
+  basis: MaterialFilterBasis;
   onOpenLine: (line: MaterialLine) => void;
 }
 
 const LABEL_COL = 260;
 
-/** Ready date vs factory due date per order line: the window in which the order can be produced. */
-export function MaterialTimeline({ lines, today, onOpenLine }: MaterialTimelineProps) {
+/** Ready date vs due date (factory or customer, by `basis`) per order line: the window in which the order can be produced. */
+export function MaterialTimeline({ lines, today, basis, onOpenLine }: MaterialTimelineProps) {
+  const dueText = dueLabel(basis);
   const model = useMemo(() => {
-    const dated = lines.filter(l => l.factoryDue).slice(0, TIMELINE_MAX_ROWS);
+    const dated = lines.filter(l => l.due).slice(0, TIMELINE_MAX_ROWS);
     let min = addDaysYmd(today, -7);
     let max = addDaysYmd(today, 35);
     for (const l of dated) {
-      for (const d of [l.factoryDue, l.readyDate]) {
+      for (const d of [l.due, l.readyDate]) {
         if (!d) continue;
         if (d < min) min = d;
         if (d > max) max = d;
@@ -45,7 +47,7 @@ export function MaterialTimeline({ lines, today, onOpenLine }: MaterialTimelineP
     <div className="flex flex-col gap-2 min-h-0">
       <ul className="m-0 p-0 list-none flex flex-wrap gap-x-5 gap-y-1 text-[length:var(--erp-text-dense)] text-[var(--color-text-secondary)]">
         <li className="flex items-center gap-1.5"><span aria-hidden="true" className="inline-block w-2.5 h-2.5 rounded-full bg-[var(--color-text-primary)]" />Material ready</li>
-        <li className="flex items-center gap-1.5"><span aria-hidden="true" className="inline-block w-2.5 h-2.5 rotate-45 bg-[var(--color-ui-interactive)]" />Factory due</li>
+        <li className="flex items-center gap-1.5"><span aria-hidden="true" className="inline-block w-2.5 h-2.5 rotate-45 bg-[var(--color-ui-interactive)]" />{dueText}</li>
         <li className="flex items-center gap-1.5"><span aria-hidden="true" className="inline-block w-5 h-2 rounded-sm" style={{ background: 'color-mix(in srgb, var(--color-success-500) 55%, transparent)' }} />Time to produce</li>
         <li className="flex items-center gap-1.5"><span aria-hidden="true" className="inline-block w-5 h-2 rounded-sm" style={{ background: 'color-mix(in srgb, var(--color-danger-500) 70%, transparent)' }} />Ready after due</li>
         <li className="flex items-center gap-1.5"><span aria-hidden="true" className="inline-block w-5 h-2 rounded-sm border border-dashed" style={{ borderColor: 'var(--color-warning-500)' }} />Ready date unknown</li>
@@ -66,7 +68,7 @@ export function MaterialTimeline({ lines, today, onOpenLine }: MaterialTimelineP
           </div>
 
           {model.rows.map(line => {
-            const due = line.factoryDue as string;
+            const due = line.due as string;
             const unknown = line.readyDate == null;
             const ready = line.readyDate ?? today;
             const late = !unknown && ready > due;

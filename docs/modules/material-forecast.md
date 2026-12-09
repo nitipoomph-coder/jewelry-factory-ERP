@@ -104,12 +104,13 @@ Cross-database reads use fully qualified names (`dbInventory.dbo.FDOrdStockDT`),
 
 - Same filters and customer-group mapping as `routes/productionForecast.js` (exclude `BBL`, `BBD`, `BBI`, `BBP` prefixes;
   factory filter FBE/FBD/CLL). Customer groups must come only from `config/customerGroups.ts` (do not copy code lists).
+- **FD stock is one shared pool (decided 2026-12-08):** every FD document and the ledger is Location CLL, so stock is allocated across all factories by due date even when the page filters CLL or FBE. The filter only changes which lines are shown.
 - **Three due dates exist; decided 2026-12-02 which one does what:**
 
   | Date | Meaning | Use on this page |
   |------|---------|------------------|
   | `OrdHD.DueDate` | Factory due: production must be finished by this day | **Primary**: decides "near due" and sorts the allocation order. Shown as "Factory Due" |
-  | `OrdHD.CustDueDate` | Customer due: the customer must receive the goods | Shown for information only |
+  | `OrdHD.CustDueDate` | Customer due: the customer must receive the goods | Shown in the table and drawer; drives the page only when the "Customer due" switch is on |
   | `FDOrdStockHD.FidDueDate` | Date the findings are needed | Not used to decide; show a warning when incoming parts arrive after it |
 
   Why: on 125 open orders the factory due date is on average 9 days earlier than the customer due date (0 to 17 days).
@@ -289,7 +290,7 @@ Implementation facts learned while building (verified on live data):
 
 ### 9.0 As built (2026-12-07)
 
-Route `/dashboard/material-readiness`, menu id `material-forecast` (Production group, item role `admin`). The page always uses the factory due date (no due-date switch in the UI; the API still accepts `dateBasis`). Pieces in the summary are the pieces still to produce (`itemQty - finishQty`).
+Route `/dashboard/material-readiness`, menu id `material-forecast` (Production group, item role `admin`). The page uses the factory due date by default. A "Factory due | Customer due" switch in the filter bar (added 2026-12-09, page state only, not saved) sets `dateBasis`; when it is Customer, everything follows that date: range filter, allocation order, buckets, "due soon", days left, parts vs due, the past-due sentence and the labels. Each line carries `due` (the date in use), `factoryDue` and `custDue`; the screen decides on `due`. Pieces in the summary are the pieces still to produce (`itemQty - finishQty`).
 Layout follows the user's earlier choice (Board with item photos + Timeline), with an executive summary on top and the table as drill-down.
 
 | File | Purpose |
@@ -299,7 +300,7 @@ Layout follows the user's earlier choice (Board with item photos + Timeline), wi
 | `.../MaterialKpiStrip.tsx` | Headline sentence + one cell per bucket (lines and pieces); a cell opens the table filtered to that bucket |
 | `.../MaterialBoard.tsx` | 4 status columns, item photos, at most 12 cards per column, "Show all N in table" |
 | `.../MaterialTimeline.tsx` | Ready date vs factory due, at most 40 rows, today line, "PO overdue" and "unknown ready date" shown |
-| `.../MaterialTable.tsx` | All lines, search, bucket filter, 100 rows per "Show more" |
+| `.../MaterialTable.tsx` | All lines, search, bucket filter, 100 rows per "Show more"; both due dates are columns, "Days left" names the one in use |
 | `.../MaterialLineDrawer.tsx` | Parts of one line (findings and packaging), shortage, PO arrival, not-verified reasons |
 | `.../MaterialReadinessSkeleton.tsx`, `MaterialItemPhoto.tsx`, `materialFormat.ts` | Skeleton, lazy photo with fallback, date and quantity helpers |
 | `src/services/materialForecastAPI.ts`, `src/types/materialForecast.ts`, `src/config/materialBuckets.ts` | API client, types (re-exported from `types/index.ts`), bucket ids, labels, colours, caps |
@@ -309,6 +310,8 @@ Decisions in the build:
 - Default date range is today - 30 days to today + 90 days (the API allows up to 731 days).
 - The customer group is applied in the browser with `getCustomerGroupId`; KPI numbers, board and table all use the filtered lines.
 - Item photos use the Photo Bridge (`psPhotoUrl`), `loading="lazy"`, and an icon when the file is missing.
+  The frame has the photo's own 4:3 shape (width = 4/3 of the height) and shows the whole picture (`object-contain`, no zoom, no crop), like the Top Item Gallery. Every product photo is a 1024x768 template with white margins, a side view and a size label. A square frame with a zoom (tried 2026-12-08) cut tall pieces such as necklaces, so it was removed on 2026-12-09. Part photos use their own width. Clicking a photo still shows the full image.
+  Type names come from `dbGeneration.dbo.GMGoodType`; the letter in the item number matches `OrdDT.ItemType` on all but 14 of about 31,000 lines.
 - **Part (finding) photos** are in the drawer: a 48 px thumbnail per finding, click to enlarge. Source: `CostDB.dbo.Fitting_Code.FitImage` (binary), matched on `FitNum` = FD part code (checked 2026-12-07: 526 of 531 FD parts matched, all with a real, different JPEG; 8,270 of 8,280 open need rows covered). Served by `GET /api/photos/fitting/:code` (`backend/routes/fittingPhotos.js`): one parameterized `SELECT` per part, in-memory cache (400 parts) and browser cache. The old `GMGoodFitting.GoodPic` in `dbInventory` is not used: for FD parts it holds one identical placeholder image. Packaging has no photos. Board and Timeline are capped so a page never asks for more than about 50 photos at once.
 - Refetch dims the content (`opacity-50 pointer-events-none`); the skeleton is only for the first load.
 - Text is kept minimal (decided 2026-12-07 after the first browser test): the summary is numbers only, Board cards have three short lines (item and pieces, order and due, status without part codes), and the data notes sit in a collapsed "Data notes" control. Part codes and details are in the drawer.

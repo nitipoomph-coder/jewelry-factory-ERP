@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { MATERIAL_BUCKET_BY_ID, MATERIAL_TONE_COLOR } from '../../../config/materialBuckets';
-import type { MaterialLine, MaterialLinePart } from '../../../types/materialForecast';
+import type { MaterialFilterBasis, MaterialLine, MaterialLinePart } from '../../../types/materialForecast';
 import { fittingPhotoUrl, psPhotoUrl } from '../../../utils/photoUrl';
 import { MaterialItemPhoto } from './MaterialItemPhoto';
 import { daysLeftText, dueMargin, fmtDate, fmtDateShort, fmtQty, waitsOnOverduePo } from './materialFormat';
@@ -10,6 +10,8 @@ import { daysLeftText, dueMargin, fmtDate, fmtDateShort, fmtQty, waitsOnOverdueP
 interface MaterialLineDrawerProps {
   line: MaterialLine;
   today: string;
+  /** Which due date the page is using (days left count from it) */
+  basis: MaterialFilterBasis;
   onClose: () => void;
 }
 
@@ -40,7 +42,7 @@ function partStatus(p: MaterialLinePart): { text: string; title?: string; color:
 }
 
 /** Right-hand drawer: the parts of one order line, problems first. Rendered above the top bar. */
-export function MaterialLineDrawer({ line, today, onClose }: MaterialLineDrawerProps) {
+export function MaterialLineDrawer({ line, today, basis, onClose }: MaterialLineDrawerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const def = MATERIAL_BUCKET_BY_ID[line.bucket];
   // Enlarged photo: the product (header) or one part (table)
@@ -67,6 +69,10 @@ export function MaterialLineDrawer({ line, today, onClose }: MaterialLineDrawerP
 
   const ready = line.readyDate ? (line.readyDate <= today ? 'Today' : fmtDate(line.readyDate)) : (line.hasRecipe ? 'Unknown' : '—');
   const margin = dueMargin(line, today);
+  // Days left count from the due date the page is using; the other date is shown for information
+  const daysLeft = (
+    <span style={{ color: line.overdue ? MATERIAL_TONE_COLOR.bad : undefined, fontWeight: line.overdue ? 700 : 400 }}> · {daysLeftText(line)}</span>
+  );
   const progress = line.finished ? 'Finished' : line.started ? 'Started' : 'Not started';
 
   return createPortal(
@@ -90,7 +96,7 @@ export function MaterialLineDrawer({ line, today, onClose }: MaterialLineDrawerP
             aria-label={`Enlarge photo of ${line.itemNo}`}
             className="shrink-0 p-0 bg-transparent border-0 cursor-zoom-in"
           >
-            <MaterialItemPhoto itemNo={line.itemNo} size={96} fit="contain" />
+            <MaterialItemPhoto itemNo={line.itemNo} size={96} />
           </button>
           <div className="flex-1 min-w-0 flex flex-col gap-0.5">
             <span className="text-[length:var(--erp-text-control)] font-bold" style={{ color: def.color }}>{def.label}</span>
@@ -115,13 +121,16 @@ export function MaterialLineDrawer({ line, today, onClose }: MaterialLineDrawerP
             <div>
               <dt className="text-[length:var(--erp-text-control)] font-bold">Factory due</dt>
               <dd className="m-0 text-[var(--color-text-primary)]">
-                {fmtDateShort(line.factoryDue)}{' '}
-                <span style={{ color: line.overdue ? MATERIAL_TONE_COLOR.bad : undefined, fontWeight: line.overdue ? 700 : 400 }}>· {daysLeftText(line)}</span>
+                {fmtDateShort(line.factoryDue)}
+                {basis === 'factory' && daysLeft}
               </dd>
             </div>
             <div>
               <dt className="text-[length:var(--erp-text-control)] font-bold">Customer due</dt>
-              <dd className="m-0 text-[var(--color-text-primary)]">{fmtDateShort(line.custDue)}</dd>
+              <dd className="m-0 text-[var(--color-text-primary)]">
+                {fmtDateShort(line.custDue)}
+                {basis === 'customer' && daysLeft}
+              </dd>
             </div>
             <div>
               <dt className="text-[length:var(--erp-text-control)] font-bold">Material ready</dt>
@@ -158,13 +167,13 @@ export function MaterialLineDrawer({ line, today, onClose }: MaterialLineDrawerP
                             aria-label={`Enlarge photo of ${p.code}`}
                             className="shrink-0 p-0 bg-transparent border-0 cursor-zoom-in"
                           >
-                            <MaterialItemPhoto partCode={p.code} size={84} width={112} fit="contain" />
+                            <MaterialItemPhoto partCode={p.code} size={84} width={112} />
                           </button>
                         )}
                         <div className="min-w-0">
                           <span className="font-semibold text-[var(--color-text-primary)]">{p.code}</span>
                           {p.kind === 'packaging' && <span className="ml-1.5 text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">packaging</span>}
-                          {p.desc && <div className="max-w-[150px] truncate text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]" title={p.desc}>{p.desc}</div>}
+                          {p.desc && <div className="max-w-[220px] line-clamp-3 break-words text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]" title={p.desc}>{p.desc}</div>}
                         </div>
                       </div>
                     </td>

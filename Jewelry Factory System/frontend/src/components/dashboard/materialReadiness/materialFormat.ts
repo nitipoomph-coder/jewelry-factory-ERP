@@ -1,4 +1,4 @@
-import type { MaterialLine, MaterialLinePart } from '../../../types/materialForecast';
+import type { MaterialFilterBasis, MaterialLine, MaterialLinePart } from '../../../types/materialForecast';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -67,6 +67,11 @@ export function isOpenOverdue(line: Pick<MaterialLine, 'overdue' | 'bucket'>): b
   return line.overdue && line.bucket !== 'done';
 }
 
+/** Name of the due date the page is using: "Factory due" or "Customer due" */
+export function dueLabel(basis: MaterialFilterBasis): string {
+  return basis === 'customer' ? 'Customer due' : 'Factory due';
+}
+
 export interface DueMargin {
   kind: 'late' | 'spare' | 'noPo' | 'poOverdue';
   /** Whole days: how late the parts arrive after the factory due date, or how many days to spare. 0 when no date is known. */
@@ -80,7 +85,7 @@ export interface DueMargin {
  * a line that is ready today shows the plain "days left" instead. No standard production days are used (decided 2026-12-08).
  */
 export function dueMargin(line: MaterialLine, today: string): DueMargin | null {
-  if (line.bucket === 'done' || !line.hasRecipe || !line.factoryDue) return null;
+  if (line.bucket === 'done' || !line.hasRecipe || !line.due) return null;
   // Still short with no usable arrival date: either the missing parts have no PO that covers them,
   // or the only PO left has already passed its date (overdue POs cover nothing).
   if (line.readyDate == null) {
@@ -89,11 +94,11 @@ export function dueMargin(line: MaterialLine, today: string): DueMargin | null {
       : { kind: 'noPo', days: 0, text: 'No PO for missing parts', tone: 'warn' };
   }
   if (line.readyDate <= today) return null;
-  if (line.readyDate > line.factoryDue) {
-    const days = diffDays(line.readyDate, line.factoryDue);
+  if (line.readyDate > line.due) {
+    const days = diffDays(line.readyDate, line.due);
     return { kind: 'late', days, text: `Parts ${days} d after due`, tone: 'bad' };
   }
-  const days = diffDays(line.factoryDue, line.readyDate);
+  const days = diffDays(line.due, line.readyDate);
   return { kind: 'spare', days, text: `Parts in ${days} d before due`, tone: 'ok' };
 }
 

@@ -14,6 +14,7 @@ import {
 import { fetchMaterialForecast } from '../../../services/materialForecastAPI';
 import type {
   MaterialBucketId,
+  MaterialFilterBasis,
   MaterialFilterFactory,
   MaterialFilterMaterial,
   MaterialForecastData,
@@ -25,10 +26,14 @@ import { MaterialLineDrawer } from './MaterialLineDrawer';
 import { MaterialReadinessSkeleton } from './MaterialReadinessSkeleton';
 import { MaterialTable } from './MaterialTable';
 import { MaterialTimeline } from './MaterialTimeline';
-import { addDaysYmd, dueMargin, fmtQty, isOpenOverdue, localYmd, remainingQty } from './materialFormat';
+import { addDaysYmd, dueLabel, dueMargin, fmtQty, isOpenOverdue, localYmd, remainingQty } from './materialFormat';
 
 type ViewMode = 'board' | 'timeline' | 'table';
 
+const BASIS_OPTIONS: { value: MaterialFilterBasis; label: string }[] = [
+  { value: 'factory', label: 'Factory due' },
+  { value: 'customer', label: 'Customer due' },
+];
 const FACTORY_OPTIONS: { value: MaterialFilterFactory; label: string }[] = [
   { value: 'ALL', label: 'All Factory' },
   { value: 'CLL', label: 'CLL' },
@@ -59,8 +64,9 @@ export function MaterialReadinessDashboard() {
 
   const [dateFrom, setDateFrom] = useState(() => addDaysYmd(today, -30));
   const [dateTo, setDateTo] = useState(() => addDaysYmd(today, 90));
-  // Urgency always uses the factory due date; the customer due date is only shown (docs/modules/material-forecast.md §4.3)
-  const dateBasis = 'factory' as const;
+  // Which due date drives the page. Factory is the default (it is on average 9 days earlier than the customer date);
+  // kept in page state only, so nobody opens the page on Customer by surprise (docs/modules/material-forecast.md §4.3)
+  const [dateBasis, setDateBasis] = useState<MaterialFilterBasis>('factory');
   const [factory, setFactory] = useState<MaterialFilterFactory>('ALL');
   const [material, setMaterial] = useState<MaterialFilterMaterial>('both');
   const [nearDueDays, setNearDueDays] = useState(NEAR_DUE_DEFAULT_DAYS);
@@ -104,7 +110,7 @@ export function MaterialReadinessDashboard() {
     return data.lines.filter(l => getCustomerGroupId(l.custCode) === group);
   }, [data, group]);
 
-  // Lines whose parts arrive after the factory due date (or have no known arrival): the number executives chase
+  // Lines whose parts arrive after the due date (or have no known arrival): the number executives chase
   const dueRisk = useMemo(() => {
     const r = { late: 0, latePcs: 0, noPo: 0, noPoPcs: 0, poOverdue: 0, poOverduePcs: 0 };
     if (!data) return r;
@@ -118,7 +124,7 @@ export function MaterialReadinessDashboard() {
     return r;
   }, [lines, data]);
 
-  // Lines already past the factory due date and not started or finished (shown whatever the From date)
+  // Lines already past the due date and not started or finished (shown whatever the From date)
   const pastDue = useMemo(() => {
     const r = { lines: 0, pcs: 0 };
     for (const l of lines) {
@@ -174,13 +180,16 @@ export function MaterialReadinessDashboard() {
     if (data.notes.packagingApproximate) notes.push('Packaging figures are approximate.');
   }
 
+  // Wording follows the data on screen (not the control), so labels never disagree with the numbers during a refetch
+  const dueName = dueLabel(data?.params.dateBasis ?? dateBasis).toLowerCase();
+
   const dateInvalid = !dateFrom || !dateTo || dateFrom > dateTo;
   const refetching = loading && data !== null;
 
   const filters = (
     <div className="flex flex-wrap items-center gap-2 min-w-0">
+      <ErpSegmentedControl ariaLabel="Due date basis" value={dateBasis} onChange={v => setDateBasis(v)} options={BASIS_OPTIONS} />
       <label className="flex items-center gap-1.5 text-[length:var(--erp-text-control)] font-bold text-[var(--color-text-secondary)]">
-        <span>Factory due</span>
         <span className="sr-only">From</span>
         <input type="date" value={dateFrom} max={dateTo} onChange={e => setDateFrom(e.target.value)} aria-label="From date" className={FIELD_CLASS} />
       </label>
@@ -281,7 +290,7 @@ export function MaterialReadinessDashboard() {
                   >
                     {fmtQty(pastDue.lines)} lines ({fmtQty(pastDue.pcs)} pcs)
                   </button>{' '}
-                  are past the factory due date.{' '}
+                  are past the {dueName} date.{' '}
                 </>
               )}
               {dueRisk.late + dueRisk.noPo + dueRisk.poOverdue === 0 ? (
@@ -291,7 +300,7 @@ export function MaterialReadinessDashboard() {
                   {dueRisk.late > 0 && (
                     <>
                       <strong style={{ color: 'var(--color-danger-600)' }}>{fmtQty(dueRisk.late)} lines ({fmtQty(dueRisk.latePcs)} pcs)</strong>{' '}
-                      get their parts after the factory due date.{' '}
+                      get their parts after the {dueName} date.{' '}
                     </>
                   )}
                   {dueRisk.poOverdue > 0 && (
@@ -320,19 +329,20 @@ export function MaterialReadinessDashboard() {
                 </summary>
                 <ul className="m-0 mt-2 pl-4 flex flex-col gap-1 max-w-[620px]">
                   {notes.map(n => <li key={n}>{n}</li>)}
-                  <li>Urgency uses the factory due date. &quot;Due soon&quot; means within {data.params.nearDueDays} days.</li>
-                  <li>Lines past the factory due date that have a findings recipe are always included, whatever the From date.</li>
+                  <li>Urgency uses the {dueName} date. &quot;Due soon&quot; means within {data.params.nearDueDays} days.</li>
+                  <li>Lines past the {dueName} date that have a findings recipe are always included, whatever the From date.</li>
                   <li>A PO whose date has passed is not counted as arriving.</li>
                 </ul>
               </details>
             </div>
 
             {view === 'board' && <MaterialBoard lines={boardLines} today={data.today} onOpenLine={setSelected} onShowAll={handleShowAll} />}
-            {view === 'timeline' && <MaterialTimeline lines={boardLines} today={data.today} onOpenLine={setSelected} />}
+            {view === 'timeline' && <MaterialTimeline lines={boardLines} today={data.today} basis={data.params.dateBasis} onOpenLine={setSelected} />}
             {view === 'table' && (
               <MaterialTable
                 lines={lines}
                 today={data.today}
+                basis={data.params.dateBasis}
                 bucketFilter={bucketFilter}
                 onClearBucket={() => setBucketFilter(null)}
                 overdueOnly={overdueOnly}
@@ -344,7 +354,7 @@ export function MaterialReadinessDashboard() {
         )}
       </div>
 
-      {selected && data && <MaterialLineDrawer line={selected} today={data.today} onClose={handleCloseDrawer} />}
+      {selected && data && <MaterialLineDrawer line={selected} today={data.today} basis={data.params.dateBasis} onClose={handleCloseDrawer} />}
     </div>
   );
 }

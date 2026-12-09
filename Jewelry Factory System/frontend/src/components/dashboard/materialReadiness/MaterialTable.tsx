@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { MATERIAL_BUCKET_BY_ID, MATERIAL_TONE_COLOR, TABLE_PAGE_SIZE } from '../../../config/materialBuckets';
-import type { MaterialBucketId, MaterialLine } from '../../../types/materialForecast';
-import { daysLeftText, dueMargin, fmtDate, fmtQty, isOpenOverdue, lineKey, lineMessage, waitsOnOverduePo } from './materialFormat';
+import type { MaterialBucketId, MaterialFilterBasis, MaterialLine } from '../../../types/materialForecast';
+import { daysLeftText, dueLabel, dueMargin, fmtDate, fmtQty, isOpenOverdue, lineKey, lineMessage, waitsOnOverduePo } from './materialFormat';
 
 interface MaterialTableProps {
   lines: MaterialLine[];
   today: string;
+  /** Which due date drives "Days left", the status and the past-due filter */
+  basis: MaterialFilterBasis;
   bucketFilter: MaterialBucketId | null;
   onClearBucket: () => void;
-  /** Only lines past the factory due date and not started or finished */
+  /** Only lines past the due date and not started or finished */
   overdueOnly: boolean;
   onClearOverdue: () => void;
   onOpenLine: (line: MaterialLine) => void;
@@ -18,7 +20,7 @@ interface MaterialTableProps {
 const CHIP_CLASS = 'h-8 px-3 rounded-md border border-[var(--color-border-default)] bg-[var(--color-ui-surface)] text-[var(--color-text-primary)] text-[length:var(--erp-text-control)] font-bold cursor-pointer';
 
 /** Drill-down: every order line (all buckets) with search and the bucket or overdue filter chosen in the summary. */
-export function MaterialTable({ lines, today, bucketFilter, onClearBucket, overdueOnly, onClearOverdue, onOpenLine }: MaterialTableProps) {
+export function MaterialTable({ lines, today, basis, bucketFilter, onClearBucket, overdueOnly, onClearOverdue, onOpenLine }: MaterialTableProps) {
   const [search, setSearch] = useState('');
   const [visible, setVisible] = useState(TABLE_PAGE_SIZE);
 
@@ -56,18 +58,18 @@ export function MaterialTable({ lines, today, bucketFilter, onClearBucket, overd
         )}
         {overdueOnly && (
           <button type="button" onClick={onClearOverdue} className={CHIP_CLASS}>
-            Past factory due ✕
+            Past {dueLabel(basis).toLowerCase()} ✕
           </button>
         )}
         <span className="text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">{fmtQty(rows.length)} order lines</span>
       </div>
 
       <div className="overflow-auto min-h-0">
-        <table className="w-full border-collapse text-[length:var(--erp-text-body)]" style={{ minWidth: 1260 }}>
+        <table className="w-full border-collapse text-[length:var(--erp-text-body)]" style={{ minWidth: 1360 }}>
           <thead>
             <tr className="bg-[var(--color-table-header)] text-left text-[length:var(--erp-text-control)] text-[var(--color-text-primary)]">
-              {['Order · Line', 'Item', 'Cust.', 'Fac.', 'Qty', 'Factory due', 'Days left', 'Material ready', 'Parts vs due', 'Status', 'Started', 'Finished'].map((h, i) => (
-                <th key={h} scope="col" className={`px-3 py-2 font-bold sticky top-0 bg-[var(--color-table-header)] ${i === 4 || i === 6 ? 'text-right' : ''}`}>{h}</th>
+              {['Order · Line', 'Item', 'Cust.', 'Fac.', 'Qty', 'Factory due', 'Customer due', `Days left (${basis === 'customer' ? 'customer' : 'factory'})`, 'Material ready', 'Parts vs due', 'Status', 'Started', 'Finished'].map((h, i) => (
+                <th key={h} scope="col" className={`px-3 py-2 font-bold sticky top-0 bg-[var(--color-table-header)] ${i === 4 || i === 7 ? 'text-right' : ''}`}>{h}</th>
               ))}
             </tr>
           </thead>
@@ -98,6 +100,7 @@ export function MaterialTable({ lines, today, bucketFilter, onClearBucket, overd
                   <td className="px-3 py-2">{l.proFac || '—'}</td>
                   <td className="px-3 py-2 text-right">{fmtQty(l.itemQty)}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{fmtDate(l.factoryDue)}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{fmtDate(l.custDue)}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap" style={{ color: l.overdue ? MATERIAL_TONE_COLOR.bad : undefined, fontWeight: l.overdue ? 700 : 400 }}>{daysLeftText(l)}</td>
                   <td className="px-3 py-2 whitespace-nowrap" style={{ color: poLate ? MATERIAL_TONE_COLOR.bad : undefined }}>
                     {readyText}{poLate ? ' (PO overdue)' : ''}
