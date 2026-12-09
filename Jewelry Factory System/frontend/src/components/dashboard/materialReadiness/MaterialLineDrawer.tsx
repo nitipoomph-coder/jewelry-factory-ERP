@@ -6,13 +6,15 @@ import type { MaterialFilterBasis, MaterialLine, MaterialLinePart } from '../../
 import { fittingPhotoUrl, psPhotoUrl } from '../../../utils/photoUrl';
 import { MaterialItemPhoto } from './MaterialItemPhoto';
 import { MaterialPhotoLightbox, type LightboxPhoto } from './MaterialPhotoLightbox';
-import { daysLeftText, dueMargin, fmtDate, fmtDateShort, fmtQty, waitsOnOverduePo } from './materialFormat';
+import { daysLeftText, dueMargin, fmtDate, fmtDateShort, fmtQty, lacksPackagingRecord, NO_PACKAGING_RECORD_HINT, waitsOnOverduePo } from './materialFormat';
 
 interface MaterialLineDrawerProps {
   line: MaterialLine;
   today: string;
   /** Which due date the page is using (days left count from it) */
   basis: MaterialFilterBasis;
+  /** Packaging is read (Material is not "Findings") */
+  showPackaging: boolean;
   onClose: () => void;
 }
 
@@ -43,7 +45,7 @@ function partStatus(p: MaterialLinePart): { text: string; title?: string; color:
 }
 
 /** Right-hand drawer: the parts of one order line, problems first. Rendered above the top bar. */
-export function MaterialLineDrawer({ line, today, basis, onClose }: MaterialLineDrawerProps) {
+export function MaterialLineDrawer({ line, today, basis, showPackaging, onClose }: MaterialLineDrawerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const def = MATERIAL_BUCKET_BY_ID[line.bucket];
   // Enlarged photo: the product (header) or one part (table)
@@ -187,6 +189,12 @@ export function MaterialLineDrawer({ line, today, basis, onClose }: MaterialLine
                 ))}
               </tbody>
             </table>
+          )}
+
+          {showPackaging && lacksPackagingRecord(line) && (
+            <p className="m-0 text-[length:var(--erp-text-dense)]" style={{ color: MATERIAL_TONE_COLOR.warn }}>
+              <strong>Packaging: no record.</strong> {NO_PACKAGING_RECORD_HINT}
+            </p>
           )}
         </div>
       </aside>

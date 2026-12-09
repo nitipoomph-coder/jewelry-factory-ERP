@@ -395,6 +395,7 @@ as started from the first department Send document, and show CLL lines as "start
 | Duplicate keys in `OrdHD` / `OrdDT` | De-duplicate in memory by `OrdNo` + `OrdLineNo` |
 | PK row without `OrdNo` | Parts view only, not used for order readiness |
 | Packaging already issued but order not finished | `PKOutStockDT` has no order link (only free-text remarks such as `PO032_MMX KG`) and `SenQty` / `SenStatus` are empty on every row, so issue per order is unknowable. Packaging need is counted only for lines that are not Started / Finished, and packaging results carry the label "approximate" |
+| Line with no packaging need in PK (added 2026-12-09) | `PKReqStockDT` has per-order rows only for tickets and labels (PKT); boxes, pouches and cards (PKC, PKA) have no order number. On 2026-12-09, 3,940 of 4,325 open lines (91%) had no PK need row, so the system cannot tell "needs none" from "never keyed". The page shows "No record" (Table column "Packaging", drawer note, data note count) whenever Material is not "Findings", and never calls such a line packaging-ready. A standard item-to-packaging list exists in `CostDB.dbo.Item_Package` (per item and ship-to, 16 slots T01-T04, C01-C08, A01-A04), but it covers only 388 of 2,721 open items; not used yet (next steps in the packaging plan) |
 | PO row `RecStatus = 'P'` (partly received) | Incoming = `POQty - RecQty` |
 | Due date null | Sorted last, never "near due", shown as "No due date" |
 | Chain / length parts | Tagged "not counted in pieces" |

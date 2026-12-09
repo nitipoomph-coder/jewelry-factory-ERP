@@ -2,13 +2,15 @@ import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { MATERIAL_BUCKET_BY_ID, MATERIAL_TONE_COLOR, TABLE_PAGE_SIZE } from '../../../config/materialBuckets';
 import type { MaterialBucketId, MaterialFilterBasis, MaterialLine } from '../../../types/materialForecast';
-import { CHIP_CLASS, daysLeftText, dueLabel, dueMargin, fmtDate, fmtQty, isOpenOverdue, lineKey, lineMessage, waitsOnOverduePo } from './materialFormat';
+import { CHIP_CLASS, daysLeftText, dueLabel, dueMargin, fmtDate, fmtQty, isOpenOverdue, lacksPackagingRecord, lineKey, lineMessage, NO_PACKAGING_RECORD_HINT, waitsOnOverduePo } from './materialFormat';
 
 interface MaterialTableProps {
   lines: MaterialLine[];
   today: string;
   /** Which due date drives "Days left", the status and the past-due filter */
   basis: MaterialFilterBasis;
+  /** Packaging is read (Material is not "Findings"): show whether PK has a packaging need for each line */
+  showPackaging: boolean;
   bucketFilter: MaterialBucketId | null;
   onClearBucket: () => void;
   /** Only lines past the due date and not started or finished */
@@ -18,7 +20,7 @@ interface MaterialTableProps {
 }
 
 /** Drill-down: every order line (all buckets) with search and the bucket or overdue filter chosen in the summary. */
-export function MaterialTable({ lines, today, basis, bucketFilter, onClearBucket, overdueOnly, onClearOverdue, onOpenLine }: MaterialTableProps) {
+export function MaterialTable({ lines, today, basis, showPackaging, bucketFilter, onClearBucket, overdueOnly, onClearOverdue, onOpenLine }: MaterialTableProps) {
   const [search, setSearch] = useState('');
   const [visible, setVisible] = useState(TABLE_PAGE_SIZE);
 
@@ -63,10 +65,10 @@ export function MaterialTable({ lines, today, basis, bucketFilter, onClearBucket
       </div>
 
       <div className="overflow-auto min-h-0">
-        <table className="w-full border-collapse text-[length:var(--erp-text-body)]" style={{ minWidth: 1360 }}>
+        <table className="w-full border-collapse text-[length:var(--erp-text-body)]" style={{ minWidth: showPackaging ? 1460 : 1360 }}>
           <thead>
             <tr className="bg-[var(--color-table-header)] text-left text-[length:var(--erp-text-control)] text-[var(--color-text-primary)]">
-              {['Order · Line', 'Item', 'Cust.', 'Fac.', 'Qty', 'Factory due', 'Customer due', `Days left (${basis === 'customer' ? 'customer' : 'factory'})`, 'Material ready', 'Parts vs due', 'Status', 'Started', 'Finished'].map((h, i) => (
+              {['Order · Line', 'Item', 'Cust.', 'Fac.', 'Qty', 'Factory due', 'Customer due', `Days left (${basis === 'customer' ? 'customer' : 'factory'})`, 'Material ready', 'Parts vs due', 'Status', 'Started', 'Finished', ...(showPackaging ? ['Packaging'] : [])].map((h, i) => (
                 <th key={h} scope="col" className={`px-3 py-2 font-bold sticky top-0 bg-[var(--color-table-header)] ${i === 4 || i === 7 ? 'text-right' : ''}`}>{h}</th>
               ))}
             </tr>
@@ -107,6 +109,11 @@ export function MaterialTable({ lines, today, basis, bucketFilter, onClearBucket
                   <td className="px-3 py-2" style={{ color: MATERIAL_TONE_COLOR[msg.tone] }}>{l.bucket === 'done' ? 'Started or finished' : msg.text}</td>
                   <td className="px-3 py-2">{l.started ? 'Yes' : 'No'}</td>
                   <td className="px-3 py-2">{l.finished ? 'Yes' : 'No'}</td>
+                  {showPackaging && (
+                    lacksPackagingRecord(l)
+                      ? <td className="px-3 py-2 whitespace-nowrap font-semibold" style={{ color: MATERIAL_TONE_COLOR.warn }} title={NO_PACKAGING_RECORD_HINT}>No record</td>
+                      : <td className="px-3 py-2 whitespace-nowrap">{l.bucket === 'done' ? '—' : 'Recorded'}</td>
+                  )}
                 </tr>
               );
             })}

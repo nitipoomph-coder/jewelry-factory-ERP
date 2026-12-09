@@ -29,7 +29,7 @@ import { MaterialLineDrawer } from './MaterialLineDrawer';
 import { MaterialReadinessSkeleton } from './MaterialReadinessSkeleton';
 import { MaterialTable } from './MaterialTable';
 import { MaterialTimeline } from './MaterialTimeline';
-import { addDaysYmd, dueLabel, dueMargin, fmtQty, isOpenOverdue, localYmd, remainingQty } from './materialFormat';
+import { addDaysYmd, dueLabel, dueMargin, fmtQty, isOpenOverdue, lacksPackagingRecord, localYmd, remainingQty } from './materialFormat';
 
 type ViewMode = 'board' | 'timeline' | 'table' | 'parts';
 
@@ -181,10 +181,17 @@ export function MaterialReadinessDashboard() {
     return started / withRecipe.length < FD_ISSUE_NOTE_MAX_STARTED_SHARE ? { started, total: withRecipe.length } : null;
   }, [data]);
 
+  // Packaging is read unless the data on screen was loaded with Material = Findings
+  const showPackaging = data !== null && data.params.material !== 'findings';
+
   const notes: string[] = [];
   if (data) {
     if (data.summary.noBaselinePartsInUse > 0) notes.push(`${fmtQty(data.summary.noBaselinePartsInUse)} parts in use have a stock figure that is not verified.`);
     if (data.notes.packagingApproximate) notes.push('Packaging figures are approximate.');
+    if (showPackaging) {
+      const noRecord = lines.filter(lacksPackagingRecord).length;
+      if (noRecord > 0) notes.push(`${fmtQty(noRecord)} lines have no packaging need recorded in PK, so their packaging is not checked.`);
+    }
   }
 
   // Wording follows the data on screen (not the control), so labels never disagree with the numbers during a refetch
@@ -351,6 +358,7 @@ export function MaterialReadinessDashboard() {
                 lines={lines}
                 today={data.today}
                 basis={data.params.dateBasis}
+                showPackaging={showPackaging}
                 bucketFilter={bucketFilter}
                 onClearBucket={() => setBucketFilter(null)}
                 overdueOnly={overdueOnly}
@@ -372,7 +380,7 @@ export function MaterialReadinessDashboard() {
           onClose={handleClosePartDrawer}
         />
       )}
-      {selected && data && <MaterialLineDrawer line={selected} today={data.today} basis={data.params.dateBasis} onClose={handleCloseDrawer} />}
+      {selected && data && <MaterialLineDrawer line={selected} today={data.today} basis={data.params.dateBasis} showPackaging={showPackaging} onClose={handleCloseDrawer} />}
     </div>
   );
 }

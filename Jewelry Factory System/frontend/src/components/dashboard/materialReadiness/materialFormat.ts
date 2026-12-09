@@ -91,6 +91,17 @@ export function partListStatus(p: MaterialPart): { text: string; title?: string;
   return { text: 'OK', tone: 'ok' };
 }
 
+/**
+ * Why a line has no packaging status: PK holds no packaging need for it. That can mean "none needed" or "never keyed";
+ * the data cannot tell which (checked 2026-12-09), so the page says "no record" and never "ready" for it.
+ */
+export const NO_PACKAGING_RECORD_HINT = 'No packaging need is recorded in PK for this order line. It may need none, or it was never keyed: the system cannot tell.';
+
+/** A line whose packaging is unknown: not finished, and PK has no need rows for it (only meaningful when packaging is read) */
+export function lacksPackagingRecord(line: Pick<MaterialLine, 'hasPackaging' | 'bucket'>): boolean {
+  return !line.hasPackaging && line.bucket !== 'done';
+}
+
 /** Name of the due date the page is using: "Factory due" or "Customer due" */
 export function dueLabel(basis: MaterialFilterBasis): string {
   return basis === 'customer' ? 'Customer due' : 'Factory due';
