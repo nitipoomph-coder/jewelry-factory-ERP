@@ -158,13 +158,13 @@ export function MaterialLineDrawer({ line, today, onClose }: MaterialLineDrawerP
                             aria-label={`Enlarge photo of ${p.code}`}
                             className="shrink-0 p-0 bg-transparent border-0 cursor-zoom-in"
                           >
-                            <MaterialItemPhoto partCode={p.code} size={84} width={112} fit="contain" />
+                            <MaterialItemPhoto partCode={p.code} size={84} width={112} />
                           </button>
                         )}
                         <div className="min-w-0">
                           <span className="font-semibold text-[var(--color-text-primary)]">{p.code}</span>
                           {p.kind === 'packaging' && <span className="ml-1.5 text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">packaging</span>}
-                          {p.desc && <div className="max-w-[150px] truncate text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]" title={p.desc}>{p.desc}</div>}
+                          {p.desc && <div className="max-w-[220px] line-clamp-3 break-words text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]" title={p.desc}>{p.desc}</div>}
                         </div>
                       </div>
                     </td>
