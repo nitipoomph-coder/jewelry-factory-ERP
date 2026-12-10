@@ -5,6 +5,7 @@ import { fetchSearchItem, fetchSearchOrder, fetchSearchPart, fetchSearchPo } fro
 import type { ItemDetail, OrderDetail, PartDetail, PoDetail } from '../../../types/materialSearch';
 import { fmtDate, fmtQty } from '../materialReadiness/materialFormat';
 import { MaterialItemPhoto } from '../materialReadiness/MaterialItemPhoto';
+import { PackagingStandardList } from '../materialReadiness/PackagingStandardList';
 import { cleanText, fmtMoney, fmtPerPiece, fmtPriceRange } from './searchFormat';
 
 export type DetailRef = { kind: 'item' | 'order' | 'part' | 'po'; id: string };
@@ -127,21 +128,11 @@ function ItemBody({ itemNo, onOpen }: { itemNo: string; onOpen: (ref: DetailRef)
         )}
       </Section>
 
-      <Section title="Packaging: standard list" note="From the Item Cost program, one code per slot for each ship-to.">
+      <Section title="Packaging: standard list" note="From the Item Cost program, per ship-to. A list has no quantity per piece, so it shows what an item uses and the stock of each code, not what an order needs.">
         {data.standard.length === 0 ? <p className="m-0">No standard packaging list for this item.</p> : data.standard.map(s => (
           <div key={s.shipTo} className="flex flex-col gap-0.5">
             <strong className="text-[var(--color-text-primary)]">{s.shipTo || '(no ship-to)'}{s.itemCust && <span className="font-normal text-[var(--color-text-tertiary)]"> · customer item {s.itemCust}</span>}</strong>
-            <table className="w-full border-collapse">
-              <tbody>
-                {s.slots.map(sl => (
-                  <tr key={sl.slot}>
-                    <td className={`${TD} w-10 text-[var(--color-text-tertiary)]`}>{sl.slot}</td>
-                    <td className={`${TD} whitespace-nowrap`}><button type="button" className={LINK} onClick={() => onOpen({ kind: 'part', id: sl.code })}>{sl.code}</button></td>
-                    <td className={TD}>{cleanText(sl.desc) || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <PackagingStandardList slots={s.slots} onOpenPart={code => onOpen({ kind: 'part', id: code })} />
           </div>
         ))}
       </Section>
@@ -250,6 +241,14 @@ function OrderBody({ ordNo, onOpen }: { ordNo: string; onOpen: (ref: DetailRef) 
                 </ul>
               )}
               {l.findings.length === 0 && l.packaging.length === 0 && <p className="m-0 pl-14 text-[var(--color-text-tertiary)]">No findings or packaging need recorded.</p>}
+              <details className="pl-14">
+                <summary className="cursor-pointer font-bold text-[var(--color-text-secondary)]">
+                  Standard packaging{l.standard.length > 0 ? ` (${l.standard.length})` : ''}
+                </summary>
+                {l.standard.length === 0
+                  ? <p className="m-0 mt-1 text-[var(--color-text-tertiary)]">No standard on file for this item and ship-to.</p>
+                  : <PackagingStandardList slots={l.standard} onOpenPart={code => onOpen({ kind: 'part', id: code })} />}
+              </details>
             </div>
           ))}
         </div>

@@ -105,6 +105,32 @@ export interface MaterialForecastParams {
   nearDueDays: number;
 }
 
+/** Stock of a standard packaging code: noRecord = no movement at all, negative = more issued than received (both not verified) */
+export type PackagingStockState = 'ok' | 'low' | 'negative' | 'noRecord';
+
+/** One slot of an item's standard packaging list (CostDB Item_Package). The list holds no quantity per piece. */
+export interface PackagingStandardSlot {
+  slot: string;
+  code: string;
+  /** Labels (PKT) are decided per order by their own PO, not by this list */
+  isLabel: boolean;
+  desc: string;
+  type: string;
+  unit: string;
+  size: string;
+  balance: number | null;
+  minStock: number | null;
+  stockState: PackagingStockState;
+}
+
+export interface PackagingStandard {
+  itemNo: string;
+  shipTo: string;
+  found: boolean;
+  itemCust: string;
+  slots: PackagingStandardSlot[];
+}
+
 export interface MaterialForecastData {
   asOf: string;
   today: string;

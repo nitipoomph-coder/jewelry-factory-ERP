@@ -14,6 +14,7 @@ const router = express.Router();
 const { getPool, sql } = require('../db');
 const { queryWithDeadlockRetry, isDeadlockError, DB_BUSY_MESSAGE } = require('../utils/deadlockRetry');
 const { buildMaterialForecast } = require('../services/materialForecastService');
+const { loadStandard } = require('../services/packagingStandard');
 
 const INV = 'dbInventory.dbo.';
 const EXCLUDED_PREFIXES = "('BBL', 'BBD', 'BBI', 'BBP')"; // same exclusion as Production Forecast
@@ -342,6 +343,29 @@ router.get('/', async (req, res) => {
       return res.status(503).json({ ok: false, error: DB_BUSY_MESSAGE });
     }
     console.error('❌ [MATERIAL FORECAST]', err);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ── Standard packaging list of one order line (reference only: the list has no quantity, docs section 21) ──
+// Called when a line drawer opens, so the main readiness read stays as light as before.
+router.get('/standard', async (req, res) => {
+  try {
+    const itemNo = trim(req.query.itemNo);
+    const shipTo = trim(req.query.shipTo);
+    if (!itemNo || itemNo.length > 40 || shipTo.length > 40) {
+      return res.status(400).json({ ok: false, error: 'itemNo is required' });
+    }
+    const pool = await getPool();
+    const std = await loadStandard(pool, [{ itemNo, shipTo }]);
+    const entry = std.get(`${itemNo}|${shipTo}`) || null;
+    res.json({ ok: true, data: { itemNo, shipTo, found: Boolean(entry), itemCust: entry ? entry.itemCust : '', slots: entry ? entry.slots : [] } });
+  } catch (err) {
+    if (isDeadlockError(err)) {
+      console.error('❌ [MATERIAL STANDARD] deadlock after retries');
+      return res.status(503).json({ ok: false, error: DB_BUSY_MESSAGE });
+    }
+    console.error('❌ [MATERIAL STANDARD]', err);
     res.status(500).json({ ok: false, error: err.message });
   }
 });

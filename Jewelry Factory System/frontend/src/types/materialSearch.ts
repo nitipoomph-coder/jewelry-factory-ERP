@@ -1,4 +1,5 @@
 /** Search page (item / order lookup): shapes returned by /api/material-search */
+import type { PackagingStandardSlot } from './materialForecast';
 
 export interface SearchItemHit {
   itemNo: string;
@@ -87,11 +88,7 @@ export interface ItemPkPerOrder {
   orders: number;
 }
 
-export interface StandardSlot {
-  slot: string;
-  code: string;
-  desc: string;
-}
+export type StandardSlot = PackagingStandardSlot;
 
 export interface StandardShipTo {
   shipTo: string;
@@ -135,6 +132,8 @@ export interface OrderLineDetail {
   price: number | null;
   findings: OrderLineFinding[];
   packaging: OrderLinePackaging[];
+  /** Standard packaging list of the item for this order's ship-to; empty = none on file */
+  standard: PackagingStandardSlot[];
 }
 
 export interface OrderDetail {
