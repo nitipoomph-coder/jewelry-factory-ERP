@@ -43,7 +43,7 @@ Operated within the internal enterprise intranet, connected to live MSSQL (`<DB_
 | Production / PO Tracker | —                                  | ✅ Live (core feature, admin + sales by default menu permissions) |
 | FBE Order Tracker       | —                                    | ✅ Live (FBE 17-Step Production Tracker) |
 | Material Readiness      | —                                    | 🟡 Built and tested (admin only, FD findings + PK packaging); FD issue data incomplete, page shows a warning |
-| Search (item / order)  | —                                    | 🟡 Round 1 built (item + order), admin only; parts + PO next |
+| Search (item / order)  | —                                    | 🟡 Built (item, order, part, PO), admin only; user testing |
 | Spare Parts Stock      | SP-Order, SP-Issue, SP-Receive, …    | ⬜ Placeholder      |
 | Subcontract Management | —                                    | 🟡 UI Preview (1/3, No Backend) |
 | Audit — CCTV IT Audit Report | —                              | ✅ Live (admin only, Zero-DB) |

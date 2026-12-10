@@ -1,5 +1,5 @@
 import { fetchWithAuth } from '../utils/fetchWithAuth';
-import type { ItemDetail, OrderDetail, SearchResult } from '../types/materialSearch';
+import type { ItemDetail, OrderDetail, PartDetail, PoDetail, SearchResult } from '../types/materialSearch';
 
 /**
  * Search page: look up an item or an order. Read-only endpoints, admin only (see backend/routes/materialSearch.js).
@@ -26,3 +26,9 @@ export const fetchSearchItem = (itemNo: string, signal?: AbortSignal) =>
 
 export const fetchSearchOrder = (ordNo: string, signal?: AbortSignal) =>
   getJson<OrderDetail>(`/api/material-search/order?ordNo=${encodeURIComponent(ordNo)}`, signal);
+
+export const fetchSearchPart = (code: string, signal?: AbortSignal) =>
+  getJson<PartDetail>(`/api/material-search/part?code=${encodeURIComponent(code)}`, signal);
+
+export const fetchSearchPo = (docuNo: string, signal?: AbortSignal) =>
+  getJson<PoDetail>(`/api/material-search/po?docuNo=${encodeURIComponent(docuNo)}`, signal);

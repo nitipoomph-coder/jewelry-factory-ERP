@@ -5,6 +5,11 @@ export function fmtMoney(amount: number | null | undefined, currency: string): s
   return currency ? `${text} ${currency}` : text;
 }
 
+/** Currency to show: PK purchase orders carry none, and the page says so instead of guessing one */
+export function curLabel(currency: string): string {
+  return currency || 'no currency recorded';
+}
+
 /** Descriptions in the database carry line breaks and runs of spaces: show them on one flowing line */
 export function cleanText(text: string | null | undefined): string {
   return (text ?? '').replace(/\s+/g, ' ').trim();

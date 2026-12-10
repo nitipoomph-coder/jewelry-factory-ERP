@@ -14,72 +14,14 @@
 const express = require('express');
 const router = express.Router();
 const { getPool, sql } = require('../db');
-const { queryWithDeadlockRetry, isDeadlockError, DB_BUSY_MESSAGE } = require('../utils/deadlockRetry');
+const { queryWithDeadlockRetry } = require('../utils/deadlockRetry');
+const {
+  INV, COST, MIN_QUERY_LENGTH, SEARCH_LIMIT,
+  trim, num, ymdOf, round2, likePrefix, cleanCode, fail, loadCustomerNames, loadPackagingNames,
+} = require('../services/materialSearchShared');
+const parts = require('./materialSearchPartsPo');
 
-const INV = 'dbInventory.dbo.';
-const COST = 'CostDB.dbo.';
-const MIN_QUERY_LENGTH = 3;
-const MAX_QUERY_LENGTH = 40;
-const SEARCH_LIMIT = 20;   // rows per group in the search box
 const ITEM_ORDER_CAP = 2000; // order lines read for one item (newest first)
-
-const trim = (s) => (s == null ? '' : String(s).trim());
-const num = (n) => Number(n) || 0;
-const ymdOf = (d) => (d instanceof Date && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : null);
-const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
-
-/** LIKE pattern for "starts with": wildcard characters typed by the user are escaped, never interpreted */
-const likePrefix = (text) => `${text.replace(/[[%_]/g, (m) => `[${m}]`)}%`;
-
-/** Cleans a code typed by the user; null when it cannot be a code */
-function cleanCode(value, min) {
-  const text = trim(value);
-  if (text.length < min || text.length > MAX_QUERY_LENGTH) return null;
-  return text;
-}
-
-/** Sends the standard error envelope (503 when the database is busy) */
-function fail(res, label, err) {
-  if (isDeadlockError(err)) {
-    console.error(`❌ [${label}] deadlock after retries`);
-    return res.status(503).json({ ok: false, error: DB_BUSY_MESSAGE });
-  }
-  console.error(`❌ [${label}]`, err);
-  return res.status(500).json({ ok: false, error: err.message });
-}
-
-/** Customer names (small table): code → name */
-async function loadCustomerNames(pool) {
-  const r = await queryWithDeadlockRetry(() => pool.request(),
-    'SELECT RTRIM(CustCode) AS CustCode, RTRIM(ISNULL(CustNameEng, \'\')) AS CustNameEng, RTRIM(ISNULL(CustName, \'\')) AS CustName FROM GMCust WITH (NOLOCK)',
-    'material-search customers');
-  const map = new Map();
-  for (const x of r.recordset) map.set(x.CustCode, x.CustNameEng || x.CustName || '');
-  return map;
-}
-
-/** Packaging descriptions by code, from the PK stock and need documents */
-async function loadPackagingNames(pool, codes) {
-  const names = new Map();
-  const list = [...new Set(codes)].filter(Boolean).slice(0, 200);
-  if (list.length === 0) return names;
-  const params = list.map((_, i) => `@c${i}`).join(', ');
-  const build = () => {
-    const req = pool.request();
-    list.forEach((c, i) => req.input(`c${i}`, sql.VarChar(40), c));
-    return req;
-  };
-  const r = await queryWithDeadlockRetry(build, `
-    SELECT RTRIM(x.GoodCode) AS GoodCode, MAX(RTRIM(x.GoodDesc)) AS GoodDesc
-    FROM (
-      SELECT GoodCode, GoodDesc FROM ${INV}PKInStockDT WITH (NOLOCK) WHERE RTRIM(GoodCode) IN (${params})
-      UNION ALL
-      SELECT GoodCode, GoodDesc FROM ${INV}PKReqStockDT WITH (NOLOCK) WHERE RTRIM(GoodCode) IN (${params})
-    ) x
-    GROUP BY RTRIM(x.GoodCode)`, 'material-search packaging names');
-  for (const x of r.recordset) names.set(x.GoodCode, x.GoodDesc || '');
-  return names;
-}
 
 // ── Search box: items and orders that start with the text ──
 router.get('/', async (req, res) => {
@@ -105,16 +47,18 @@ router.get('/', async (req, res) => {
       WHERE h.OrdNo LIKE @p
       ORDER BY h.OrdDate DESC, h.OrdNo DESC`;
 
-    const [itemRes, orderRes, custNames] = await Promise.all([
+    const [itemRes, orderRes, custNames, partHits, poHits] = await Promise.all([
       queryWithDeadlockRetry(withPattern, itemSql, 'material-search items'),
       queryWithDeadlockRetry(withPattern, orderSql, 'material-search orders'),
       loadCustomerNames(pool),
+      parts.searchParts(pool, q),
+      parts.searchPos(pool, q),
     ]);
 
     const cut = (rows) => ({ rows: rows.slice(0, SEARCH_LIMIT), more: rows.length > SEARCH_LIMIT });
     const items = cut(itemRes.recordset);
     const orders = cut(orderRes.recordset);
-    console.log(`[MATERIAL SEARCH] q="${q}" → ${items.rows.length} items, ${orders.rows.length} orders in ${Date.now() - t0} ms`);
+    console.log(`[MATERIAL SEARCH] q="${q}" → ${items.rows.length} items, ${orders.rows.length} orders, ${partHits.rows.length} parts, ${poHits.rows.length} POs in ${Date.now() - t0} ms`);
     res.json({
       ok: true,
       data: {
@@ -126,6 +70,10 @@ router.get('/', async (req, res) => {
           orderDate: ymdOf(r.OrdDate), closed: r.CloseStatus === 'Y',
         })),
         ordersMore: orders.more,
+        parts: partHits.rows,
+        partsMore: partHits.more,
+        pos: poHits.rows,
+        posMore: poHits.more,
       },
     });
   } catch (err) {
@@ -337,5 +285,7 @@ router.get('/order', async (req, res) => {
     fail(res, 'MATERIAL SEARCH ORDER', err);
   }
 });
+
+router.use(parts.router); // /part and /po
 
 module.exports = router;
