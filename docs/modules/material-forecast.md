@@ -395,7 +395,7 @@ as started from the first department Send document, and show CLL lines as "start
 | Duplicate keys in `OrdHD` / `OrdDT` | De-duplicate in memory by `OrdNo` + `OrdLineNo` |
 | PK row without `OrdNo` | Parts view only, not used for order readiness |
 | Packaging already issued but order not finished | `PKOutStockDT` has no order link (only free-text remarks such as `PO032_MMX KG`) and `SenQty` / `SenStatus` are empty on every row, so issue per order is unknowable. Packaging need is counted only for lines that are not Started / Finished, and packaging results carry the label "approximate" |
-| Line with no packaging need in PK (added 2026-12-09) | `PKReqStockDT` has per-order rows only for tickets and labels (PKT); boxes, pouches and cards (PKC, PKA) have no order number. On 2026-12-09, 3,940 of 4,325 open lines (91%) had no PK need row, so the system cannot tell "needs none" from "never keyed". The page shows "No record" (Table column "Packaging", drawer note, data note count) whenever Material is not "Findings", and never calls such a line packaging-ready. A standard item-to-packaging list exists in `CostDB.dbo.Item_Package` (per item and ship-to, 16 slots T01-T04, C01-C08, A01-A04), but it covers only 388 of 2,721 open items; not used yet (next steps in the packaging plan) |
+| Line with no packaging need in PK (added 2026-12-09) | `PKReqStockDT` has per-order rows only for tickets and labels (PKT); boxes, pouches and cards (PKC, PKA) have no order number. On 2026-12-09, 3,940 of 4,325 open lines (91%) had no PK need row, so the system cannot tell "needs none" from "never keyed". The page never calls such a line packaging-ready and shows it by order type (rule in `packagingRecordStatus()`, prefixes in `PK_ORDER_PREFIXES`, checked 2026-12-10 on open lines): **BBC** with no row = "No record" (a data gap to chase: 10% of 4,239 BBC lines have rows, newer order blocks far fewer, so rows are keyed late or in stages); any **other type** (BBQ, BBX, BBT, LBS, BBS, BBK, BBA, BBR, LBC, LBT: 0 of about 1,000 lines have rows) = "Not in PK" (expected, PK is not used for them). Table column "Packaging", drawer note and two data notes (counts) show this whenever Material is not "Findings". For one BBC item (BES36780F) the label codes per order match `Item_Package` for each ship-to; card, box and pouch slots are never created per order. A standard item-to-packaging list exists in `CostDB.dbo.Item_Package` (per item and ship-to, 16 slots T01-T04, C01-C08, A01-A04), but it covers only 388 of 2,721 open items; not used yet (next steps in the packaging plan) |
 | PO row `RecStatus = 'P'` (partly received) | Incoming = `POQty - RecQty` |
 | Due date null | Sorted last, never "near due", shown as "No due date" |
 | Chain / length parts | Tagged "not counted in pieces" |
@@ -543,3 +543,34 @@ the filter bar (stored per user, default: no limit). It becomes a per-department
 
 **Rules:** never use `OrdHD.FinishDate`, `FPackDate` or other `F...Date` columns to measure durations or lateness.
 Never claim "orders are usually late by N days" from these columns.
+
+## 18. Search page (item / part / order / PO) with quantity, price and details (user request 2026-12-10)
+
+**Decided 2026-12-10 (grill session, all answered "yes" to the recommendations):** one box, any code, results grouped (Item / Part / Order / PO) with counts; own menu item `material-search` ("Search", Production group, admin only); prices stay in each document's own currency and are never converted or added across currencies; starts-with match, minimum 3 characters; all orders (open and closed), newest first; FD and PK purchase orders both; details open in a right drawer and items and orders link to each other. Built in two rounds, tested by the user between them.
+
+**Round 1 built (Item + Order):** `GET /api/material-search?q=` (items and orders that start with the text, 20 per group), `/item?itemNo=` (order lines newest first with a cap of 2,000, summary per customer and ship-to with quantity, price range and amount per currency, findings used with quantity per piece, standard packaging from `Item_Package` per ship-to, PK per-order codes) and `/order?ordNo=` (header, lines, findings and packaging need per line). Files: `backend/routes/materialSearch.js`, `frontend/src/components/dashboard/materialSearch/` (`MaterialSearch.tsx`, `SearchDetailDrawer.tsx`, `searchFormat.ts`), `services/materialSearchAPI.ts`, `types/materialSearch.ts`, `pages/MaterialSearchPage.tsx`. Measured on live data: search 0.2 to 0.3 s, item detail 0.35 s (BES36780F, 14 lines), order detail 0.05 s. The order drawer lists the need per line; it does not reuse the readiness line drawer (that one needs the allocation result), so no ready or short status is shown there.
+
+**Round 2 (not built): Part (findings and packaging) and PO (FD and PK).** Check the PO price columns on real values first.
+
+(Original request and data map below.)
+
+Goal: one place to type a code and see everything related, with quantity, price and details (customer, ship-to, and so on).
+Not designed yet; the questions below must be answered first (grill session). Read-only rule applies.
+
+Searches wanted:
+- **Item**: which parts (findings) and packaging it uses; which open orders have it, with customer and ship-to.
+- **Part / packaging code**: stock balance, open need by order, open POs (qty, date, supplier), price.
+- **Order**: its lines, parts per line, packaging, customer, ship-to, due dates, prices.
+- **PO** (spare-part and packaging purchase documents): lines, supplier, qty, arrival, price.
+
+Where the data is (checked 2026-12-10, columns only, values not yet validated):
+
+| Need | Source |
+|---|---|
+| Order price, currency, ship-to, customer | `OrdDT.ItemPrice`, `OrdDT.ItemExchPrice`, `OrdHD.CurrCode`, `OrdHD.CustCode`, `OrdHD.CustMultiAddr` |
+| Part price (purchase) | `FDPurStockDT.PricePerUnit`, `PriceUnit`, `CurrCode`, `TotalAmount`; received price `FDInStockDT.PricePerUnit`, `CurrPrice`; standard price `CostDB.Fitting_Code.Supp_UnitPrice`, `Supp_Curr` |
+| Packaging price | `PKPurStockDT.GoodPrice`, `GoodExchPrice`; currency in `PKPurStockHD.CurrCode` |
+| Item to packaging standard | `CostDB.Item_Package` (388 of 2,721 open items) |
+| Item to findings | no standard list found; only per-order need rows (`FDOrdStockDT`) |
+
+Known limits to state on the page: packaging per order exists for labels only; "item uses X" for findings comes from past or open orders, not a standard recipe.

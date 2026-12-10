@@ -60,6 +60,11 @@ export const BREADCRUMBS = {
     { label: 'Material Readiness' },
   ],
 
+  MATERIAL_SEARCH: [
+    { label: 'Production' },
+    { label: 'Search' },
+  ],
+
   PO_TRACKER: [
     { label: 'Production' },
     { label: 'PO Tracker' },

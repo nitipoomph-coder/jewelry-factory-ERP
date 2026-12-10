@@ -157,6 +157,7 @@ gemstone-lifecycle-management/
     │       │   ├── orderVolumeSummaryAPI.ts # Order List order lines (/api/dashboard/sales-orders)
     │       │   ├── orderTrackingAPI.ts     # FBE order tracking
     │       │   ├── materialForecastAPI.ts  # Material Readiness (/api/material-forecast)
+    │       │   ├── materialSearchAPI.ts    # Search page (/api/material-search)
     │       │   ├── productionSummaryAPI.ts # Production summary (year/month/week/day)
     │       │   ├── procurementAPI.ts       # Procurement document endpoints
     │       │   ├── requisitionAPI.ts       # Requisition document endpoints
@@ -229,6 +230,7 @@ gemstone-lifecycle-management/
         │   ├── productionSummary.js   # /api/production-summary — Production Summary (year/week/month/daily, holidays)
         │   ├── productionForecast.js  # /api/production-forecast — Production Forecast
         │   ├── materialForecast.js    # /api/material-forecast — Material Readiness (FD findings + PK packaging vs due date, admin)
+        │   ├── materialSearch.js      # /api/material-search — item and order lookup with quantity, price, ship-to (admin)
         │   ├── orderTracking.js       # /api/order-tracking — FBE Order Tracker (/suggest, /track)
         │   ├── fittingPhotos.js       # /api/photos/fitting/:code — part (finding) photo from CostDB.Fitting_Code (cached, read-only)
         │   ├── topOrdersGallery.js    # /api/items — Top Item Gallery + item yearly summaries + salespersons
