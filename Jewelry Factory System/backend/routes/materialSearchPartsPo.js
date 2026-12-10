@@ -17,7 +17,7 @@ const { getPool, sql } = require('../db');
 const { queryWithDeadlockRetry } = require('../utils/deadlockRetry');
 const {
   INV, COST, SEARCH_LIMIT,
-  trim, num, ymdOf, round2, likePrefix, cleanCode, fail, loadCustomerNames, loadPackagingNames, normCurrency,
+  trim, num, ymdOf, round2, likePrefix, cleanCode, fail, loadPackagingNames, normCurrency,
 } = require('../services/materialSearchShared');
 
 const LIST_CAP = 300; // need rows read for one part
@@ -126,7 +126,6 @@ router.get('/part', async (req, res) => {
     if (!code) return res.status(400).json({ ok: false, error: 'code is required' });
     const pool = await getPool();
     const withCode = () => pool.request().input('code', sql.VarChar(40), code);
-    const custNames = await loadCustomerNames(pool);
     const packaging = isPackagingCode(code);
 
     let data;
@@ -193,7 +192,7 @@ router.get('/part', async (req, res) => {
         .map(r => {
           const h = heads.get(r.OrdNo);
           return {
-            ordNo: r.OrdNo, ordLineNo: num(r.OrdLineNo), itemNo: r.ItemNo, custCode: h.CustCode, custName: custNames.get(h.CustCode) || '',
+            ordNo: r.OrdNo, ordLineNo: num(r.OrdLineNo), itemNo: r.ItemNo, custCode: h.CustCode,
             factoryDue: ymdOf(h.DueDate), custDue: ymdOf(h.CustDueDate), need: num(r.Need), issued: num(r.Issued),
             open: Math.max(0, num(r.Need) - num(r.Issued)),
           };
@@ -292,7 +291,7 @@ router.get('/part', async (req, res) => {
         .map(r => {
           const h = heads.get(r.OrdNo);
           return {
-            ordNo: r.OrdNo, ordLineNo: num(r.OrdLineNo), itemNo: r.ItemNo, custCode: h.CustCode, custName: custNames.get(h.CustCode) || '',
+            ordNo: r.OrdNo, ordLineNo: num(r.OrdLineNo), itemNo: r.ItemNo, custCode: h.CustCode,
             factoryDue: ymdOf(h.DueDate), custDue: ymdOf(h.CustDueDate), need: num(r.Need), issued: 0, open: num(r.Need),
           };
         })

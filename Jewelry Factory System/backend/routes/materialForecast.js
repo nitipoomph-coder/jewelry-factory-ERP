@@ -45,6 +45,25 @@ function addDays(ymd, days) {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
+/**
+ * Date text of PKPendingTrack (checked 2026-12-10): DD/MM/YYYY (2,836 rows), DD/MM/YY (465), YYYY-MM-DD (284), plus a few
+ * that are not dates ("SHIPPED", "06/07", "2310/26"). Day first; a two-digit year is 20YY. Anything else → null.
+ * Only the label decision uses this; the findings tracking keeps parseLooseDate.
+ */
+function trackingDate(v) {
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString().slice(0, 10);
+  const s = trim(v);
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
+  if (!m) return null;
+  const year = m[3].length === 2 ? `20${m[3]}` : m[3];
+  return `${year}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+}
+
+/** Text in the arrival column that says the goods are NOT here yet ("SHIPPED"); any other non-date text counts as an arrival note */
+const NOT_ARRIVED_TEXT = /ship|transit|wait|pend/i;
+
 /** ETA columns in FDPendingTrack are free text. Accepts YYYY-MM-DD and DD/MM/YYYY; anything else → null. */
 function parseLooseDate(text) {
   const s = trim(text);
@@ -59,7 +78,7 @@ function parseLooseDate(text) {
 const ORDER_LINE_COLUMNS = `
   RTRIM(h.OrdNo) AS OrdNo, d.OrdLineNo, RTRIM(d.ItemNo) AS ItemNo,
   ISNULL(d.ItemQty, 0) AS ItemQty, ISNULL(d.FinishQty, 0) AS FinishQty,
-  RTRIM(h.CustCode) AS CustCode, RTRIM(h.ProFac) AS ProFac, h.DueDate, h.CustDueDate`;
+  RTRIM(h.CustCode) AS CustCode, RTRIM(h.CustMultiAddr) AS ShipTo, RTRIM(h.ProFac) AS ProFac, h.DueDate, h.CustDueDate`;
 
 router.get('/', async (req, res) => {
   const t0 = Date.now();
@@ -174,6 +193,28 @@ router.get('/', async (req, res) => {
       WHERE ISNULL(x.GoodCode, '') <> ''
       GROUP BY x.GoodCode`;
 
+    // ── 8) Purchase order lines of labels (PKT) tied to an order, with arrival from the tracking table ──
+    // Labels are bought per order and have almost no stock movement, so they are decided by their own PO (docs section 11).
+    const pkLabelPoSql = `
+      SELECT RTRIM(d.OrdNo) AS OrdNo, RTRIM(d.GoodCode) AS GoodCode, RTRIM(h.DocuNo) AS DocuNo, d.ListNo,
+        RTRIM(h.DocuStatus) AS DocuStatus, h.DeliDate, t.ETA, t.EstArrivalCLLDate, t.ArrivalCLLDate, t.IsDone
+      FROM ${INV}PKPurStockDT d WITH (NOLOCK)
+      INNER JOIN ${INV}PKPurStockHD h WITH (NOLOCK) ON h.PurStockID = d.PurStockID
+      OUTER APPLY (
+        SELECT TOP 1 pt.ETA, pt.EstArrivalCLLDate, pt.ArrivalCLLDate, pt.IsDone
+        FROM ${INV}PKPendingTrack pt WITH (NOLOCK)
+        WHERE RTRIM(pt.DocNo) = RTRIM(h.DocuNo) AND pt.ListNo = d.ListNo
+        ORDER BY pt.UpdatedAt DESC, pt.PendingID DESC
+      ) t
+      WHERE ISNULL(d.OrdNo, '') <> '' AND d.GoodCode LIKE 'PKT%'`;
+
+    // ── 9) The customer's own item code per item and ship-to (CostDB product master) ──
+    // Customer names are never shown on this page (user rule): only the customer code and its group
+    const custItemSql = `
+      SELECT RTRIM(m.Item_no) AS ItemNo, RTRIM(m.Ship_to) AS ShipTo, RTRIM(m.Cust_Code) AS CustCode, RTRIM(m.CustItem) AS CustItem
+      FROM CostDB.dbo.MasterFileProduct m WITH (NOLOCK)
+      WHERE ISNULL(RTRIM(m.CustItem), '') <> ''`;
+
     const plain = () => pool.request();
     // Date-only ISO strings parse as UTC midnight; mssql sends UTC components (useUTC), so the DB sees the same calendar day.
     const ranged = () => pool.request()
@@ -181,7 +222,8 @@ router.get('/', async (req, res) => {
       .input('dateToNext', sql.DateTime, new Date(addDays(dateTo, 1)))
       .input('today', sql.DateTime, new Date(today));
 
-    const [displayRes, demandRes, fdNeedRes, pkNeedRes, fdBalRes, fdIncRes, pkBalRes] = await Promise.all([
+    const [displayRes, demandRes, fdNeedRes, pkNeedRes, fdBalRes, fdIncRes, pkBalRes, pkLabelRes, custItemRes] = await Promise.all([
+
       queryWithDeadlockRetry(ranged, displaySql, 'material-forecast display lines'),
       queryWithDeadlockRetry(plain, demandSql, 'material-forecast demand lines'),
       queryWithDeadlockRetry(plain, fdNeedSql, 'material-forecast FD need'),
@@ -189,12 +231,35 @@ router.get('/', async (req, res) => {
       queryWithDeadlockRetry(plain, fdBalanceSql, 'material-forecast FD balance'),
       queryWithDeadlockRetry(plain, fdIncomingSql, 'material-forecast FD incoming'),
       queryWithDeadlockRetry(plain, pkBalanceSql, 'material-forecast PK balance'),
+      queryWithDeadlockRetry(plain, pkLabelPoSql, 'material-forecast PK label POs'),
+      queryWithDeadlockRetry(plain, custItemSql, 'material-forecast customer items'),
     ]);
+
+    // Customer item: exact match on item + ship-to; otherwise the item's code at the same customer when every ship-to agrees
+    const custItemExact = new Map();
+    const custItemByCust = new Map();
+    for (const r of custItemRes.recordset) {
+      const ek = `${r.ItemNo}|${r.ShipTo}`;
+      if (!custItemExact.has(ek)) custItemExact.set(ek, new Set());
+      custItemExact.get(ek).add(r.CustItem);
+      const ck = `${r.ItemNo}|${r.CustCode}`;
+      if (!custItemByCust.has(ck)) custItemByCust.set(ck, new Set());
+      custItemByCust.get(ck).add(r.CustItem);
+    }
+    const lookupCustItem = (itemNo, shipTo, custCode) => {
+      const exact = custItemExact.get(`${itemNo}|${shipTo}`);
+      if (exact) return { custItem: [...exact].sort().join(', '), custItemExact: true };
+      const byCust = custItemByCust.get(`${itemNo}|${custCode}`);
+      if (byCust && byCust.size === 1) return { custItem: [...byCust][0], custItemExact: false };
+      return { custItem: null, custItemExact: false };
+    };
 
     // ── Normalize rows ──
     const toLine = (r, inRange) => ({
       ordNo: trim(r.OrdNo), ordLineNo: num(r.OrdLineNo), itemNo: trim(r.ItemNo),
       custCode: trim(r.CustCode), proFac: trim(r.ProFac),
+      shipTo: trim(r.ShipTo),
+      ...lookupCustItem(trim(r.ItemNo), trim(r.ShipTo), trim(r.CustCode)),
       itemQty: num(r.ItemQty), finishQty: num(r.FinishQty),
       factoryDue: ymdOf(r.DueDate), custDue: ymdOf(r.CustDueDate), inRange,
       overdueExtra: inRange && num(r.InSelectedRange) === 0, // overdue line shown from before the chosen range
@@ -220,6 +285,20 @@ router.get('/', async (req, res) => {
       };
     });
 
+    // One row per order and label code (a PO line may name several orders separated by white space).
+    // Arrived: tracking has an arrival date or is marked done, or the PO document is closed (Y).
+    const pkLabelPos = [];
+    for (const r of pkLabelRes.recordset) {
+      const arrivedDate = trackingDate(r.ArrivalCLLDate);
+      const arrivalText = trim(r.ArrivalCLLDate);
+      const arrived = Boolean(arrivedDate) || (arrivalText !== '' && !NOT_ARRIVED_TEXT.test(arrivalText))
+        || r.IsDone === true || r.IsDone === 1 || trim(r.DocuStatus).toUpperCase() === 'Y';
+      const eta = trackingDate(r.EstArrivalCLLDate) || trackingDate(r.ETA) || ymdOf(r.DeliDate);
+      for (const ordNo of trim(r.OrdNo).split(/\s+/).filter(Boolean)) {
+        pkLabelPos.push({ ordNo, code: trim(r.GoodCode), docNo: trim(r.DocuNo), listNo: num(r.ListNo), arrived, arrivedDate, eta });
+      }
+    }
+
     const result = buildMaterialForecast({
       lines,
       fdRows: fdNeedRes.recordset.map(r => ({
@@ -235,6 +314,7 @@ router.get('/', async (req, res) => {
         balance: num(r.Balance), inQty: num(r.InQty), outQty: num(r.OutQty),
       })),
       fdIncoming,
+      pkLabelPos,
       pkBalances: pkBalRes.recordset.map(r => ({
         code: trim(r.GoodCode), desc: trim(r.GoodDesc),
         balance: num(r.InQty) - num(r.OutQty), inQty: num(r.InQty), outQty: num(r.OutQty),

@@ -87,7 +87,7 @@ function ItemBody({ itemNo, onOpen }: { itemNo: string; onOpen: (ref: DetailRef)
             <tbody>
               {data.byShipTo.map(g => (
                 <tr key={`${g.custCode}|${g.shipTo}`}>
-                  <td className={TD}>{g.custName || g.custCode}</td>
+                  <td className={TD}>{g.custCode}</td>
                   <td className={TD}>{g.shipTo || '—'}</td>
                   <td className={`${TD} text-right`}>{fmtQty(g.orders)}</td>
                   <td className={`${TD} text-right`}>{fmtQty(g.qty)}</td>
@@ -176,7 +176,7 @@ function ItemBody({ itemNo, onOpen }: { itemNo: string; onOpen: (ref: DetailRef)
                     <button type="button" className={LINK} onClick={() => onOpen({ kind: 'order', id: o.ordNo })}>{o.ordNo}</button>
                     <span className="text-[var(--color-text-tertiary)]"> /{o.ordLineNo}{o.closed ? ' · closed' : ''}</span>
                   </td>
-                  <td className={TD}>{o.custName || o.custCode} · {o.shipTo || '—'}</td>
+                  <td className={TD}>{o.custCode} · {o.shipTo || '—'}</td>
                   <td className={`${TD} text-right`}>{fmtQty(o.itemQty)}</td>
                   <td className={`${TD} text-right`}>{fmtQty(o.finishQty)}</td>
                   <td className={`${TD} text-right whitespace-nowrap`}>{o.price != null && o.price > 0 ? fmtMoney(o.price, o.currency) : '—'}</td>
@@ -206,7 +206,7 @@ function OrderBody({ ordNo, onOpen }: { ordNo: string; onOpen: (ref: DetailRef) 
   return (
     <>
       <dl className="m-0 grid gap-x-6 gap-y-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
-        <Fact label="Customer">{data.custName || data.custCode || '—'}</Fact>
+        <Fact label="Customer">{data.custCode || '—'}</Fact>
         <Fact label="Ship-to">{data.shipTo || '—'}</Fact>
         <Fact label="Order date">{fmtDate(data.orderDate)}</Fact>
         <Fact label="Factory due">{fmtDate(data.factoryDue)}</Fact>
@@ -305,7 +305,7 @@ function PartBody({ code, onOpen }: { code: string; onOpen: (ref: DetailRef) => 
                     <tr key={`${n.ordNo}|${n.ordLineNo}|${n.itemNo}`}>
                       <td className={`${TD} whitespace-nowrap`}><button type="button" className={LINK} onClick={() => onOpen({ kind: 'order', id: n.ordNo })}>{n.ordNo}</button></td>
                       <td className={TD}><button type="button" className={LINK} onClick={() => onOpen({ kind: 'item', id: n.itemNo })}>{n.itemNo}</button></td>
-                      <td className={TD}>{n.custName || n.custCode}</td>
+                      <td className={TD}>{n.custCode}</td>
                       <td className={`${TD} whitespace-nowrap`}>{fmtDate(n.factoryDue)}</td>
                       <td className={`${TD} text-right`}>{fmtQty(n.need)}</td>
                       {!isPk && <td className={`${TD} text-right`}>{fmtQty(n.issued)}</td>}

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { MATERIAL_BUCKET_BY_ID, MATERIAL_TONE_COLOR, TABLE_PAGE_SIZE } from '../../../config/materialBuckets';
 import type { MaterialBucketId, MaterialFilterBasis, MaterialLine } from '../../../types/materialForecast';
-import { CHIP_CLASS, daysLeftText, dueLabel, dueMargin, fmtDate, fmtQty, isOpenOverdue, lineKey, lineMessage, NO_PACKAGING_RECORD_HINT, NOT_IN_PK_HINT, packagingRecordStatus, waitsOnOverduePo } from './materialFormat';
+import { CHIP_CLASS, customerGroupLabel, daysLeftText, dueLabel, dueMargin, fmtDate, fmtQty, isOpenOverdue, lineKey, lineMessage, NO_PACKAGING_RECORD_HINT, NOT_IN_PK_HINT, packagingRecordStatus, waitsOnOverduePo } from './materialFormat';
 
 interface MaterialTableProps {
   lines: MaterialLine[];
@@ -30,7 +30,8 @@ export function MaterialTable({ lines, today, basis, showPackaging, bucketFilter
       if (bucketFilter && l.bucket !== bucketFilter) return false;
       if (overdueOnly && !isOpenOverdue(l)) return false;
       if (!q) return true;
-      return l.ordNo.toUpperCase().includes(q) || l.itemNo.toUpperCase().includes(q) || l.custCode.toUpperCase().includes(q);
+      return l.ordNo.toUpperCase().includes(q) || l.itemNo.toUpperCase().includes(q) || l.custCode.toUpperCase().includes(q)
+        || l.shipTo.toUpperCase().includes(q) || (l.custItem ?? '').toUpperCase().includes(q);
     });
   }, [lines, bucketFilter, overdueOnly, search]);
 
@@ -41,13 +42,13 @@ export function MaterialTable({ lines, today, basis, showPackaging, bucketFilter
     <div className="flex flex-col gap-2 min-h-0">
       <div className="flex flex-wrap items-center gap-3">
         <label className="relative flex items-center">
-          <span className="sr-only">Search order, item or customer</span>
+          <span className="sr-only">Search order, item, customer, ship-to or cust item</span>
           <Search size={14} aria-hidden="true" className="absolute left-2.5 text-[var(--color-text-tertiary)]" />
           <input
             type="search"
             value={search}
             onChange={e => { setSearch(e.target.value); setVisible(TABLE_PAGE_SIZE); }}
-            placeholder="Order, item or customer"
+            placeholder="Order, item, customer, ship-to"
             className="h-8 w-64 pl-8 pr-2 rounded-md border border-[var(--color-border-default)] bg-[var(--color-ui-surface)] text-[var(--color-text-primary)] text-[length:var(--erp-text-body)]"
           />
         </label>
@@ -65,11 +66,11 @@ export function MaterialTable({ lines, today, basis, showPackaging, bucketFilter
       </div>
 
       <div className="overflow-auto min-h-0">
-        <table className="w-full border-collapse text-[length:var(--erp-text-body)]" style={{ minWidth: showPackaging ? 1460 : 1360 }}>
+        <table className="w-full border-collapse text-[length:var(--erp-text-body)]" style={{ minWidth: showPackaging ? 1900 : 1800 }}>
           <thead>
             <tr className="bg-[var(--color-table-header)] text-left text-[length:var(--erp-text-control)] text-[var(--color-text-primary)]">
-              {['Order · Line', 'Item', 'Cust.', 'Fac.', 'Qty', 'Factory due', 'Customer due', `Days left (${basis === 'customer' ? 'customer' : 'factory'})`, 'Material ready', 'Parts vs due', 'Status', 'Started', 'Finished', ...(showPackaging ? ['Packaging'] : [])].map((h, i) => (
-                <th key={h} scope="col" className={`px-3 py-2 font-bold sticky top-0 bg-[var(--color-table-header)] ${i === 4 || i === 7 ? 'text-right' : ''}`}>{h}</th>
+              {['Order · Line', 'Item', 'Cust.', 'Group', 'Ship to', 'Cust item', 'Fac.', 'Qty', 'Factory due', 'Customer due', `Days left (${basis === 'customer' ? 'customer' : 'factory'})`, 'Material ready', 'Parts vs due', 'Status', 'Started', 'Finished', ...(showPackaging ? ['Packaging'] : [])].map(h => (
+                <th key={h} scope="col" className={`px-3 py-2 font-bold sticky top-0 bg-[var(--color-table-header)] ${h === 'Qty' || h.startsWith('Days left') ? 'text-right' : ''}`}>{h}</th>
               ))}
             </tr>
           </thead>
@@ -97,6 +98,11 @@ export function MaterialTable({ lines, today, basis, showPackaging, bucketFilter
                   </td>
                   <td className="px-3 py-2">{l.itemNo}</td>
                   <td className="px-3 py-2">{l.custCode}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{customerGroupLabel(l.custCode)}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{l.shipTo || '—'}</td>
+                  <td className="px-3 py-2 whitespace-nowrap" title={l.custItem && !l.custItemExact ? 'From another ship-to of this customer (CostDB has none for this ship-to)' : undefined}>
+                    {l.custItem ? <>{l.custItem}{!l.custItemExact && <span className="text-[var(--color-text-tertiary)]"> *</span>}</> : '—'}
+                  </td>
                   <td className="px-3 py-2">{l.proFac || '—'}</td>
                   <td className="px-3 py-2 text-right">{fmtQty(l.itemQty)}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{fmtDate(l.factoryDue)}</td>

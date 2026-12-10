@@ -13,7 +13,7 @@ interface MaterialPartsTableProps {
   onOpenPart: (part: MaterialPart) => void;
 }
 
-const HEADERS = ['Part', 'On hand', 'Open need', 'Short', 'PO open', 'Lines in view', 'Status'];
+const HEADERS = ['Part', 'On hand', 'Open need', 'Missing', 'PO open', 'Lines in view', 'Status'];
 const RIGHT = new Set([1, 2, 3, 5]);
 
 /**
@@ -106,7 +106,7 @@ export function MaterialPartsTable({ parts, lines, onOpenPart }: MaterialPartsTa
                       </div>
                     </div>
                   </td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap">{fmtQty(p.balance)}{unit}</td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap" title={p.viaPo ? 'Labels are bought per order: stock is not used' : undefined}>{p.viaPo ? '—' : <>{fmtQty(p.balance)}{unit}</>}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">{fmtQty(p.openNeed)}{unit}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap font-bold" style={{ color: p.shortage > 0 && !p.noBaseline ? MATERIAL_TONE_COLOR.bad : undefined }}>
                     {p.noBaseline || p.shortage <= 0 ? '—' : fmtQty(p.shortage)}
