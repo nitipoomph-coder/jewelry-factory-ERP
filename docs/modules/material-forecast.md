@@ -280,6 +280,7 @@ Implementation facts learned while building (verified on live data):
   and the quantity received in the ledger are exactly 2 x `POQty` on those lines.
 - Packaging codes with no stock movement at all (UPC / polybag labels `PKT01-…`, `PKT02-…`, printed per order) are
   flagged `noRecord` and treated as "stock not verified", otherwise they produced about 150,000 pieces of false shortage.
+  **Replaced 2026-12-10 by the per-order PO rule in section 19** (the `noRecord` flag no longer applies to labels).
 - `PKReqStockDT.OrdLineNo` is empty on 3,165 of 4,017 rows; packaging is matched to the first line of the same order + item.
 - No "cancelled" status exists on `FDPurStockHD` (`N` / `P`), `PKInStockHD` or `PKOutStockHD` (`N` only), so no status filter is applied.
 - ~~A purchase line whose expected arrival is already past is still counted as incoming (ready date = today).~~ Changed 2026-12-08:
@@ -580,3 +581,27 @@ Where the data is (checked 2026-12-10, columns only, values not yet validated):
 | Item to findings | no standard list found; only per-order need rows (`FDOrdStockDT`) |
 
 Known limits to state on the page: packaging per order exists for labels only; "item uses X" for findings comes from past or open orders, not a standard recipe.
+
+## 19. Packaging labels decided by their own PO (2026-12-10)
+
+Labels (PKT: ticket, polybag label, other label) are printed and bought per order and show almost no stock movement (only
+PKT04-016 has any), so a stock balance says nothing about them. Before this change 8 of 9 label codes were "Not verified" and
+PKT04-016 looked 73,130 pieces short although every order's label had arrived.
+
+Rule (`buildMaterialForecast`, `isLabelCode`): for each open order line and label code, take the PO lines of the **same order
+and code** (`PKPurStockDT.OrdNo` + `GoodCode`; one PO line may name several orders separated by white space) and their arrival
+(`PKPendingTrack` by `DocNo` + `ListNo`, latest row):
+- **Arrived**: every such PO line has an arrival date in the tracking table, or tracking is marked done, or the PO document is closed (`DocuStatus = Y`). The label counts as available.
+- **Waiting**: a PO line has not arrived and is not overdue. The line is short with "PO date" (expected date: tracking `EstArrivalCLLDate`, then `ETA`, then the PO `DeliDate`; no date = "PO open, no date").
+- **Overdue**: every pending PO line has an expected date before today. It covers nothing (same rule as findings) and shows "PO overdue since ...".
+- **No PO**: the order has a label need but no PO line for that code. Not verified (never "short"); 24 lines on 2026-12-10 (PKT04-003/004/005, probably made in-house, to be confirmed).
+Quantities are not compared (a label PO is raised per order). Labels never take part in stock allocation. The Parts view shows "—" for On hand and the status "Waiting · PO open / overdue", "Not verified" or "OK".
+
+Tracking dates are free text: DD/MM/YYYY (2,836 rows), DD/MM/YY (465), YYYY-MM-DD (284), and a few that are not dates ("SHIPPED" counts as not arrived; other non-date text counts as an arrival note). The label rule has its own parser (`trackingDate`); the findings tracking still uses `parseLooseDate`, which does not read DD/MM/YY (check whether FD ETAs are missed the same way).
+
+Measured on live data (2026-12-10, same inputs before and after): lines with a label that is arrived 984, overdue 6, no PO 24; `noBaselinePartsInUse` 8 to 0; 31 lines moved from "Short, due soon" to "Ready, due soon" (false shortage removed). Remaining label shortages: PKT01-006 2,706 pcs (PO due 7 Dec, no arrival recorded), PKT01-004 and PKT02-013 621 pcs each (due 30 Nov).
+
+## 20. Customer, ship-to and cust item on order lines (2026-12-10)
+
+Shown in the line drawer and as table columns (Group, Ship to, Cust item): customer code and customer group. **Customer names are never shown** on the readiness or Search pages (user rule, 2026-12-10; the existing customer search also shows the code only), and the endpoints do not send them, customer group (`config/customerGroups.ts`, the same groups as every page), ship-to (`OrdHD.CustMultiAddr`) and the customer's own item code.
+Cust item comes from `CostDB.dbo.MasterFileProduct` (`Item_no`, `Ship_to`, `Cust_Code`, `CustItem`): exact match on item + ship-to; else the item's code at the same customer when all its ship-tos agree (marked "from another ship-to"); else empty ("not in CostDB"). 1,556 of 4,710 lines (33%) have one; some item and ship-to pairs hold several codes, shown together. `MasterFileProduct.CT_Group` (for example N066-CT03) is a CostDB category, empty on most rows, and is not the customer group; it is not used.

@@ -169,7 +169,7 @@ export function MaterialSearch() {
                   <li key={o.ordNo}>
                     <button type="button" className={ROW_BUTTON} onClick={() => open({ kind: 'order', id: o.ordNo })}>
                       <span className="font-bold text-[var(--color-text-primary)] min-w-[110px]">{o.ordNo}</span>
-                      <span className="text-[var(--color-text-secondary)] truncate">{o.custName || o.custCode} · {o.shipTo || '—'}</span>
+                      <span className="text-[var(--color-text-secondary)] truncate">{o.custCode} · {o.shipTo || '—'}</span>
                       <span className="ml-auto whitespace-nowrap text-[var(--color-text-tertiary)]">{o.closed ? 'Closed · ' : ''}{fmtDate(o.orderDate)}</span>
                     </button>
                   </li>

@@ -1,4 +1,5 @@
-import type { MaterialFilterBasis, MaterialLine, MaterialLinePart, MaterialPart } from '../../../types/materialForecast';
+import { ALL_GROUPS, getCustomerGroupId } from '../../../config/customerGroups';
+import type { MaterialBaselineReason, MaterialFilterBasis, MaterialLine, MaterialLinePart, MaterialPart } from '../../../types/materialForecast';
 import { PK_ORDER_PREFIXES } from '../../../config/materialBuckets';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -75,13 +76,26 @@ export const partKey = (p: { kind: string; code: string }): string => `${p.kind}
 export const CHIP_CLASS = 'h-8 px-3 rounded-md border border-[var(--color-border-default)] bg-[var(--color-ui-surface)] text-[var(--color-text-primary)] text-[length:var(--erp-text-control)] font-bold cursor-pointer';
 
 /** Status of a part across all open orders (the Parts view); the same wording as one line's part status in the drawer */
+export function baselineWhy(reason: MaterialBaselineReason): string {
+  if (reason === 'issuedNoReceipt') return 'Issued but never received in FD';
+  if (reason === 'noRecord') return 'No stock record for this packaging';
+  if (reason === 'noPo') return 'No purchase order was found for this label on this order';
+  return 'Stock figure is negative';
+}
+
 export function partListStatus(p: MaterialPart): { text: string; title?: string; tone: 'bad' | 'warn' | 'ok' } {
+  if (p.viaPo) {
+    // Labels are decided per order by their own PO, never by stock
+    if (p.shortage > 0) {
+      return p.incomingOverdue > 0
+        ? { text: 'Waiting · PO overdue', title: 'Some label POs are past their date with no arrival recorded: they are not counted as arriving', tone: 'bad' }
+        : { text: 'Waiting · PO open', title: 'Label POs are open; see the PO column for the date', tone: 'warn' };
+    }
+    if (p.noPoLines > 0) return { text: 'Not verified', title: `${p.noPoLines} order lines have no PO for this label`, tone: 'warn' };
+    return { text: 'OK', title: 'Every label PO has arrived', tone: 'ok' };
+  }
   if (p.noBaseline) {
-    const why =
-      p.baselineReason === 'issuedNoReceipt' ? 'Issued but never received in FD'
-        : p.baselineReason === 'noRecord' ? 'No stock record for this packaging'
-          : 'Stock figure is negative';
-    return { text: 'Not verified', title: why, tone: 'warn' };
+    return { text: 'Not verified', title: baselineWhy(p.baselineReason), tone: 'warn' };
   }
   if (p.shortage > 0) {
     if (p.incomingUsed >= p.shortage - 0.0001) return { text: 'Short · PO covers', title: 'Open POs cover the shortage; see the PO column for the date', tone: 'warn' };
@@ -118,6 +132,12 @@ export function lacksPackagingRecord(line: Pick<MaterialLine, 'hasPackaging' | '
 /** A line of an order type PK is not used for: packaging is not expected to be recorded */
 export function packagingNotInPk(line: Pick<MaterialLine, 'hasPackaging' | 'bucket' | 'ordNo'>): boolean {
   return packagingRecordStatus(line) === 'notUsed';
+}
+
+/** Customer group of a customer code, as used on every page ("N008 Group", "General") */
+export function customerGroupLabel(custCode: string): string {
+  const id = getCustomerGroupId(custCode);
+  return ALL_GROUPS.find(g => g.id === id)?.label ?? id;
 }
 
 /** Name of the due date the page is using: "Factory due" or "Customer due" */
@@ -165,7 +185,7 @@ export function lineMessage(line: MaterialLine): { text: string; tone: 'bad' | '
     if (short.incomingQty > 0 && short.eta) return { text: `Short · PO ${fmtDateShort(short.eta)}${parts}`, tone: 'warn' };
     return { text: `Short · no PO${parts}`, tone: 'bad' };
   }
-  if (line.unverifiedParts > 0) return { text: 'Stock not verified', tone: 'warn' };
+  if (line.unverifiedParts > 0) return { text: 'Some parts not verified', tone: 'warn' };
   return { text: 'In stock', tone: 'ok' };
 }
 

@@ -9,7 +9,6 @@ export interface SearchItemHit {
 export interface SearchOrderHit {
   ordNo: string;
   custCode: string;
-  custName: string;
   shipTo: string;
   orderDate: string | null;
   closed: boolean;
@@ -50,7 +49,6 @@ export interface ItemOrderLine {
   price: number | null;
   currency: string;
   custCode: string;
-  custName: string;
   shipTo: string;
   orderDate: string | null;
   factoryDue: string | null;
@@ -70,7 +68,6 @@ export interface ItemShipToMoney {
 
 export interface ItemShipToSummary {
   custCode: string;
-  custName: string;
   shipTo: string;
   orders: number;
   qty: number;
@@ -144,7 +141,6 @@ export interface OrderDetail {
   ordNo: string;
   found: boolean;
   custCode?: string;
-  custName?: string;
   shipTo?: string;
   currency?: string;
   proFac?: string;
@@ -164,7 +160,6 @@ export interface PartNeed {
   ordLineNo: number;
   itemNo: string;
   custCode: string;
-  custName: string;
   factoryDue: string | null;
   custDue: string | null;
   need: number;

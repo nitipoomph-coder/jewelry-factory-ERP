@@ -6,7 +6,7 @@ import type { MaterialFilterBasis, MaterialLine, MaterialLinePart } from '../../
 import { fittingPhotoUrl, psPhotoUrl } from '../../../utils/photoUrl';
 import { MaterialItemPhoto } from './MaterialItemPhoto';
 import { MaterialPhotoLightbox, type LightboxPhoto } from './MaterialPhotoLightbox';
-import { daysLeftText, dueMargin, fmtDate, fmtDateShort, fmtQty, lacksPackagingRecord, NO_PACKAGING_RECORD_HINT, NOT_IN_PK_HINT, packagingNotInPk, waitsOnOverduePo } from './materialFormat';
+import { baselineWhy, customerGroupLabel, daysLeftText, dueMargin, fmtDate, fmtDateShort, fmtQty, lacksPackagingRecord, NO_PACKAGING_RECORD_HINT, NOT_IN_PK_HINT, packagingNotInPk, waitsOnOverduePo } from './materialFormat';
 
 interface MaterialLineDrawerProps {
   line: MaterialLine;
@@ -20,6 +20,17 @@ interface MaterialLineDrawerProps {
 
 /** Short status of one part; the reason for "not verified" is in the tooltip */
 function partStatus(p: MaterialLinePart): { text: string; title?: string; color: string; rank: number } {
+  if (p.viaPo && p.shortage <= 0 && !p.unverified) {
+    return {
+      text: p.arrived ? `Arrived ${fmtDateShort(p.arrived)}` : 'Arrived',
+      title: `Label PO ${p.poDoc ?? ''} has arrived`.replace('  ', ' '),
+      color: MATERIAL_TONE_COLOR.ok,
+      rank: 3,
+    };
+  }
+  if (p.viaPo && p.shortage > 0 && p.incomingCovered && !p.eta) {
+    return { text: 'PO open, no date', title: `Label PO ${p.poDoc ?? ''} has not arrived and has no expected date`, color: MATERIAL_TONE_COLOR.warn, rank: 1 };
+  }
   if (p.shortage > 0 && !p.unverified) {
     if (p.incomingCovered && p.eta) {
       return { text: `PO ${fmtDateShort(p.eta)}`, title: `PO arrives ${fmtDate(p.eta)}`, color: MATERIAL_TONE_COLOR.warn, rank: 1 };
@@ -35,11 +46,7 @@ function partStatus(p: MaterialLinePart): { text: string; title?: string; color:
     return { text: p.incomingQty > 0 ? 'PO too small' : 'No PO', color: MATERIAL_TONE_COLOR.bad, rank: 0 };
   }
   if (p.unverified) {
-    const why =
-      p.baselineReason === 'issuedNoReceipt' ? 'Issued but never received in FD'
-        : p.baselineReason === 'noRecord' ? 'No stock record for this packaging'
-          : 'Stock figure is negative';
-    return { text: 'Not verified', title: why, color: MATERIAL_TONE_COLOR.warn, rank: 2 };
+    return { text: 'Not verified', title: baselineWhy(p.baselineReason), color: MATERIAL_TONE_COLOR.warn, rank: 2 };
   }
   return { text: 'OK', color: MATERIAL_TONE_COLOR.ok, rank: 3 };
 }
@@ -120,7 +127,26 @@ export function MaterialLineDrawer({ line, today, basis, showPackaging, onClose 
         </header>
 
         <div className="flex-1 overflow-auto px-4 py-3 flex flex-col gap-4 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)]">
-          <dl className="m-0 grid gap-x-6 gap-y-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))' }}>
+          <dl className="m-0 grid gap-x-6 gap-y-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+            <div>
+              <dt className="text-[length:var(--erp-text-control)] font-bold">Customer</dt>
+              <dd className="m-0 text-[var(--color-text-primary)]">
+                {line.custCode}
+                <div className="text-[var(--color-text-tertiary)]">{customerGroupLabel(line.custCode)}</div>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[length:var(--erp-text-control)] font-bold">Ship to</dt>
+              <dd className="m-0 text-[var(--color-text-primary)] break-words">{line.shipTo || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-[length:var(--erp-text-control)] font-bold">Cust item</dt>
+              <dd className="m-0 text-[var(--color-text-primary)] break-words">
+                {line.custItem ?? '—'}
+                {line.custItem && !line.custItemExact && <div className="text-[var(--color-text-tertiary)]" title="CostDB has no entry for this ship-to; every other ship-to of this customer gives the same code">from another ship-to</div>}
+                {!line.custItem && <div className="text-[var(--color-text-tertiary)]">not in CostDB</div>}
+              </dd>
+            </div>
             <div>
               <dt className="text-[length:var(--erp-text-control)] font-bold">Factory due</dt>
               <dd className="m-0 text-[var(--color-text-primary)]">
@@ -153,8 +179,8 @@ export function MaterialLineDrawer({ line, today, basis, showPackaging, onClose 
               <thead>
                 <tr className="text-left text-[length:var(--erp-text-control)] text-[var(--color-text-secondary)] border-b border-[var(--color-border-default)]">
                   <th scope="col" className="py-1.5 pr-3 font-bold">Part</th>
-                  <th scope="col" className="py-1.5 pr-3 font-bold text-right">Needs</th>
-                  <th scope="col" className="py-1.5 pr-3 font-bold text-right">Short</th>
+                  <th scope="col" className="py-1.5 pr-3 font-bold text-right" title="Pieces this line needs of the part">Need</th>
+                  <th scope="col" className="py-1.5 pr-3 font-bold text-right" title="Pieces still missing after stock is shared out by due date">Missing</th>
                   <th scope="col" className="py-1.5 font-bold">Status</th>
                 </tr>
               </thead>

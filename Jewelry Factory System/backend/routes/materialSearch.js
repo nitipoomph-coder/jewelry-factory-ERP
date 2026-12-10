@@ -17,7 +17,7 @@ const { getPool, sql } = require('../db');
 const { queryWithDeadlockRetry } = require('../utils/deadlockRetry');
 const {
   INV, COST, MIN_QUERY_LENGTH, SEARCH_LIMIT,
-  trim, num, ymdOf, round2, likePrefix, cleanCode, fail, loadCustomerNames, loadPackagingNames,
+  trim, num, ymdOf, round2, likePrefix, cleanCode, fail, loadPackagingNames,
 } = require('../services/materialSearchShared');
 const parts = require('./materialSearchPartsPo');
 
@@ -47,10 +47,9 @@ router.get('/', async (req, res) => {
       WHERE h.OrdNo LIKE @p
       ORDER BY h.OrdDate DESC, h.OrdNo DESC`;
 
-    const [itemRes, orderRes, custNames, partHits, poHits] = await Promise.all([
+    const [itemRes, orderRes, partHits, poHits] = await Promise.all([
       queryWithDeadlockRetry(withPattern, itemSql, 'material-search items'),
       queryWithDeadlockRetry(withPattern, orderSql, 'material-search orders'),
-      loadCustomerNames(pool),
       parts.searchParts(pool, q),
       parts.searchPos(pool, q),
     ]);
@@ -66,7 +65,7 @@ router.get('/', async (req, res) => {
         items: items.rows.map(r => ({ itemNo: r.ItemNo, lines: num(r.Lines), orders: num(r.Orders) })),
         itemsMore: items.more,
         orders: orders.rows.map(r => ({
-          ordNo: r.OrdNo, custCode: r.CustCode, custName: custNames.get(r.CustCode) || '', shipTo: r.ShipTo,
+          ordNo: r.OrdNo, custCode: r.CustCode, shipTo: r.ShipTo,
           orderDate: ymdOf(r.OrdDate), closed: r.CloseStatus === 'Y',
         })),
         ordersMore: orders.more,
@@ -123,12 +122,11 @@ router.get('/item', async (req, res) => {
       WHERE RTRIM(p.GoodCode) = @item
       ORDER BY RTRIM(p.CustMultiAddr), RTRIM(p.Part_no)`;
 
-    const [linesRes, fdRes, pkRes, stdRes, custNames] = await Promise.all([
+    const [linesRes, fdRes, pkRes, stdRes] = await Promise.all([
       queryWithDeadlockRetry(withItem, linesSql, 'material-search item lines'),
       queryWithDeadlockRetry(withItem, fdSql, 'material-search item findings'),
       queryWithDeadlockRetry(withItem, pkSql, 'material-search item pk'),
       queryWithDeadlockRetry(withItem, stdSql, 'material-search item standard'),
-      loadCustomerNames(pool),
     ]);
     const pkNames = await loadPackagingNames(pool, stdRes.recordset.map(r => r.PackCode));
 
@@ -137,7 +135,7 @@ router.get('/item', async (req, res) => {
     const orders = rows.map(r => ({
       ordNo: r.OrdNo, ordLineNo: num(r.OrdLineNo), itemQty: num(r.ItemQty), finishQty: num(r.FinishQty),
       price: r.ItemPrice == null ? null : num(r.ItemPrice), currency: r.CurrCode || '',
-      custCode: r.CustCode, custName: custNames.get(r.CustCode) || '', shipTo: r.ShipTo,
+      custCode: r.CustCode, shipTo: r.ShipTo,
       orderDate: ymdOf(r.OrdDate), factoryDue: ymdOf(r.DueDate), custDue: ymdOf(r.CustDueDate),
       closed: r.CloseStatus === 'Y',
     }));
@@ -147,7 +145,7 @@ router.get('/item', async (req, res) => {
     for (const o of orders) {
       const key = `${o.custCode}|${o.shipTo}`;
       let g = groups.get(key);
-      if (!g) { g = { custCode: o.custCode, custName: o.custName, shipTo: o.shipTo, orderNos: new Set(), qty: 0, money: new Map() }; groups.set(key, g); }
+      if (!g) { g = { custCode: o.custCode, shipTo: o.shipTo, orderNos: new Set(), qty: 0, money: new Map() }; groups.set(key, g); }
       g.orderNos.add(o.ordNo);
       g.qty += o.itemQty;
       const cur = o.currency || '—';
@@ -163,7 +161,7 @@ router.get('/item', async (req, res) => {
     }
     const byShipTo = [...groups.values()]
       .map(g => ({
-        custCode: g.custCode, custName: g.custName, shipTo: g.shipTo, orders: g.orderNos.size, qty: g.qty,
+        custCode: g.custCode, shipTo: g.shipTo, orders: g.orderNos.size, qty: g.qty,
         money: [...g.money.values()].map(m => ({ ...m, amount: round2(m.amount) })).sort((a, b) => a.currency.localeCompare(b.currency)),
       }))
       .sort((a, b) => b.qty - a.qty || a.shipTo.localeCompare(b.shipTo));
@@ -234,12 +232,11 @@ router.get('/order', async (req, res) => {
       WHERE r.OrdNo = @ord AND ISNULL(r.GoodCode, '') <> ''
       ORDER BY RTRIM(r.GoodCode)`;
 
-    const [headRes, linesRes, fdRes, pkRes, custNames] = await Promise.all([
+    const [headRes, linesRes, fdRes, pkRes] = await Promise.all([
       queryWithDeadlockRetry(withOrder, headSql, 'material-search order head'),
       queryWithDeadlockRetry(withOrder, linesSql, 'material-search order lines'),
       queryWithDeadlockRetry(withOrder, fdSql, 'material-search order findings'),
       queryWithDeadlockRetry(withOrder, pkSql, 'material-search order pk'),
-      loadCustomerNames(pool),
     ]);
     const head = headRes.recordset[0];
     if (!head) return res.json({ ok: true, data: { ordNo, found: false } });
@@ -272,7 +269,7 @@ router.get('/order', async (req, res) => {
       data: {
         ordNo: head.OrdNo,
         found: true,
-        custCode: head.CustCode, custName: custNames.get(head.CustCode) || '', shipTo: head.ShipTo,
+        custCode: head.CustCode, shipTo: head.ShipTo,
         currency: head.CurrCode || '', proFac: head.ProFac || '',
         orderDate: ymdOf(head.OrdDate), factoryDue: ymdOf(head.DueDate), custDue: ymdOf(head.CustDueDate),
         closed: head.CloseStatus === 'Y',

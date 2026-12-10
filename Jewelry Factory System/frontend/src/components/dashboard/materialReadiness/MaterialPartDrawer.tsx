@@ -114,9 +114,9 @@ export function MaterialPartDrawer({ part, lines, basis, suspended, onOpenLine, 
 
         <div className="flex-1 overflow-auto px-4 py-3 flex flex-col gap-4 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)]">
           <dl className="m-0 grid gap-x-6 gap-y-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))' }}>
-            <Fact label="On hand">{fmtQty(part.balance)}{unit}</Fact>
+            <Fact label="On hand">{part.viaPo ? <span title="Labels are bought per order: stock is not used">n/a (per order PO)</span> : <>{fmtQty(part.balance)}{unit}</>}</Fact>
             <Fact label="Open need (all orders)">{fmtQty(part.openNeed)}{unit}</Fact>
-            <Fact label="Short (all orders)">
+            <Fact label="Missing (all orders)">
               <span style={{ color: part.shortage > 0 && !part.noBaseline ? MATERIAL_TONE_COLOR.bad : undefined, fontWeight: part.shortage > 0 && !part.noBaseline ? 700 : 400 }}>
                 {part.noBaseline || part.shortage <= 0 ? '—' : fmtQty(part.shortage)}
               </span>
@@ -144,9 +144,9 @@ export function MaterialPartDrawer({ part, lines, basis, suspended, onOpenLine, 
                 <tr className="text-left text-[length:var(--erp-text-control)] text-[var(--color-text-secondary)] border-b border-[var(--color-border-default)]">
                   <th scope="col" className="py-1.5 pr-3 font-bold">Order · Line</th>
                   <th scope="col" className="py-1.5 pr-3 font-bold">{dueLabel(basis)}</th>
-                  <th scope="col" className="py-1.5 pr-3 font-bold text-right">Needs</th>
+                  <th scope="col" className="py-1.5 pr-3 font-bold text-right">Need</th>
                   <th scope="col" className="py-1.5 pr-3 font-bold text-right">Gets</th>
-                  <th scope="col" className="py-1.5 font-bold text-right">Short</th>
+                  <th scope="col" className="py-1.5 font-bold text-right" title="Pieces still missing after stock is shared out by due date">Missing</th>
                 </tr>
               </thead>
               <tbody>

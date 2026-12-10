@@ -9,7 +9,7 @@ export type MaterialBucketId =
   | 'noRecipe'
   | 'done';
 
-export type MaterialBaselineReason = 'negative' | 'issuedNoReceipt' | 'noRecord' | null;
+export type MaterialBaselineReason = 'negative' | 'issuedNoReceipt' | 'noRecord' | 'noPo' | null;
 
 export interface MaterialLinePart {
   kind: 'finding' | 'packaging';
@@ -28,6 +28,12 @@ export interface MaterialLinePart {
   overduePoEta: string | null;
   unverified: boolean;
   baselineReason: MaterialBaselineReason;
+  /** A packaging label (PKT): decided by the purchase order of this order, not by stock */
+  viaPo: boolean;
+  /** Label only: date the goods arrived (the day is not always recorded) */
+  arrived: string | null;
+  /** Label only: the purchase order document it is waiting on or arrived with */
+  poDoc: string | null;
 }
 
 export interface MaterialLine {
@@ -35,6 +41,12 @@ export interface MaterialLine {
   ordLineNo: number;
   itemNo: string;
   custCode: string;
+  /** Ship-to of the order (OrdHD) */
+  shipTo: string;
+  /** The customer's own item code, from the CostDB product master; null when CostDB has none */
+  custItem: string | null;
+  /** false: taken from another ship-to of the same customer (all of them agree) */
+  custItemExact: boolean;
   proFac: string;
   itemQty: number;
   finishQty: number;
@@ -74,6 +86,10 @@ export interface MaterialPart {
   overdueEta: string | null;
   nextEta: string | null;
   lineCount: number;
+  /** Packaging label (PKT): stock is not used; each order is decided by its own PO */
+  viaPo: boolean;
+  /** Label lines with no PO for this order and code (not verified) */
+  noPoLines: number;
 }
 
 export type MaterialFilterBasis = 'factory' | 'customer';

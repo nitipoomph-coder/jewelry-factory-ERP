@@ -37,16 +37,6 @@ function fail(res, label, err) {
   return res.status(500).json({ ok: false, error: err.message });
 }
 
-/** Customer names (small table): code → name */
-async function loadCustomerNames(pool) {
-  const r = await queryWithDeadlockRetry(() => pool.request(),
-    'SELECT RTRIM(CustCode) AS CustCode, RTRIM(ISNULL(CustNameEng, \'\')) AS CustNameEng, RTRIM(ISNULL(CustName, \'\')) AS CustName FROM GMCust WITH (NOLOCK)',
-    'material-search customers');
-  const map = new Map();
-  for (const x of r.recordset) map.set(x.CustCode, x.CustNameEng || x.CustName || '');
-  return map;
-}
-
 /** Packaging descriptions by code, from the PK stock and need documents */
 async function loadPackagingNames(pool, codes) {
   const names = new Map();
@@ -82,5 +72,5 @@ function normCurrency(code) {
 
 module.exports = {
   INV, COST, MIN_QUERY_LENGTH, MAX_QUERY_LENGTH, SEARCH_LIMIT,
-  trim, num, ymdOf, round2, likePrefix, cleanCode, fail, loadCustomerNames, loadPackagingNames, normCurrency,
+  trim, num, ymdOf, round2, likePrefix, cleanCode, fail, loadPackagingNames, normCurrency,
 };

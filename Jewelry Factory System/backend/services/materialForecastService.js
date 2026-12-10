@@ -6,7 +6,8 @@
  *   2. allocates on-hand stock to lines in due-date order (earliest first; a short line still
  *      reserves what is available),
  *   3. allocates open purchase orders (findings only) to the remaining shortages,
- *   4. assigns one bucket per line.
+ *   4. decides packaging labels (PKT) per order from their own purchase order and arrival, not from stock,
+ *   5. assigns one bucket per line.
  *
  * Design: docs/modules/material-forecast.md (sections 5 to 7).
  */
@@ -26,6 +27,13 @@ const dayDiff = (a, b) => dayNo(a) - dayNo(b);
 const maxYmd = (a, b) => (!a ? b : !b ? a : (a > b ? a : b));
 
 const lineKey = (ordNo, ordLineNo) => `${ordNo}|${ordLineNo}`;
+
+/**
+ * Labels (ticket, polybag label, other label: codes PKT...) are printed and bought per order and show almost no stock
+ * movement, so a stock balance says nothing about them (checked 2026-12-10: PKT04-016 looked 83,575 short with
+ * every one of its 171 orders' labels already arrived). They are decided by the purchase order of the same order and code.
+ */
+const isLabelCode = (code) => /^PKT/i.test(code);
 const partKey = (kind, code) => `${kind}:${code}`;
 
 /** Due-date order, nulls last, tie-breakers order number and line number (deterministic output). */
@@ -47,6 +55,7 @@ function compareByDue(a, b) {
  * @param {Array} input.fdBalances  { code, desc, unit, balance, inQty, outQty }
  * @param {Array} input.fdIncoming  open PO lots: { code, openQty, eta, etaSource, docNo, vendorCode }
  * @param {Array} input.pkBalances  { code, desc, balance, inQty, outQty }
+ * @param {Array} input.pkLabelPos  label PO lines per order: { ordNo, code, docNo, listNo, arrived, arrivedDate, eta }
  * @param {object} options          { today, nearDueDays, dateBasis: 'factory'|'customer', material: 'both'|'findings'|'packaging' }
  */
 function buildMaterialForecast(input, options) {
@@ -65,6 +74,7 @@ function buildMaterialForecast(input, options) {
         balance: 0, inQty: 0, outQty: 0, inLedger: false, noBaseline: false, baselineReason: null,
         available: 0, openNeed: 0, allocated: 0, shortage: 0,
         lots: [], incomingOpen: 0, incomingUsed: 0, incomingOverdue: 0, overdueEta: null, lineCount: 0,
+        viaPo: kind === 'packaging' && isLabelCode(code), noPoLines: 0, labelNextEta: null,
       };
       parts.set(key, p);
     }
@@ -86,7 +96,7 @@ function buildMaterialForecast(input, options) {
   for (const b of input.pkBalances) {
     const p = getPart('packaging', b.code, b.desc, 'PC');
     p.balance = round4(b.balance); p.inQty = round4(b.inQty); p.outQty = round4(b.outQty); p.inLedger = true;
-    if (p.balance < -EPS) p.baselineReason = 'negative';
+    if (p.balance < -EPS && !isLabelCode(b.code)) p.baselineReason = 'negative';
   }
 
   // ── Lines ──
@@ -99,7 +109,7 @@ function buildMaterialForecast(input, options) {
       ...l,
       due: dateBasis === 'customer' ? l.custDue : l.factoryDue,
       fdRowCount: 0, allIssued: true, hasPackaging: false, fidDueDate: null,
-      needs: new Map(), results: [],
+      needs: new Map(), labelNeeds: new Map(), results: [], labelResults: [],
     };
     lines.set(key, line);
     const oi = `${l.ordNo}|${l.itemNo}`;
@@ -139,7 +149,17 @@ function buildMaterialForecast(input, options) {
       if (!line) line = (linesByOrdItem.get(`${r.ordNo}|${r.itemNo}`) || [])[0];
       if (!line) continue;
       line.hasPackaging = true;
-      if (!line.isDone) addNeed(line, 'packaging', r.code, r.goodQty, r.desc, 'PC');
+      if (line.isDone) continue;
+      if (isLabelCode(r.code)) {
+        // Decided by the label's own purchase order below, never by stock
+        if (r.goodQty > EPS) {
+          getPart('packaging', r.code, r.desc, 'PC');
+          const key = partKey('packaging', r.code);
+          line.labelNeeds.set(key, { code: r.code, need: round4((line.labelNeeds.get(key)?.need || 0) + r.goodQty) });
+        }
+      } else {
+        addNeed(line, 'packaging', r.code, r.goodQty, r.desc, 'PC');
+      }
     }
   }
 
@@ -150,13 +170,13 @@ function buildMaterialForecast(input, options) {
 
   // Packaging that is needed but has no stock record at all; then the starting availability of every part.
   for (const p of parts.values()) {
-    if (p.kind === 'packaging' && !p.inLedger) p.baselineReason = 'noRecord';
+    if (p.kind === 'packaging' && !p.inLedger && !p.viaPo) p.baselineReason = 'noRecord';
     p.noBaseline = !!p.baselineReason;
     p.available = p.noBaseline ? 0 : Math.max(p.balance, 0);
   }
 
   // ── Pass 1: allocate on-hand stock in due-date order ──
-  const queue = [...lines.values()].filter(l => !l.isDone && l.needs.size > 0).sort(compareByDue);
+  const queue = [...lines.values()].filter(l => !l.isDone && (l.needs.size > 0 || l.labelNeeds.size > 0)).sort(compareByDue);
   for (const line of queue) {
     for (const [key, need] of line.needs) {
       const p = parts.get(key);
@@ -217,13 +237,58 @@ function buildMaterialForecast(input, options) {
     }
   }
 
+  // ── Labels (PKT): per order, from the label's own purchase order ──
+  // arrived: every PO line of this order and code has arrived (tracking arrival date or done, or the PO document is closed).
+  // waiting: a PO line has not arrived and is not overdue; overdue: every pending PO line has an expected date before today
+  // (covers nothing, same rule as findings); noPo: no PO line for this order and code (not verified, never "short").
+  // Quantities are not compared: a label PO is raised per order.
+  const labelPoByOrdCode = new Map();
+  for (const po of input.pkLabelPos || []) {
+    const key = `${po.ordNo}|${po.code}`;
+    if (!labelPoByOrdCode.has(key)) labelPoByOrdCode.set(key, []);
+    labelPoByOrdCode.get(key).push(po);
+  }
+  for (const line of queue) {
+    for (const [key, ln] of line.labelNeeds) {
+      const p = parts.get(key);
+      const need = ln.need;
+      p.openNeed = round4(p.openNeed + need);
+      p.lineCount++;
+      const pos = labelPoByOrdCode.get(`${line.ordNo}|${ln.code}`) || [];
+      const pending = pos.filter(po => !po.arrived);
+      if (pos.length === 0) {
+        p.noPoLines++;
+        line.labelResults.push({ key, need, allocated: 0, shortage: 0, unverified: true, reason: 'noPo', viaPo: true });
+      } else if (pending.length === 0) {
+        p.allocated = round4(p.allocated + need);
+        const arrived = pos.reduce((m, po) => maxYmd(m, po.arrivedDate), null);
+        line.labelResults.push({ key, need, allocated: need, shortage: 0, unverified: false, viaPo: true, arrived, poDoc: pos[0].docNo });
+      } else if (pending.every(po => po.eta && po.eta < today)) {
+        const overdueEta = pending.reduce((m, po) => (!m || po.eta < m ? po.eta : m), null);
+        p.shortage = round4(p.shortage + need);
+        p.incomingOverdue = round4(p.incomingOverdue + need);
+        if (!p.overdueEta || overdueEta < p.overdueEta) p.overdueEta = overdueEta;
+        line.labelResults.push({ key, need, allocated: 0, shortage: need, unverified: false, viaPo: true, incomingQty: 0, incomingCovered: false, eta: null, overduePoQty: need, overduePoEta: overdueEta, poDoc: pending[0].docNo });
+      } else {
+        const etaUnknown = pending.some(po => !po.eta);
+        const eta = etaUnknown ? null : pending.reduce((m, po) => maxYmd(m, po.eta), null);
+        p.shortage = round4(p.shortage + need);
+        p.incomingOpen = round4(p.incomingOpen + need);
+        p.incomingUsed = round4(p.incomingUsed + need);
+        if (eta && (!p.labelNextEta || eta < p.labelNextEta)) p.labelNextEta = eta;
+        line.labelResults.push({ key, need, allocated: 0, shortage: need, unverified: false, viaPo: true, incomingQty: need, incomingCovered: true, eta, etaUnknown, overduePoQty: 0, overduePoEta: null, poDoc: pending[0].docNo });
+      }
+    }
+  }
+
   // ── Buckets ──
   const out = [];
   const bucketCounts = Object.fromEntries(BUCKETS.map(b => [b, 0]));
   // An overdue line from before the chosen range is shown only when the line itself has a recipe.
   const shown = l => l.inRange && !(l.overdueExtra && !l.hasRecipe);
   for (const line of [...lines.values()].filter(shown).sort(compareByDue)) {
-    const shortRes = line.results.filter(r => r.shortage > EPS);
+    const allResults = line.results.concat(line.labelResults);
+    const shortRes = allResults.filter(r => r.shortage > EPS);
     let readyDate = null;
     if (!line.isDone && line.hasRecipe) {
       if (shortRes.length === 0) readyDate = today;
@@ -247,6 +312,9 @@ function buildMaterialForecast(input, options) {
       ordLineNo: line.ordLineNo,
       itemNo: line.itemNo,
       custCode: line.custCode,
+      shipTo: line.shipTo,
+      custItem: line.custItem,
+      custItemExact: line.custItemExact,
       proFac: line.proFac,
       itemQty: line.itemQty,
       finishQty: line.finishQty,
@@ -263,16 +331,18 @@ function buildMaterialForecast(input, options) {
       hasPackaging: line.hasPackaging,
       readyDate,
       shortParts: shortRes.length,
-      unverifiedParts: line.results.filter(r => r.unverified).length,
-      parts: line.results.map(r => {
+      unverifiedParts: allResults.filter(r => r.unverified).length,
+      parts: allResults.map(r => {
         const p = parts.get(r.key);
         return {
           kind: p.kind, code: p.code, desc: p.desc, unit: p.unit,
           need: r.need, allocated: r.allocated, shortage: r.shortage,
           incomingQty: r.incomingQty || 0, incomingCovered: !!r.incomingCovered, eta: r.eta || null,
-          overduePoQty: r.shortage > EPS ? p.incomingOverdue : 0,
-          overduePoEta: r.shortage > EPS ? p.overdueEta : null,
-          unverified: r.unverified, baselineReason: p.baselineReason,
+          // a label's overdue PO belongs to this order; a finding's overdue POs are the part's
+          overduePoQty: r.viaPo ? (r.overduePoQty || 0) : (r.shortage > EPS ? p.incomingOverdue : 0),
+          overduePoEta: r.viaPo ? (r.overduePoEta || null) : (r.shortage > EPS ? p.overdueEta : null),
+          unverified: r.unverified, baselineReason: r.reason || p.baselineReason,
+          viaPo: !!r.viaPo, arrived: r.arrived || null, poDoc: r.poDoc || null,
         };
       }),
     });
@@ -286,8 +356,9 @@ function buildMaterialForecast(input, options) {
       openNeed: p.openNeed, allocated: p.allocated, shortage: p.shortage,
       incomingOpen: p.incomingOpen, incomingUsed: p.incomingUsed,
       incomingOverdue: p.incomingOverdue, overdueEta: p.overdueEta,
-      nextEta: (p.lots.find(l => l.eta) || {}).eta || null,
+      nextEta: p.viaPo ? p.labelNextEta : ((p.lots.find(l => l.eta) || {}).eta || null),
       lineCount: p.lineCount,
+      viaPo: p.viaPo, noPoLines: p.noPoLines,
     }))
     .sort((a, b) => (b.shortage - a.shortage) || a.kind.localeCompare(b.kind) || a.code.localeCompare(b.code));
 
