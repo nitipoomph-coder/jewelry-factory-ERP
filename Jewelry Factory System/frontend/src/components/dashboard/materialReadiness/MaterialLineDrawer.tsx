@@ -6,7 +6,7 @@ import type { MaterialFilterBasis, MaterialLine, MaterialLinePart } from '../../
 import { fittingPhotoUrl, psPhotoUrl } from '../../../utils/photoUrl';
 import { MaterialItemPhoto } from './MaterialItemPhoto';
 import { MaterialPhotoLightbox, type LightboxPhoto } from './MaterialPhotoLightbox';
-import { daysLeftText, dueMargin, fmtDate, fmtDateShort, fmtQty, lacksPackagingRecord, NO_PACKAGING_RECORD_HINT, waitsOnOverduePo } from './materialFormat';
+import { daysLeftText, dueMargin, fmtDate, fmtDateShort, fmtQty, lacksPackagingRecord, NO_PACKAGING_RECORD_HINT, NOT_IN_PK_HINT, packagingNotInPk, waitsOnOverduePo } from './materialFormat';
 
 interface MaterialLineDrawerProps {
   line: MaterialLine;
@@ -194,6 +194,11 @@ export function MaterialLineDrawer({ line, today, basis, showPackaging, onClose 
           {showPackaging && lacksPackagingRecord(line) && (
             <p className="m-0 text-[length:var(--erp-text-dense)]" style={{ color: MATERIAL_TONE_COLOR.warn }}>
               <strong>Packaging: no record.</strong> {NO_PACKAGING_RECORD_HINT}
+            </p>
+          )}
+          {showPackaging && packagingNotInPk(line) && (
+            <p className="m-0 text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">
+              <strong>Packaging: not in PK.</strong> {NOT_IN_PK_HINT}
             </p>
           )}
         </div>

@@ -1,4 +1,5 @@
 import type { MaterialFilterBasis, MaterialLine, MaterialLinePart, MaterialPart } from '../../../types/materialForecast';
+import { PK_ORDER_PREFIXES } from '../../../config/materialBuckets';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -92,14 +93,31 @@ export function partListStatus(p: MaterialPart): { text: string; title?: string;
 }
 
 /**
- * Why a line has no packaging status: PK holds no packaging need for it. That can mean "none needed" or "never keyed";
- * the data cannot tell which (checked 2026-12-09), so the page says "no record" and never "ready" for it.
+ * What PK says about a line's packaging (only meaningful when packaging is read):
+ * - recorded: PK has need rows for the line
+ * - missing: a customer order (BBC) with no rows. A data gap: ask the packing department. Never shown as "ready".
+ * - notUsed: another order type with no rows. PK is not used for these types, so nothing is expected.
+ * - done: the line has started or finished, so packaging no longer matters
  */
-export const NO_PACKAGING_RECORD_HINT = 'No packaging need is recorded in PK for this order line. It may need none, or it was never keyed: the system cannot tell.';
+export type PackagingRecordStatus = 'recorded' | 'missing' | 'notUsed' | 'done';
 
-/** A line whose packaging is unknown: not finished, and PK has no need rows for it (only meaningful when packaging is read) */
-export function lacksPackagingRecord(line: Pick<MaterialLine, 'hasPackaging' | 'bucket'>): boolean {
-  return !line.hasPackaging && line.bucket !== 'done';
+export function packagingRecordStatus(line: Pick<MaterialLine, 'hasPackaging' | 'bucket' | 'ordNo'>): PackagingRecordStatus {
+  if (line.bucket === 'done') return 'done';
+  if (line.hasPackaging) return 'recorded';
+  return PK_ORDER_PREFIXES.includes(line.ordNo.slice(0, 3)) ? 'missing' : 'notUsed';
+}
+
+export const NO_PACKAGING_RECORD_HINT = 'PK has no packaging need for this customer order line yet. Packaging is not checked: ask the packing department whether it has been keyed.';
+export const NOT_IN_PK_HINT = 'PK does not hold packaging need for this order type (only customer orders, BBC), so packaging is not checked.';
+
+/** A customer-order line whose packaging need is missing in PK: the one to chase */
+export function lacksPackagingRecord(line: Pick<MaterialLine, 'hasPackaging' | 'bucket' | 'ordNo'>): boolean {
+  return packagingRecordStatus(line) === 'missing';
+}
+
+/** A line of an order type PK is not used for: packaging is not expected to be recorded */
+export function packagingNotInPk(line: Pick<MaterialLine, 'hasPackaging' | 'bucket' | 'ordNo'>): boolean {
+  return packagingRecordStatus(line) === 'notUsed';
 }
 
 /** Name of the due date the page is using: "Factory due" or "Customer due" */

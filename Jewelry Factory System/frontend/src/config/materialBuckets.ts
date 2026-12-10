@@ -39,6 +39,13 @@ export const TABLE_PAGE_SIZE = 100;
 /** Parts view rows drawn before "Show more": each row has a part photo, so keep it near the 50-photo cap */
 export const PARTS_PAGE_SIZE = 50;
 
+/**
+ * Order types (first 3 letters of OrdNo) that PK holds packaging need rows for. Measured 2026-12-10 on open lines:
+ * BBC 424 of 4,239 have rows; BBQ, BBX, BBT, LBS, BBS, BBK, BBA, BBR, LBC, LBT have none at all (0 of ~1,000).
+ * A BBC line with no rows is a data gap to chase; any other type with no rows is expected.
+ */
+export const PK_ORDER_PREFIXES: readonly string[] = ['BBC'];
+
 export const NEAR_DUE_DEFAULT_DAYS = 30;
 
 /**

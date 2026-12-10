@@ -29,7 +29,7 @@ import { MaterialLineDrawer } from './MaterialLineDrawer';
 import { MaterialReadinessSkeleton } from './MaterialReadinessSkeleton';
 import { MaterialTable } from './MaterialTable';
 import { MaterialTimeline } from './MaterialTimeline';
-import { addDaysYmd, dueLabel, dueMargin, fmtQty, isOpenOverdue, lacksPackagingRecord, localYmd, remainingQty } from './materialFormat';
+import { addDaysYmd, dueLabel, dueMargin, fmtQty, isOpenOverdue, lacksPackagingRecord, localYmd, packagingNotInPk, remainingQty } from './materialFormat';
 
 type ViewMode = 'board' | 'timeline' | 'table' | 'parts';
 
@@ -190,7 +190,9 @@ export function MaterialReadinessDashboard() {
     if (data.notes.packagingApproximate) notes.push('Packaging figures are approximate.');
     if (showPackaging) {
       const noRecord = lines.filter(lacksPackagingRecord).length;
-      if (noRecord > 0) notes.push(`${fmtQty(noRecord)} lines have no packaging need recorded in PK, so their packaging is not checked.`);
+      if (noRecord > 0) notes.push(`${fmtQty(noRecord)} customer order lines (BBC) have no packaging need in PK yet, so their packaging is not checked.`);
+      const notInPk = lines.filter(packagingNotInPk).length;
+      if (notInPk > 0) notes.push(`${fmtQty(notInPk)} lines are other order types (sample, extra, return and so on): PK is not used for them, so their packaging is not checked.`);
     }
   }
 
