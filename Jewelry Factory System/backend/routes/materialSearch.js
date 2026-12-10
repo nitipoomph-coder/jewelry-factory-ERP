@@ -16,9 +16,10 @@ const router = express.Router();
 const { getPool, sql } = require('../db');
 const { queryWithDeadlockRetry } = require('../utils/deadlockRetry');
 const {
-  INV, COST, MIN_QUERY_LENGTH, SEARCH_LIMIT,
-  trim, num, ymdOf, round2, likePrefix, cleanCode, fail, loadPackagingNames,
+  INV, MIN_QUERY_LENGTH, SEARCH_LIMIT,
+  trim, num, ymdOf, round2, likePrefix, cleanCode, fail,
 } = require('../services/materialSearchShared');
+const { loadStandard, loadStandardOfItem } = require('../services/packagingStandard');
 const parts = require('./materialSearchPartsPo');
 
 const ITEM_ORDER_CAP = 2000; // order lines read for one item (newest first)
@@ -115,20 +116,14 @@ router.get('/item', async (req, res) => {
       WHERE RTRIM(r.ItemNo) = @item AND ISNULL(r.OrdNo, '') <> '' AND ISNULL(r.GoodCode, '') <> ''
       GROUP BY RTRIM(r.GoodCode)
       ORDER BY RTRIM(r.GoodCode)`;
-    // Standard packaging list (Item Cost program): per ship-to, one code per slot
-    const stdSql = `
-      SELECT RTRIM(p.CustMultiAddr) AS ShipTo, RTRIM(p.ItemCust) AS ItemCust, RTRIM(p.Part_no) AS Slot, RTRIM(p.PackCode) AS PackCode
-      FROM ${COST}Item_Package p WITH (NOLOCK)
-      WHERE RTRIM(p.GoodCode) = @item
-      ORDER BY RTRIM(p.CustMultiAddr), RTRIM(p.Part_no)`;
 
-    const [linesRes, fdRes, pkRes, stdRes] = await Promise.all([
+    const [linesRes, fdRes, pkRes, standard] = await Promise.all([
       queryWithDeadlockRetry(withItem, linesSql, 'material-search item lines'),
       queryWithDeadlockRetry(withItem, fdSql, 'material-search item findings'),
       queryWithDeadlockRetry(withItem, pkSql, 'material-search item pk'),
-      queryWithDeadlockRetry(withItem, stdSql, 'material-search item standard'),
+      // Standard packaging list (Item Cost program): per ship-to, one code per slot, with stock (docs section 21)
+      loadStandardOfItem(pool, itemNo),
     ]);
-    const pkNames = await loadPackagingNames(pool, stdRes.recordset.map(r => r.PackCode));
 
     const truncated = linesRes.recordset.length > ITEM_ORDER_CAP;
     const rows = linesRes.recordset.slice(0, ITEM_ORDER_CAP);
@@ -166,14 +161,6 @@ router.get('/item', async (req, res) => {
       }))
       .sort((a, b) => b.qty - a.qty || a.shipTo.localeCompare(b.shipTo));
 
-    // Standard packaging grouped by ship-to
-    const stdMap = new Map();
-    for (const r of stdRes.recordset) {
-      const key = r.ShipTo || '';
-      if (!stdMap.has(key)) stdMap.set(key, { shipTo: key, itemCust: r.ItemCust || '', slots: [] });
-      stdMap.get(key).slots.push({ slot: r.Slot, code: r.PackCode, desc: pkNames.get(r.PackCode) || '' });
-    }
-
     console.log(`[MATERIAL SEARCH] item=${itemNo} → ${orders.length} lines, ${fdRes.recordset.length} findings in ${Date.now() - t0} ms`);
     res.json({
       ok: true,
@@ -189,7 +176,7 @@ router.get('/item', async (req, res) => {
           perPiece: num(r.ItemQty) > 0 ? num(r.FindingQty) / num(r.ItemQty) : null,
         })),
         pkPerOrder: pkRes.recordset.map(r => ({ code: r.GoodCode, desc: r.GoodDesc || '', orders: num(r.Orders) })),
-        standard: [...stdMap.values()],
+        standard,
       },
     });
   } catch (err) {
@@ -259,6 +246,13 @@ router.get('/order', async (req, res) => {
     for (const r of pkRes.recordset) {
       const line = byLine.get(num(r.OrdLineNo)) || firstByItem.get(r.ItemNo);
       if (line) line.packaging.push({ code: r.GoodCode, desc: r.GoodDesc || '', qty: num(r.GoodQty) });
+    }
+
+    // Standard packaging list of each line's item for this order's ship-to (reference only, no quantity)
+    const standard = await loadStandard(pool, lines.map(l => ({ itemNo: l.itemNo, shipTo: head.ShipTo })));
+    for (const l of lines) {
+      const s = standard.get(`${l.itemNo}|${head.ShipTo || ''}`);
+      l.standard = s ? s.slots : [];
     }
 
     const priced = lines.filter(l => l.price != null && l.price > 0);

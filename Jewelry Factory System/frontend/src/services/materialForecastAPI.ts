@@ -1,5 +1,5 @@
 import { fetchWithAuth } from '../utils/fetchWithAuth';
-import type { MaterialForecastData, MaterialForecastParams } from '../types/materialForecast';
+import type { MaterialForecastData, MaterialForecastParams, PackagingStandard } from '../types/materialForecast';
 
 /**
  * Material Readiness: open order lines bucketed by findings (FD) and packaging (PK) availability.
@@ -26,6 +26,29 @@ export async function fetchMaterialForecast(
   }
   if (!res.ok || !json.ok || !json.data) {
     throw new Error(json.error || `Material Readiness request failed (${res.status})`);
+  }
+  return json.data;
+}
+
+/**
+ * Standard packaging list of one order line's item and ship-to (reference only: the list has no quantity per piece).
+ * Loaded when a line drawer opens.
+ */
+export async function fetchPackagingStandard(
+  itemNo: string,
+  shipTo: string,
+  signal?: AbortSignal,
+): Promise<PackagingStandard> {
+  const qs = new URLSearchParams({ itemNo, shipTo });
+  const res = await fetchWithAuth(`/api/material-forecast/standard?${qs.toString()}`, { signal });
+  let json: { ok?: boolean; data?: PackagingStandard; error?: string } = {};
+  try {
+    json = await res.json();
+  } catch {
+    // non-JSON body: fall through to the generic error below
+  }
+  if (!res.ok || !json.ok || !json.data) {
+    throw new Error(json.error || `Standard packaging request failed (${res.status})`);
   }
   return json.data;
 }

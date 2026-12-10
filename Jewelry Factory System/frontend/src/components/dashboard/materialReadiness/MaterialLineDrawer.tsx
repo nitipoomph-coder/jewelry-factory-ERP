@@ -6,6 +6,7 @@ import type { MaterialFilterBasis, MaterialLine, MaterialLinePart } from '../../
 import { fittingPhotoUrl, psPhotoUrl } from '../../../utils/photoUrl';
 import { MaterialItemPhoto } from './MaterialItemPhoto';
 import { MaterialPhotoLightbox, type LightboxPhoto } from './MaterialPhotoLightbox';
+import { MaterialStandardSection } from './MaterialStandardSection';
 import { baselineWhy, customerGroupLabel, daysLeftText, dueMargin, fmtDate, fmtDateShort, fmtQty, lacksPackagingRecord, NO_PACKAGING_RECORD_HINT, NOT_IN_PK_HINT, packagingNotInPk, waitsOnOverduePo } from './materialFormat';
 
 interface MaterialLineDrawerProps {
@@ -227,6 +228,8 @@ export function MaterialLineDrawer({ line, today, basis, showPackaging, onClose 
               <strong>Packaging: not in PK.</strong> {NOT_IN_PK_HINT}
             </p>
           )}
+
+          {showPackaging && <MaterialStandardSection itemNo={line.itemNo} shipTo={line.shipTo ?? ''} />}
         </div>
       </aside>
 

@@ -80,7 +80,7 @@ gemstone-lifecycle-management/
     │       │   │   │   ├── ProductionSummaryTable.tsx   # Data table for production output
     │       │   │   │   ├── ProductionSummaryToolbar.tsx # Toolbar component
     │       │   │   │   └── ProductionDashboardSkeleton.tsx # Loading skeleton
-    │       │   │   ├── materialReadiness/       # Material Readiness (Board, Timeline, Table, line drawer, skeleton, photo, format helpers)
+    │       │   │   ├── materialReadiness/       # Material Readiness (Board, Timeline, Table, line drawer, standard packaging list, skeleton, photo, format helpers)
     │       │   │   ├── productionForecast/
     │       │   │   │   ├── ProductionForecastChart.tsx  # ComposedChart for forecast
     │       │   │   │   ├── ProductionForecastDashboard.tsx # Dashboard wrapper
@@ -229,7 +229,7 @@ gemstone-lifecycle-management/
         │   ├── orderVolumeSummary.js  # /api/dashboard/sales-orders — Order List
         │   ├── productionSummary.js   # /api/production-summary — Production Summary (year/week/month/daily, holidays)
         │   ├── productionForecast.js  # /api/production-forecast — Production Forecast
-        │   ├── materialForecast.js    # /api/material-forecast — Material Readiness (FD findings + PK packaging vs due date, admin)
+        │   ├── materialForecast.js    # /api/material-forecast — Material Readiness (FD findings + PK packaging vs due date; /standard = standard packaging of a line, admin)
         │   ├── materialSearch.js      # /api/material-search — search box, item and order lookup with quantity, price, ship-to (admin)
         │   ├── materialSearchPartsPo.js # /api/material-search/part and /po — part and purchase order lookup (admin)
         │   ├── orderTracking.js       # /api/order-tracking — FBE Order Tracker (/suggest, /track)
