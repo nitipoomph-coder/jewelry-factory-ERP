@@ -543,3 +543,34 @@ the filter bar (stored per user, default: no limit). It becomes a per-department
 
 **Rules:** never use `OrdHD.FinishDate`, `FPackDate` or other `F...Date` columns to measure durations or lateness.
 Never claim "orders are usually late by N days" from these columns.
+
+## 18. Search page (item / part / order / PO) with quantity, price and details (user request 2026-12-10)
+
+**Decided 2026-12-10 (grill session, all answered "yes" to the recommendations):** one box, any code, results grouped (Item / Part / Order / PO) with counts; own menu item `material-search` ("Search", Production group, admin only); prices stay in each document's own currency and are never converted or added across currencies; starts-with match, minimum 3 characters; all orders (open and closed), newest first; FD and PK purchase orders both; details open in a right drawer and items and orders link to each other. Built in two rounds, tested by the user between them.
+
+**Round 1 built (Item + Order):** `GET /api/material-search?q=` (items and orders that start with the text, 20 per group), `/item?itemNo=` (order lines newest first with a cap of 2,000, summary per customer and ship-to with quantity, price range and amount per currency, findings used with quantity per piece, standard packaging from `Item_Package` per ship-to, PK per-order codes) and `/order?ordNo=` (header, lines, findings and packaging need per line). Files: `backend/routes/materialSearch.js`, `frontend/src/components/dashboard/materialSearch/` (`MaterialSearch.tsx`, `SearchDetailDrawer.tsx`, `searchFormat.ts`), `services/materialSearchAPI.ts`, `types/materialSearch.ts`, `pages/MaterialSearchPage.tsx`. Measured on live data: search 0.2 to 0.3 s, item detail 0.35 s (BES36780F, 14 lines), order detail 0.05 s. The order drawer lists the need per line; it does not reuse the readiness line drawer (that one needs the allocation result), so no ready or short status is shown there.
+
+**Round 2 (not built): Part (findings and packaging) and PO (FD and PK).** Check the PO price columns on real values first.
+
+(Original request and data map below.)
+
+Goal: one place to type a code and see everything related, with quantity, price and details (customer, ship-to, and so on).
+Not designed yet; the questions below must be answered first (grill session). Read-only rule applies.
+
+Searches wanted:
+- **Item**: which parts (findings) and packaging it uses; which open orders have it, with customer and ship-to.
+- **Part / packaging code**: stock balance, open need by order, open POs (qty, date, supplier), price.
+- **Order**: its lines, parts per line, packaging, customer, ship-to, due dates, prices.
+- **PO** (spare-part and packaging purchase documents): lines, supplier, qty, arrival, price.
+
+Where the data is (checked 2026-12-10, columns only, values not yet validated):
+
+| Need | Source |
+|---|---|
+| Order price, currency, ship-to, customer | `OrdDT.ItemPrice`, `OrdDT.ItemExchPrice`, `OrdHD.CurrCode`, `OrdHD.CustCode`, `OrdHD.CustMultiAddr` |
+| Part price (purchase) | `FDPurStockDT.PricePerUnit`, `PriceUnit`, `CurrCode`, `TotalAmount`; received price `FDInStockDT.PricePerUnit`, `CurrPrice`; standard price `CostDB.Fitting_Code.Supp_UnitPrice`, `Supp_Curr` |
+| Packaging price | `PKPurStockDT.GoodPrice`, `GoodExchPrice`; currency in `PKPurStockHD.CurrCode` |
+| Item to packaging standard | `CostDB.Item_Package` (388 of 2,721 open items) |
+| Item to findings | no standard list found; only per-order need rows (`FDOrdStockDT`) |
+
+Known limits to state on the page: packaging per order exists for labels only; "item uses X" for findings comes from past or open orders, not a standard recipe.

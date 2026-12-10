@@ -458,6 +458,9 @@ class AuditService {
     } else if (originalUrl.includes('/api/production-forecast')) {
       actionDesc = `Fetching Production Forecast`;
       actionType = 'chart';
+    } else if (originalUrl.includes('/api/material-search')) {
+      actionDesc = `Searching item or order`;
+      actionType = 'chart';
     } else if (originalUrl.includes('/api/material-forecast')) {
       actionDesc = `Fetching Material Readiness`;
       actionType = 'chart';

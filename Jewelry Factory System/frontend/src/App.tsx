@@ -16,6 +16,7 @@ import TopOrdersGalleryPage from './pages/TopOrdersGalleryPage';
 import ProductionSummaryPage from './pages/ProductionSummaryPage';
 import ProductionForecastPage from './pages/ProductionForecastPage';
 import MaterialReadinessPage from './pages/MaterialReadinessPage';
+import MaterialSearchPage from './pages/MaterialSearchPage';
 import FBEOrderTrackPage from './pages/FBEOrderTrackPage';
 import ProcurementDocPage from './pages/document/ProcurementDocPage';
 import RequisitionDocPage from './pages/document/RequisitionDocPage';
@@ -122,6 +123,7 @@ export default function App() {
             <Route path="/dashboard/production-summary" element={<ProductionSummaryPage />} />
             <Route path="/dashboard/production-forecast" element={<ProductionForecastPage />} />
             <Route path="/dashboard/material-readiness" element={<MaterialReadinessPage />} />
+            <Route path="/dashboard/material-search" element={<MaterialSearchPage />} />
             <Route path="/dashboard/fbe-order-track" element={<FBEOrderTrackPage />} />
             <Route path="/procurement/purchase" element={<ProcurementDocPage />} />
             <Route path="/procurement/receive" element={<ProcurementDocPage />} />
