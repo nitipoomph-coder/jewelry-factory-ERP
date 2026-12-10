@@ -6,6 +6,7 @@ import { searchMaterial } from '../../../services/materialSearchAPI';
 import type { SearchResult } from '../../../types/materialSearch';
 import { fmtDate, fmtQty } from '../materialReadiness/materialFormat';
 import { MaterialItemPhoto } from '../materialReadiness/MaterialItemPhoto';
+import { cleanText } from './searchFormat';
 import { SearchDetailDrawer, type DetailRef } from './SearchDetailDrawer';
 
 const MIN_CHARS = 3;
@@ -53,7 +54,7 @@ export function MaterialSearch() {
   const error = active && res.term === term ? res.error : null;
 
   const open = (ref: DetailRef) => setStack([ref]);
-  const empty = result !== null && result.items.length === 0 && result.orders.length === 0;
+  const empty = result !== null && result.items.length === 0 && result.orders.length === 0 && result.parts.length === 0 && result.pos.length === 0;
 
   return (
     <div className="erp-page-container flex flex-col h-full bg-[var(--color-ui-canvas)]">
@@ -69,8 +70,8 @@ export function MaterialSearch() {
                 type="search"
                 value={text}
                 onChange={e => setText(e.target.value)}
-                placeholder="Item number or order number (type at least 3 characters)"
-                aria-label="Search item number or order number"
+                placeholder="Item, order, part code or PO number (at least 3 characters)"
+                aria-label="Search item, order, part code or PO number"
                 className={FIELD_CLASS}
               />
             </div>
@@ -88,8 +89,8 @@ export function MaterialSearch() {
 
         {term.length < MIN_CHARS && !error && (
           <p className="m-0 text-[var(--color-text-secondary)]">
-            Type the start of an item number (for example BES3678) or an order number (for example BBC26162).
-            The results show quantity, price, customer and ship-to. Prices stay in each order&apos;s own currency.
+            Type the start of an item (BES3678), an order (BBC26162), a part code (FB-EA004 or PKC01-16) or a PO number (FDP2612 or PPC2612).
+            The results show quantity, price, customer and ship-to. Prices stay in each document&apos;s own currency.
           </p>
         )}
 
@@ -114,6 +115,47 @@ export function MaterialSearch() {
                 ))}
               </ul>
               {result.itemsMore && <p className="m-0 mt-1 text-[var(--color-text-tertiary)]">More items match. Type more of the number to narrow the list.</p>}
+            </section>
+          )}
+
+          {result && result.parts.length > 0 && (
+            <section aria-label="Parts">
+              <h2 className="m-0 mb-1 text-[length:var(--erp-text-section)] font-bold text-[var(--color-text-primary)]">
+                Parts <span className="font-normal text-[var(--color-text-tertiary)]">{result.parts.length}{result.partsMore ? '+' : ''}</span>
+              </h2>
+              <ul className="m-0 p-0 list-none">
+                {result.parts.map(p => (
+                  <li key={p.code}>
+                    <button type="button" className={ROW_BUTTON} onClick={() => open({ kind: 'part', id: p.code })}>
+                      {p.kind === 'finding' && <MaterialItemPhoto partCode={p.code} size={45} />}
+                      <span className="font-bold text-[var(--color-text-primary)] min-w-[110px]">{p.code}</span>
+                      <span className="text-[var(--color-text-secondary)] truncate">{cleanText(p.desc)}</span>
+                      <span className="ml-auto whitespace-nowrap text-[var(--color-text-tertiary)]">{p.kind === 'finding' ? 'Findings' : 'Packaging'}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {result.partsMore && <p className="m-0 mt-1 text-[var(--color-text-tertiary)]">More parts match. Type more of the code to narrow the list.</p>}
+            </section>
+          )}
+
+          {result && result.pos.length > 0 && (
+            <section aria-label="Purchase orders">
+              <h2 className="m-0 mb-1 text-[length:var(--erp-text-section)] font-bold text-[var(--color-text-primary)]">
+                Purchase orders <span className="font-normal text-[var(--color-text-tertiary)]">{result.pos.length}{result.posMore ? '+' : ''}</span>
+              </h2>
+              <ul className="m-0 p-0 list-none">
+                {result.pos.map(p => (
+                  <li key={`${p.system}|${p.docuNo}`}>
+                    <button type="button" className={ROW_BUTTON} onClick={() => open({ kind: 'po', id: p.docuNo })}>
+                      <span className="font-bold text-[var(--color-text-primary)] min-w-[130px]">{p.docuNo}</span>
+                      <span className="text-[var(--color-text-secondary)] truncate">{p.system === 'FD' ? 'Findings' : 'Packaging'} · {p.party || '—'}</span>
+                      <span className="ml-auto whitespace-nowrap text-[var(--color-text-tertiary)]">{p.status} · {fmtDate(p.date)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {result.posMore && <p className="m-0 mt-1 text-[var(--color-text-tertiary)]">More purchase orders match. Type more of the number to narrow the list.</p>}
             </section>
           )}
 
