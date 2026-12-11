@@ -48,17 +48,6 @@ function addDays(ymd, days) {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
-/** ETA columns in FDPendingTrack are free text. Accepts YYYY-MM-DD and DD/MM/YYYY; anything else → null. */
-function parseLooseDate(text) {
-  const s = trim(text);
-  if (!s) return null;
-  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
-  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-  return null;
-}
-
 const ORDER_LINE_COLUMNS = `
   RTRIM(h.OrdNo) AS OrdNo, d.OrdLineNo, RTRIM(d.ItemNo) AS ItemNo,
   ISNULL(d.ItemQty, 0) AS ItemQty, ISNULL(d.FinishQty, 0) AS FinishQty,
@@ -255,9 +244,10 @@ router.get('/', async (req, res) => {
     ];
 
     const fdIncoming = fdIncRes.recordset.map(r => {
-      let eta = parseLooseDate(r.EstArrivalCLLDate);
+      // ETA columns in FDPendingTrack are free text; the same reader as packaging (YYYY-MM-DD, DD/MM/YYYY, DD/MM/YY), docs section 19
+      let eta = trackingDate(r.EstArrivalCLLDate);
       let etaSource = eta ? 'tracking' : null;
-      if (!eta) { eta = parseLooseDate(r.ETA); if (eta) etaSource = 'tracking'; }
+      if (!eta) { eta = trackingDate(r.ETA); if (eta) etaSource = 'tracking'; }
       if (!eta && ymdOf(r.FidDueDate)) { eta = ymdOf(r.FidDueDate); etaSource = 'dueDate'; }
       if (!eta && ymdOf(r.DocuDate)) { eta = addDays(ymdOf(r.DocuDate), num(r.LeadDays) || DEFAULT_LEAD_DAYS); etaSource = 'leadTime'; }
       // POs bought in pairs (POUnit PR) for a part stocked in pieces (FidUnit PC): 1 pair = 2 pieces.
