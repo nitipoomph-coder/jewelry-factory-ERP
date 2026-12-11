@@ -1,5 +1,6 @@
 import { formatDateDDMMYYYY } from '../../utils/dateUtils';
 import { useState, useEffect } from 'react';
+import { useTopbarRefresh } from '../../hooks/useTopbarRefresh';
 import { useLocation } from 'react-router-dom';
 import DocumentLayout from '../../components/layout/DocumentLayout';
 import type { DocListItem, BreadcrumbItem } from '../../components/layout/DocumentLayout';
@@ -37,10 +38,12 @@ function SampleDocWorkspace({ docType }: { docType: string }) {
   const [totalPages, setTotalPages] = useState(1);
   const [search, setSearch] = useState('');
 
+  const [listRefreshVersion, setListRefreshVersion] = useState(0);
+  const [detailRefreshVersion, setDetailRefreshVersion] = useState(0);
   const [loadedListKey, setLoadedListKey] = useState('');
   const [loadedDetailNo, setLoadedDetailNo] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const listKey = `${docType}:${page}:${search}`;
+  const listKey = `${docType}:${page}:${search}:${listRefreshVersion}`;
   const loading = loadedListKey !== listKey;
   const detailLoading = Boolean(selectedDocNo && loadedDetailNo !== selectedDocNo);
 
@@ -93,9 +96,16 @@ function SampleDocWorkspace({ docType }: { docType: string }) {
         setLoadedDetailNo(selectedDocNo);
       });
     return () => { cancelled = true; };
-  }, [selectedDocNo]);
+  }, [selectedDocNo, detailRefreshVersion]);
 
   const handleSelectDoc = (docNo: string) => setSelectedDocNo(docNo);
+
+  // Refresh lives in the Global Topbar: reloads the list and the open document
+  useTopbarRefresh(() => {
+    setLoadedDetailNo('');
+    setDetailRefreshVersion(v => v + 1);
+    setListRefreshVersion(v => v + 1);
+  }, loading || detailLoading);
 
   function handleClear() {
     setSelectedDocNo('');

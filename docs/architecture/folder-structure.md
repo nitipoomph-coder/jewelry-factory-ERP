@@ -166,6 +166,7 @@ gemstone-lifecycle-management/
     │       ├── hooks/
     │       │   ├── useCctvAuditForm.ts          # CCTV audit form state (localStorage + import/export + holidays)
     │       │   ├── useColumnWidths.ts           # User-resizable table columns, saved per user (Order List, PO Tracker, Order Detail lines)
+    │       │   ├── useTopbarRefresh.tsx         # Standard Refresh button in the Global Topbar (Material Readiness/Search, admin pages, document pages)
     │       │   ├── usePeriodSetup.ts            # ⭐ Centralized period filter state management
     │       │   ├── useCustomerSalesData.ts      # Customer sales data hook
     │       │   ├── useCustomerReportData.ts     # Customer report data hook

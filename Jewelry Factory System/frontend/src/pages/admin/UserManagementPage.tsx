@@ -15,6 +15,7 @@ import {
 import { useToast } from '../../contexts/ToastContext';
 import UserAccessDrawer from '../../components/admin/UserAccessDrawer';
 import { getErrorMessage } from '../../utils/errors';
+import { useTopbarRefresh } from '../../hooks/useTopbarRefresh';
 
 export default function UserManagementPage() {
   const { showToast } = useToast();
@@ -58,6 +59,9 @@ export default function UserManagementPage() {
     else setIsRefreshing(true);
     await loadUsers();
   };
+
+  // Refresh lives in the Global Topbar
+  useTopbarRefresh(() => fetchUsers(true), isRefreshing || isLoading);
 
   useEffect(() => {
     loadUsers();
@@ -115,19 +119,6 @@ export default function UserManagementPage() {
             </div>
           </div>
 
-          {/* Action Buttons */}
-          <div className="flex items-center gap-2 self-start md:self-auto">
-            <button
-              type="button"
-              onClick={() => fetchUsers(true)}
-              disabled={isRefreshing}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--color-surface-1)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-primary)] transition-all cursor-pointer shadow-xs border-0 disabled:opacity-50"
-              title="Refresh directory from database"
-            >
-              <RefreshCw size={13} className={isRefreshing ? 'animate-spin text-fixed-indigo-400' : ''} />
-              <span>Refresh Directory</span>
-            </button>
-          </div>
         </div>
 
         {/* ─── Search & Role Filter Bar (Modern Clean) ───────────────────────────── */}

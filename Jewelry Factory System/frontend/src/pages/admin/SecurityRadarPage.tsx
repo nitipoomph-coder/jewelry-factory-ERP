@@ -29,6 +29,7 @@ import {
 import { adminAuditAPI, type ThreatSummary, type AuditEvent, type BannedIP } from '../../services/adminAuditAPI';
 import { useToast } from '../../contexts/ToastContext';
 import { getErrorMessage } from '../../utils/errors';
+import { useTopbarRefresh } from '../../hooks/useTopbarRefresh';
 
 export default function SecurityRadarPage() {
   const { showToast } = useToast();
@@ -80,6 +81,9 @@ export default function SecurityRadarPage() {
     else setIsRefreshing(true);
     await loadData();
   };
+
+  // Refresh lives in the Global Topbar
+  useTopbarRefresh(() => fetchData(true), isRefreshing || isLoading);
 
   useEffect(() => {
     loadData();
@@ -247,16 +251,6 @@ export default function SecurityRadarPage() {
             >
               <Radio size={13} className={autoRefresh ? 'animate-pulse text-fixed-emerald-500' : ''} />
               <span>{autoRefresh ? 'Live Sync (10s)' : 'Live Paused'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => fetchData(true)}
-              disabled={isRefreshing}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-fixed-slate-100 dark:bg-fixed-slate-800 hover:bg-fixed-slate-200 dark:hover:bg-fixed-slate-700 text-fixed-slate-800 dark:text-fixed-slate-200 transition-all cursor-pointer shadow-xs border-0 disabled:opacity-50"
-            >
-              <RefreshCw size={13} className={isRefreshing ? 'animate-spin text-fixed-indigo-500' : ''} />
-              <span>Refresh</span>
             </button>
           </div>
         </div>

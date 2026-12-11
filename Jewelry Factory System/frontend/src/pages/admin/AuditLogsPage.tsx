@@ -17,6 +17,7 @@ import {
 import { adminAuditAPI, type AuditEvent } from '../../services/adminAuditAPI';
 import { useToast } from '../../contexts/ToastContext';
 import { getErrorMessage } from '../../utils/errors';
+import { useTopbarRefresh } from '../../hooks/useTopbarRefresh';
 
 export default function AuditLogsPage() {
   const { showToast } = useToast();
@@ -80,6 +81,9 @@ export default function AuditLogsPage() {
       setIsLoading(false);
     }
   };
+
+  // Refresh lives in the Global Topbar (reloads the page that is open, with the current filters)
+  useTopbarRefresh(() => fetchLogs(page), isLoading);
 
   useEffect(() => {
     fetchLogs(1);
@@ -190,16 +194,6 @@ export default function AuditLogsPage() {
             >
               <Download size={13} />
               <span>Export CSV</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => fetchLogs(page)}
-              disabled={isLoading}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-fixed-slate-100 dark:bg-fixed-slate-800 hover:bg-fixed-slate-200 dark:hover:bg-fixed-slate-700 text-fixed-slate-800 dark:text-fixed-slate-200 transition-all cursor-pointer shadow-xs border-0 disabled:opacity-50"
-            >
-              <RefreshCw size={13} className={isLoading ? 'animate-spin text-fixed-indigo-500' : ''} />
-              <span>Refresh</span>
             </button>
 
             <button

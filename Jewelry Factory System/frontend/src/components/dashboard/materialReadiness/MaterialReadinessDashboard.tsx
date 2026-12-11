@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import PageHeader from '../../layout/PageHeader';
 import CustomSelect from '../../ui/CustomSelect';
 import { ErpButton, ErpSegmentedControl } from '../../ui/ErpButtons';
 import { BREADCRUMBS } from '../../../config/breadcrumbs';
+import { useTopbarRefresh } from '../../../hooks/useTopbarRefresh';
 import { ALL_GROUPS, getCustomerGroupId } from '../../../config/customerGroups';
 import {
   FD_ISSUE_NOTE_MAX_STARTED_SHARE,
@@ -109,6 +110,9 @@ export function MaterialReadinessDashboard() {
     run();
     return () => controller.abort();
   }, [dateFrom, dateTo, dateBasis, factory, material, nearDueDays, reloadTick]);
+
+  // Refresh lives in the Global Topbar, like the other dashboards
+  useTopbarRefresh(() => setReloadTick(t => t + 1), loading);
 
   const lines = useMemo(() => {
     if (!data) return [];
@@ -244,18 +248,6 @@ export function MaterialReadinessDashboard() {
           breadcrumb={BREADCRUMBS.MATERIAL_READINESS}
           contentLayout="dashboard-wide"
           bottomContent={filters}
-          rightContent={
-            <ErpButton
-              variant="secondary"
-              size="sm"
-              icon={<RefreshCw size={14} className={loading ? 'animate-spin' : ''} />}
-              onClick={() => setReloadTick(t => t + 1)}
-              disabled={loading}
-              aria-label="Refresh data"
-            >
-              Refresh
-            </ErpButton>
-          }
         />
       </div>
 
