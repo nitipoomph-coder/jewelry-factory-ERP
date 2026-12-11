@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import {
   Users,
-  RefreshCw,
   Radio,
   UserX,
   Shield,
@@ -30,6 +29,7 @@ import {
 import { adminAuditAPI, type ActiveSession } from '../../services/adminAuditAPI';
 import { useToast } from '../../contexts/ToastContext';
 import { getErrorMessage } from '../../utils/errors';
+import { useTopbarRefresh } from '../../hooks/useTopbarRefresh';
 
 function renderPageIcon(iconName?: string) {
   switch (iconName) {
@@ -121,6 +121,9 @@ export default function ActiveSessionsPage() {
     else setIsRefreshing(true);
     await loadSessions();
   };
+
+  // Refresh lives in the Global Topbar
+  useTopbarRefresh(() => fetchSessions(true), isRefreshing || isLoading);
 
   useEffect(() => {
     // Initial load from a callback (not synchronously in the effect body); cancelled if unmounted first
@@ -236,16 +239,6 @@ export default function ActiveSessionsPage() {
             >
               <Radio size={13} className={autoRefresh ? 'animate-pulse text-fixed-emerald-500' : ''} />
               <span>{autoRefresh ? 'Live Sync (10s)' : 'Paused'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => fetchSessions(true)}
-              disabled={isRefreshing}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-fixed-slate-100 dark:bg-fixed-slate-800 hover:bg-fixed-slate-200 dark:hover:bg-fixed-slate-700 text-fixed-slate-800 dark:text-fixed-slate-200 transition-all cursor-pointer shadow-xs border-0 disabled:opacity-50"
-            >
-              <RefreshCw size={13} className={isRefreshing ? 'animate-spin text-fixed-indigo-500' : ''} />
-              <span>Refresh</span>
             </button>
           </div>
         </div>

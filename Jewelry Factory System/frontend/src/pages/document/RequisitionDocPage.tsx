@@ -1,5 +1,6 @@
 import { formatDateDDMMYYYY } from '../../utils/dateUtils';
 import { useState, useEffect } from 'react';
+import { useTopbarRefresh } from '../../hooks/useTopbarRefresh';
 import { useLocation } from 'react-router-dom';
 import DocumentLayout from '../../components/layout/DocumentLayout';
 import type { DocListItem, BreadcrumbItem } from '../../components/layout/DocumentLayout';
@@ -44,6 +45,7 @@ function RequisitionDocWorkspace({ docType }: { docType: string }) {
   const [search, setSearch] = useState('');
 
   const [listRefreshVersion, setListRefreshVersion] = useState(0);
+  const [detailRefreshVersion, setDetailRefreshVersion] = useState(0);
   const [loadedListKey, setLoadedListKey] = useState('');
   const [loadedDetailNo, setLoadedDetailNo] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
@@ -89,6 +91,13 @@ function RequisitionDocWorkspace({ docType }: { docType: string }) {
 
   const loadDocList = () => setListRefreshVersion(version => version + 1);
 
+  // Refresh lives in the Global Topbar: reloads the list and the open document. Off while editing or creating, so a draft is never thrown away
+  useTopbarRefresh(() => {
+    setLoadedDetailNo('');
+    setDetailRefreshVersion(v => v + 1);
+    loadDocList();
+  }, loading || detailLoading, isEditing || (!selectedDocNo && docDetail !== null)); // also off while a new-document placeholder is shown
+
   useEffect(() => {
     if (!selectedDocNo) return;
     let cancelled = false;
@@ -106,7 +115,7 @@ function RequisitionDocWorkspace({ docType }: { docType: string }) {
         setLoadedDetailNo(selectedDocNo);
       });
     return () => { cancelled = true; };
-  }, [selectedDocNo]);
+  }, [selectedDocNo, detailRefreshVersion]);
 
   const handleSelectDoc = (docNo: string) => setSelectedDocNo(docNo);
 

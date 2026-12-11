@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Search } from 'lucide-react';
 import PageHeader from '../../layout/PageHeader';
 import { BREADCRUMBS } from '../../../config/breadcrumbs';
+import { useTopbarRefresh } from '../../../hooks/useTopbarRefresh';
 import { searchMaterial } from '../../../services/materialSearchAPI';
 import type { SearchResult } from '../../../types/materialSearch';
 import { fmtDate, fmtQty } from '../materialReadiness/materialFormat';
@@ -24,6 +25,7 @@ export function MaterialSearch() {
   const [term, setTerm] = useState('');
   const [res, setRes] = useState<{ term: string; result: SearchResult | null; error: string | null }>({ term: '', result: null, error: null });
   const [stack, setStack] = useState<DetailRef[]>([]);
+  const [reloadTick, setReloadTick] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -45,13 +47,19 @@ export function MaterialSearch() {
         if (!controller.signal.aborted) setRes({ term, result: null, error: e instanceof Error ? e.message : 'Search failed' });
       });
     return () => controller.abort();
-  }, [term]);
+  }, [term, reloadTick]);
 
   // Results of the last answered search stay on screen (dimmed) while the next one loads
   const active = term.length >= MIN_CHARS;
   const loading = active && res.term !== term;
   const result = active ? res.result : null;
   const error = active && res.term === term ? res.error : null;
+
+  // Refresh lives in the Global Topbar: runs the current search again (nothing to refresh before a search)
+  useTopbarRefresh(() => {
+    setRes(r => ({ ...r, term: '' })); // dims the results until the answer arrives
+    setReloadTick(t => t + 1);
+  }, loading, !active);
 
   const open = (ref: DetailRef) => setStack([ref]);
   const empty = result !== null && result.items.length === 0 && result.orders.length === 0 && result.parts.length === 0 && result.pos.length === 0;

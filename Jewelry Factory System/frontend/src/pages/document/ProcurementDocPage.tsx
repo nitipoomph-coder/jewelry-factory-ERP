@@ -1,6 +1,7 @@
 import { formatDateDDMMYYYY } from '../../utils/dateUtils';
 // color-lint-ignore-file: print-only output requires fixed black and white ink colors.
 import { useState, useEffect } from 'react';
+import { useTopbarRefresh } from '../../hooks/useTopbarRefresh';
 import { useLocation } from 'react-router-dom';
 import DocumentLayout from '../../components/layout/DocumentLayout';
 import { StonePOWorkspace } from '../../components/document/StonePOWorkspace';
@@ -46,6 +47,7 @@ function ProcurementDocWorkspace({ docType }: { docType: string }) {
   const [search, setSearch] = useState('');
 
   const [listRefreshVersion, setListRefreshVersion] = useState(0);
+  const [detailRefreshVersion, setDetailRefreshVersion] = useState(0);
   const [loadedListKey, setLoadedListKey] = useState('');
   const [loadedDetailNo, setLoadedDetailNo] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
@@ -103,7 +105,7 @@ function ProcurementDocWorkspace({ docType }: { docType: string }) {
         setLoadedDetailNo(selectedDocNo);
       });
     return () => { cancelled = true; };
-  }, [selectedDocNo]);
+  }, [selectedDocNo, detailRefreshVersion]);
 
   const handleSelectDoc = (docNo: string) => {
     setSelectedDocNo(docNo);
@@ -112,6 +114,13 @@ function ProcurementDocWorkspace({ docType }: { docType: string }) {
   };
 
   const loadDocList = () => setListRefreshVersion(version => version + 1);
+
+  // Refresh lives in the Global Topbar: reloads the list and the open document. Off while editing, so a draft is never thrown away
+  useTopbarRefresh(() => {
+    setLoadedDetailNo('');
+    setDetailRefreshVersion(v => v + 1);
+    loadDocList();
+  }, loading || detailLoading, isEditing);
 
   // ─── Handlers ───────────────────────────────
 
