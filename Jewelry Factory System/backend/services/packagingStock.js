@@ -35,17 +35,33 @@ function addDays(ymd, days) {
 /**
  * @param {object} pool
  * @param {string} today YYYY-MM-DD (server local date)
- * @returns {Promise<{asOf:string, recentDays:number, rows:Array, counts:object}>}
+ * @returns {Promise<{asOf:string, recentDays:number, rows:Array, noMinRows:Array, counts:object}>}
+ *   rows = codes with a minimum; noMinRows = active codes issued in the last RECENT_DAYS days that have NO minimum
+ *   (the page cannot watch them; the minimum is kept in the Item Cost program, so nothing is guessed here)
  */
 async function loadPackagingStock(pool, today) {
   const plain = () => pool.request();
+  const recentFrom = addDays(today, -RECENT_DAYS);
+  const poFrom = addDays(today, -PO_LOOKBACK_DAYS);
   const masterRes = await queryWithDeadlockRetry(plain, `
     SELECT RTRIM(m.PackCode) AS Code, RTRIM(m.Type) AS Type, RTRIM(m.PackDes) AS Descr, RTRIM(m.PackUnit) AS Unit,
       m.Min_Stock, RTRIM(m.Active) AS Active
     FROM ${COST}Packaging_MasterFile m WITH (NOLOCK)
     WHERE ISNULL(m.Min_Stock, 0) > 0 AND ISNULL(m.PackCode, '') <> ''`, 'packaging stock master');
-  const codes = masterRes.recordset.map(r => r.Code);
-  if (codes.length === 0) return { asOf: today, recentDays: RECENT_DAYS, rows: [], counts: { low: 0, negative: 0, noRecord: 0, ok: 0 } };
+  // Active codes issued in the last RECENT_DAYS days with no minimum set (Min_Stock empty or 0)
+  const noMinRes = await queryWithDeadlockRetry(() => pool.request().input('recentFrom', sql.Date, recentFrom), `
+    SELECT RTRIM(m.PackCode) AS Code, RTRIM(m.Type) AS Type, RTRIM(m.PackDes) AS Descr, RTRIM(m.PackUnit) AS Unit,
+      m.Min_Stock, RTRIM(m.Active) AS Active
+    FROM ${COST}Packaging_MasterFile m WITH (NOLOCK)
+    WHERE ISNULL(m.Min_Stock, 0) <= 0 AND ISNULL(m.PackCode, '') <> '' AND UPPER(RTRIM(ISNULL(m.Active, ''))) = 'Y'
+      AND EXISTS (
+        SELECT 1 FROM ${INV}PKOutStockDT d WITH (NOLOCK)
+        INNER JOIN ${INV}PKOutStockHD h WITH (NOLOCK) ON h.OutStockID = d.OutStockID
+        WHERE RTRIM(d.GoodCode) = RTRIM(m.PackCode) AND ISNULL(d.GoodQty, 0) > 0 AND h.DocuDate >= @recentFrom)`, 'packaging stock no minimum');
+  const minMasters = masterRes.recordset;
+  const noMinMasters = noMinRes.recordset;
+  const codes = [...minMasters, ...noMinMasters].map(r => r.Code);
+  if (codes.length === 0) return { asOf: today, recentDays: RECENT_DAYS, rows: [], noMinRows: [], counts: { low: 0, negative: 0, noRecord: 0, ok: 0 } };
 
   const params = codes.map((_, i) => `@c${i}`).join(', ');
   const withCodes = (extra) => () => {
@@ -54,8 +70,6 @@ async function loadPackagingStock(pool, today) {
     if (extra) extra(req);
     return req;
   };
-  const recentFrom = addDays(today, -RECENT_DAYS);
-  const poFrom = addDays(today, -PO_LOOKBACK_DAYS);
 
   const [moveRes, poRes, useRes] = await Promise.all([
     queryWithDeadlockRetry(withCodes(req => req.input('recentFrom', sql.Date, recentFrom)), `
@@ -109,7 +123,7 @@ async function loadPackagingStock(pool, today) {
   }
 
   const counts = { low: 0, negative: 0, noRecord: 0, ok: 0 };
-  const rows = masterRes.recordset.map(m => {
+  const buildRow = (m) => {
     const mv = moves.get(m.Code);
     const minStock = num(m.Min_Stock);
     const balance = mv ? num(mv.InQty) - num(mv.OutQty) : null;
@@ -117,7 +131,6 @@ async function loadPackagingStock(pool, today) {
     if (!mv) state = 'noRecord';
     else if (balance < 0) state = 'negative';
     else if (balance < minStock) state = 'low';
-    counts[state] += 1;
 
     const pos = (posByCode.get(m.Code) || []).slice().sort((a, b) => {
       const da = ymdOf(a.DeliDate) || '9999', db = ymdOf(b.DeliDate) || '9999';
@@ -148,12 +161,17 @@ async function loadPackagingStock(pool, today) {
       overdueOrders: uses.has(m.Code) ? num(uses.get(m.Code).OverdueOrders) : 0,
       firstDue: uses.has(m.Code) ? ymdOf(uses.get(m.Code).FirstDue) : null,
     };
-  });
+  };
+  const rows = minMasters.map(buildRow);
+  rows.forEach(r => { counts[r.state] += 1; });
+  // No minimum: lowest balance first (a negative balance reads "Not verified"), then code; no state counts
+  const noMinRows = noMinMasters.map(buildRow);
+  noMinRows.sort((a, b) => (a.balance ?? 0) - (b.balance ?? 0) || a.code.localeCompare(b.code));
 
   // Worst first: how far under the minimum (negative balance counts as empty), then code
   const ratio = (r) => (r.balance == null ? 2 : Math.max(r.balance, 0) / r.minStock);
   rows.sort((a, b) => ratio(a) - ratio(b) || a.code.localeCompare(b.code));
-  return { asOf: today, recentDays: RECENT_DAYS, poLookbackDays: PO_LOOKBACK_DAYS, rows, counts };
+  return { asOf: today, recentDays: RECENT_DAYS, poLookbackDays: PO_LOOKBACK_DAYS, rows, noMinRows, counts };
 }
 
 /**
