@@ -15,6 +15,8 @@ const { getPool, sql } = require('../db');
 const { queryWithDeadlockRetry, isDeadlockError, DB_BUSY_MESSAGE } = require('../utils/deadlockRetry');
 const { buildMaterialForecast } = require('../services/materialForecastService');
 const { loadStandard } = require('../services/packagingStandard');
+const { loadPackagingStock } = require('../services/packagingStock');
+const { trackingDate, arrivalOf } = require('../utils/pkTracking');
 
 const INV = 'dbInventory.dbo.';
 const EXCLUDED_PREFIXES = "('BBL', 'BBD', 'BBI', 'BBP')"; // same exclusion as Production Forecast
@@ -45,25 +47,6 @@ function addDays(ymd, days) {
   const [y, m, d] = ymd.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
-
-/**
- * Date text of PKPendingTrack (checked 2026-12-10): DD/MM/YYYY (2,836 rows), DD/MM/YY (465), YYYY-MM-DD (284), plus a few
- * that are not dates ("SHIPPED", "06/07", "2310/26"). Day first; a two-digit year is 20YY. Anything else → null.
- * Only the label decision uses this; the findings tracking keeps parseLooseDate.
- */
-function trackingDate(v) {
-  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString().slice(0, 10);
-  const s = trim(v);
-  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
-  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
-  if (!m) return null;
-  const year = m[3].length === 2 ? `20${m[3]}` : m[3];
-  return `${year}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-}
-
-/** Text in the arrival column that says the goods are NOT here yet ("SHIPPED"); any other non-date text counts as an arrival note */
-const NOT_ARRIVED_TEXT = /ship|transit|wait|pend/i;
 
 /** ETA columns in FDPendingTrack are free text. Accepts YYYY-MM-DD and DD/MM/YYYY; anything else → null. */
 function parseLooseDate(text) {
@@ -290,10 +273,8 @@ router.get('/', async (req, res) => {
     // Arrived: tracking has an arrival date or is marked done, or the PO document is closed (Y).
     const pkLabelPos = [];
     for (const r of pkLabelRes.recordset) {
-      const arrivedDate = trackingDate(r.ArrivalCLLDate);
-      const arrivalText = trim(r.ArrivalCLLDate);
-      const arrived = Boolean(arrivedDate) || (arrivalText !== '' && !NOT_ARRIVED_TEXT.test(arrivalText))
-        || r.IsDone === true || r.IsDone === 1 || trim(r.DocuStatus).toUpperCase() === 'Y';
+      const { arrived: trackArrived, date: arrivedDate } = arrivalOf(r);
+      const arrived = trackArrived || trim(r.DocuStatus).toUpperCase() === 'Y';
       const eta = trackingDate(r.EstArrivalCLLDate) || trackingDate(r.ETA) || ymdOf(r.DeliDate);
       for (const ordNo of trim(r.OrdNo).split(/\s+/).filter(Boolean)) {
         pkLabelPos.push({ ordNo, code: trim(r.GoodCode), docNo: trim(r.DocuNo), listNo: num(r.ListNo), arrived, arrivedDate, eta });
@@ -366,6 +347,24 @@ router.get('/standard', async (req, res) => {
       return res.status(503).json({ ok: false, error: DB_BUSY_MESSAGE });
     }
     console.error('❌ [MATERIAL STANDARD]', err);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ── Packaging stock against the minimum of the packaging master, with open purchase lines (docs section 22) ──
+router.get('/packaging-stock', async (req, res) => {
+  const t0 = Date.now();
+  try {
+    const pool = await getPool();
+    const data = await loadPackagingStock(pool, localToday());
+    console.log(`[MATERIAL PK STOCK] ${data.rows.length} codes with a minimum (low ${data.counts.low}, negative ${data.counts.negative}, no record ${data.counts.noRecord}) in ${Date.now() - t0} ms`);
+    res.json({ ok: true, data });
+  } catch (err) {
+    if (isDeadlockError(err)) {
+      console.error('❌ [MATERIAL PK STOCK] deadlock after retries');
+      return res.status(503).json({ ok: false, error: DB_BUSY_MESSAGE });
+    }
+    console.error('❌ [MATERIAL PK STOCK]', err);
     res.status(500).json({ ok: false, error: err.message });
   }
 });

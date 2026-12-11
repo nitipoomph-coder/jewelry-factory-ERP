@@ -21,6 +21,9 @@ interface MaterialLineDrawerProps {
 
 /** Short status of one part; the reason for "not verified" is in the tooltip */
 function partStatus(p: MaterialLinePart): { text: string; title?: string; color: string; rank: number } {
+  if (p.inHouse) {
+    return { text: 'Made in-house', title: 'The factory makes this label itself, so no purchase order is expected', color: MATERIAL_TONE_COLOR.ok, rank: 3 };
+  }
   if (p.viaPo && p.shortage <= 0 && !p.unverified) {
     return {
       text: p.arrived ? `Arrived ${fmtDateShort(p.arrived)}` : 'Arrived',

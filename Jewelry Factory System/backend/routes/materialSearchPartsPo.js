@@ -7,7 +7,7 @@
  * Data boundary: 100% READ-ONLY. SELECT ... WITH (NOLOCK) only. Live data, no cache.
  *               dbInventory (FD findings, PK packaging) + dbGeneration (orders) + CostDB (names, Item_Package).
  *               Prices are shown as written on each PO line, with that line's own currency; nothing is converted or
- *               added across currencies. A PK purchase order has no currency recorded (checked 2026-12-10): shown as such.
+ *               added across currencies. A PK purchase order records no currency (checked 2026-12-10); they are all baht (user), so it is shown as THB.
  * Design:       docs/modules/material-forecast.md section 18
  */
 
@@ -15,9 +15,10 @@ const express = require('express');
 const router = express.Router();
 const { getPool, sql } = require('../db');
 const { queryWithDeadlockRetry } = require('../utils/deadlockRetry');
+const { trackingDate, arrivalOf } = require('../utils/pkTracking');
 const {
   INV, COST, SEARCH_LIMIT,
-  trim, num, ymdOf, round2, likePrefix, cleanCode, fail, loadPackagingNames, normCurrency,
+  trim, num, ymdOf, round2, likePrefix, cleanCode, fail, loadPackagingNames, normCurrency, PK_DEFAULT_CURRENCY,
 } = require('../services/materialSearchShared');
 
 const LIST_CAP = 300; // need rows read for one part
@@ -279,6 +280,8 @@ router.get('/part', async (req, res) => {
       const trackKey = (doc, list) => `${doc}|${num(list)}`;
       const tracks = new Map();
       for (const t of trackRes.recordset) tracks.set(trackKey(t.DocNo, t.ListNo), t);
+      // Cards, boxes and pouches are tracked per document and code with ListNo 0: fall back to that
+      const trackOf = (doc, list) => tracks.get(trackKey(doc, list)) || tracks.get(trackKey(doc, 0));
       // Open need: the order is not closed and still has an unfinished line
       const heads = new Map();
       for (const h of headRes.recordset) if (!heads.has(h.OrdNo)) heads.set(h.OrdNo, h);
@@ -298,15 +301,15 @@ router.get('/part', async (req, res) => {
         .sort(byDue);
       const needs = allNeeds.slice(0, LIST_CAP);
       const pos = poRes.recordset.map(r => {
-        const tr = tracks.get(trackKey(r.DocuNo, r.ListNo));
-        const arrivedDate = tr ? looseYmd(tr.ArrivalCLLDate) : null;
+        const tr = trackOf(r.DocuNo, r.ListNo);
+        const { arrived: trackArrived, date: arrivedDate } = arrivalOf(tr);
         return {
           docuNo: r.DocuNo, listNo: num(r.ListNo), orderDate: ymdOf(r.DocuDate), vendor: r.Vendor || '',
           qty: num(r.Qty), received: 0, unit: r.Unit || '',
-          price: r.GoodPrice == null ? null : num(r.GoodPrice), priceUnit: '', currency: normCurrency(r.CurrCode),
+          price: r.GoodPrice == null ? null : num(r.GoodPrice), priceUnit: '', currency: normCurrency(r.CurrCode) || PK_DEFAULT_CURRENCY,
           amount: r.GoodAmnt == null ? null : num(r.GoodAmnt),
-          dueDate: ymdOf(r.DeliDate), eta: tr ? (looseYmd(tr.EstArrivalCLLDate) || looseYmd(tr.ETA)) : null,
-          open: isOpenStatus(r.St) && !arrivedDate && !(tr && tr.IsDone),
+          dueDate: ymdOf(r.DeliDate), eta: tr ? (trackingDate(tr.EstArrivalCLLDate) || trackingDate(tr.ETA)) : null,
+          open: isOpenStatus(r.St) && !trackArrived,
           arrived: arrivedDate,
           status: poStatus(r.St),
         };
@@ -397,7 +400,7 @@ router.get('/po', async (req, res) => {
           SELECT t.ListNo, RTRIM(t.PackCode) AS PackCode, t.ETA, t.EstArrivalCLLDate, t.ArrivalCLLDate, t.IsDone
           FROM ${INV}PKPendingTrack t WITH (NOLOCK) WHERE t.DocNo = @doc`, 'material-search po pk tracking'),
       ]);
-      const cur = normCurrency(h.CurrCode);
+      const cur = normCurrency(h.CurrCode) || PK_DEFAULT_CURRENCY;
       const open = isOpenStatus(h.St);
       const byList = new Map(track.recordset.map(t => [num(t.ListNo), t]));
       const byCode = new Map(track.recordset.map(t => [t.PackCode, t]));
@@ -408,19 +411,19 @@ router.get('/po', async (req, res) => {
         status: poStatus(h.St), confirmed: false, remark: trim(h.Remark),
         lines: lines.recordset.map(r => {
           const tr = byList.get(num(r.ListNo)) || byCode.get(r.Code);
-          const arrived = tr ? looseYmd(tr.ArrivalCLLDate) : null;
+          const { arrived: trackArrived, date: arrived } = arrivalOf(tr);
           return {
             listNo: num(r.ListNo), code: r.Code, desc: r.Descr || '', qty: num(r.Qty), received: 0, unit: r.Unit || '',
             price: r.GoodPrice == null ? null : num(r.GoodPrice), priceUnit: '', priceType: '',
             currency: cur, amount: r.GoodAmnt == null ? null : num(r.GoodAmnt),
-            ordNo: r.OrdNo || '', dueDate: ymdOf(h.DeliDate), eta: tr ? (looseYmd(tr.EstArrivalCLLDate) || looseYmd(tr.ETA)) : null,
-            open: open && !arrived && !(tr && tr.IsDone), arrived,
+            ordNo: r.OrdNo || '', dueDate: ymdOf(h.DeliDate), eta: tr ? (trackingDate(tr.EstArrivalCLLDate) || trackingDate(tr.ETA)) : null,
+            open: open && !trackArrived, arrived,
           };
         }),
       };
     }
 
-    // Totals per currency (a PK order has no currency recorded: it gets its own bucket, never mixed with a real one)
+    // Totals per currency (kept apart; a PK order has no currency recorded and is counted as THB)
     const totals = new Map();
     for (const l of data.lines) {
       if (l.amount == null) continue;

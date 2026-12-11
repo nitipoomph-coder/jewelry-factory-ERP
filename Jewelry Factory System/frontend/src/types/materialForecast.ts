@@ -34,6 +34,8 @@ export interface MaterialLinePart {
   arrived: string | null;
   /** Label only: the purchase order document it is waiting on or arrived with */
   poDoc: string | null;
+  /** Label the factory makes itself: no purchase order is expected */
+  inHouse: boolean;
 }
 
 export interface MaterialLine {
@@ -90,6 +92,8 @@ export interface MaterialPart {
   viaPo: boolean;
   /** Label lines with no PO for this order and code (not verified) */
   noPoLines: number;
+  /** Order lines whose label is made in-house (no PO expected) */
+  inHouseLines: number;
 }
 
 export type MaterialFilterBasis = 'factory' | 'customer';
@@ -129,6 +133,41 @@ export interface PackagingStandard {
   found: boolean;
   itemCust: string;
   slots: PackagingStandardSlot[];
+}
+
+/** One packaging code with a minimum stock in the packaging master (the list never holds a per-order need) */
+export interface PackagingStockRow {
+  code: string;
+  type: string;
+  desc: string;
+  unit: string;
+  /** Packaging master "Active" flag */
+  active: boolean;
+  minStock: number;
+  /** Received minus issued; null when the code has no stock movement at all */
+  balance: number | null;
+  state: PackagingStockState;
+  /** Pieces issued in the last `recentDays` days */
+  recentOut: number;
+  lastOut: string | null;
+  /** Issued within the last `recentDays` days */
+  inUse: boolean;
+  /** Purchase lines whose document is not closed (a PK PO line has no received quantity) */
+  poLines: number;
+  poQty: number;
+  poNextDue: string | null;
+  /** Open lines whose due date has passed */
+  poOverdueLines: number;
+  poDocs: string[];
+  poDocsMore: boolean;
+}
+
+export interface PackagingStockData {
+  asOf: string;
+  recentDays: number;
+  poLookbackDays: number;
+  rows: PackagingStockRow[];
+  counts: Record<PackagingStockState, number>;
 }
 
 export interface MaterialForecastData {
