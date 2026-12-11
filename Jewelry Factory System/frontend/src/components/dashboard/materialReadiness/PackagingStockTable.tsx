@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { MATERIAL_TONE_COLOR, PARTS_PAGE_SIZE } from '../../../config/materialBuckets';
 import { fetchPackagingStock } from '../../../services/materialForecastAPI';
 import type { PackagingStockData, PackagingStockRow } from '../../../types/materialForecast';
+import { SearchDetailDrawer, type DetailRef } from '../materialSearch/SearchDetailDrawer';
+import { PackagingOrderUseList } from './PackagingOrderUseList';
 import { CHIP_CLASS, fmtDateShort, fmtQty } from './materialFormat';
 
-const HEADERS = ['Code', 'On hand', 'Minimum', 'Issued last 90 days', 'PO open (document not closed)', 'Status'];
+const HEADERS = ['Code', 'On hand', 'Minimum', 'Issued last 90 days', 'PO open (document not closed)', 'Open orders (standard)', 'Status'];
 const RIGHT = new Set([1, 2, 3]);
 
 interface Loaded {
@@ -32,6 +34,8 @@ export function PackagingStockTable() {
   const [search, setSearch] = useState('');
   const [showAll, setShowAll] = useState(false);
   const [visible, setVisible] = useState(PARTS_PAGE_SIZE);
+  const [openCode, setOpenCode] = useState<string | null>(null); // row whose orders are listed
+  const [stack, setStack] = useState<DetailRef[]>([]); // Search drawers opened from the order list
 
   useEffect(() => {
     const controller = new AbortController();
@@ -89,7 +93,7 @@ export function PackagingStockTable() {
       </div>
 
       <div className="overflow-auto min-h-0">
-        <table className="w-full border-collapse text-[length:var(--erp-text-body)]" style={{ minWidth: 900 }}>
+        <table className="w-full border-collapse text-[length:var(--erp-text-body)]" style={{ minWidth: 1000 }}>
           <thead>
             <tr className="bg-[var(--color-table-header)] text-left text-[length:var(--erp-text-control)] text-[var(--color-text-primary)]">
               {HEADERS.map((h, i) => (
@@ -101,30 +105,62 @@ export function PackagingStockTable() {
             {shown.map((r, i) => {
               const st = statusOf(r);
               const unit = r.unit ? <span className="text-[var(--color-text-tertiary)]"> {r.unit.toLowerCase()}</span> : null;
+              const expanded = openCode === r.code;
               return (
-                <tr key={r.code} className={`border-b border-[var(--color-border-light)] align-top ${i % 2 ? 'bg-[var(--color-table-row-alt)]' : ''}`}>
-                  <td className="px-3 py-2">
-                    <span className="font-semibold text-[var(--color-text-primary)]">{r.code}</span>
-                    {!r.active && <span className="ml-1.5 text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">inactive</span>}
-                    <div className="max-w-[320px] line-clamp-2 break-words text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]" title={r.desc}>{r.type}{r.desc && r.desc !== r.type ? ` · ${r.desc}` : ''}</div>
-                  </td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap">{r.balance == null ? '—' : <>{fmtQty(r.balance)}{unit}</>}</td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap">{fmtQty(r.minStock)}</td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap" title={r.lastOut ? `Last issue ${fmtDateShort(r.lastOut)}` : undefined}>{r.recentOut > 0 ? fmtQty(r.recentOut) : '—'}</td>
-                  <td className="px-3 py-2">
-                    {r.poLines > 0 ? (
-                      <>
-                        {fmtQty(r.poQty)}{unit}
-                        {r.poNextDue && <span className="text-[var(--color-text-tertiary)]"> · due {fmtDateShort(r.poNextDue)}</span>}
-                        <div className="text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">
-                          {r.poDocs.join(', ')}{r.poDocsMore ? ' …' : ''}
-                          {r.poOverdueLines > 0 && <span className="font-semibold" style={{ color: MATERIAL_TONE_COLOR.warn }}> · {r.poOverdueLines} past due date</span>}
-                        </div>
-                      </>
-                    ) : '—'}
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap font-semibold" style={{ color: st.color }} title={st.title}>{st.text}</td>
-                </tr>
+                <Fragment key={r.code}>
+                  <tr className={`border-b border-[var(--color-border-light)] align-top ${i % 2 ? 'bg-[var(--color-table-row-alt)]' : ''}`}>
+                    <td className="px-3 py-2">
+                      <span className="font-semibold text-[var(--color-text-primary)]">{r.code}</span>
+                      {!r.active && <span className="ml-1.5 text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">inactive</span>}
+                      <div className="max-w-[320px] line-clamp-2 break-words text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]" title={r.desc}>{r.type}{r.desc && r.desc !== r.type ? ` · ${r.desc}` : ''}</div>
+                    </td>
+                    <td className="px-3 py-2 text-right whitespace-nowrap">{r.balance == null ? '—' : <>{fmtQty(r.balance)}{unit}</>}</td>
+                    <td className="px-3 py-2 text-right whitespace-nowrap">{fmtQty(r.minStock)}</td>
+                    <td className="px-3 py-2 text-right whitespace-nowrap" title={r.lastOut ? `Last issue ${fmtDateShort(r.lastOut)}` : undefined}>{r.recentOut > 0 ? fmtQty(r.recentOut) : '—'}</td>
+                    <td className="px-3 py-2">
+                      {r.poLines > 0 ? (
+                        <>
+                          {fmtQty(r.poQty)}{unit}
+                          {r.poNextDue && <span className="text-[var(--color-text-tertiary)]"> · due {fmtDateShort(r.poNextDue)}</span>}
+                          <div className="text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">
+                            {r.poDocs.join(', ')}{r.poDocsMore ? ' …' : ''}
+                            {r.poOverdueLines > 0 && <span className="font-semibold" style={{ color: MATERIAL_TONE_COLOR.warn }}> · {r.poOverdueLines} past due date</span>}
+                          </div>
+                        </>
+                      ) : '—'}
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      {r.orders > 0 ? (
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          aria-label={`${fmtQty(r.orders)} open ${r.orders === 1 ? 'order' : 'orders'} for ${r.code}, ${expanded ? 'hide' : 'show'} list`}
+                          onClick={() => setOpenCode(expanded ? null : r.code)}
+                          className="inline-flex items-center gap-1 p-0 bg-transparent border-0 cursor-pointer font-semibold text-[var(--color-ui-interactive)] hover:underline"
+                          title="Open orders whose standard packaging list holds this code. Reference only: not the quantity needed."
+                        >
+                          {expanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                          {fmtQty(r.orders)}
+                        </button>
+                      ) : <span title="No open order was found; the standard covers only part of the items">—</span>}
+                      {r.orders > 0 && r.overdueOrders > 0 && (
+                        <div className="text-[length:var(--erp-text-dense)] font-semibold" style={{ color: MATERIAL_TONE_COLOR.warn }}>{fmtQty(r.overdueOrders)} past due</div>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap font-semibold" style={{ color: st.color }} title={st.title}>{st.text}</td>
+                  </tr>
+                  {expanded && (
+                    <tr className="border-b border-[var(--color-border-light)]">
+                      <td colSpan={HEADERS.length} className="px-3">
+                        <PackagingOrderUseList
+                          code={r.code}
+                          onOpenOrder={id => setStack([{ kind: 'order', id }])}
+                          onOpenItem={id => setStack([{ kind: 'item', id }])}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               );
             })}
           </tbody>
@@ -146,8 +182,16 @@ export function PackagingStockTable() {
         </button>
       )}
       <p className="m-0 text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">
-        Balance = received minus issued. A PK purchase line has no received quantity: it counts as open while its document is not closed and the tracking shows no arrival (lines from the last {data.poLookbackDays} days). This list does not change any order status.
+        Balance = received minus issued. A PK purchase line has no received quantity: it counts as open while its document is not closed and the tracking shows no arrival (lines from the last {data.poLookbackDays} days). Open orders = orders not closed and not finished whose standard packaging list (per item and ship-to) holds the code; the standard covers only part of the items, so "—" does not prove that no order uses the code. This list does not change any order status.
       </p>
+      {stack.length > 0 && (
+        <SearchDetailDrawer
+          stack={stack}
+          onOpen={ref => setStack(st => [...st, ref])}
+          onBack={() => setStack(st => st.slice(0, -1))}
+          onClose={() => setStack([])}
+        />
+      )}
     </div>
   );
 }

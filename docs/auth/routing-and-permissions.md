@@ -50,7 +50,7 @@ A user may open a page when their `allowedMenus` is unrestricted (`null`), conta
 | `/api/order-tracking` | `fbe-order-track` / `order-tracker` | also `requireRole('admin','sales')` |
 | `/api/production-summary` | `pro-sum` / `order-tracker` | `/holidays` open (shared with CCTV Report) |
 | `/api/production-forecast` | `pro-forecast` / `order-tracker` | — |
-| `/api/material-forecast` (also `/standard`, `/packaging-stock`) | `material-forecast` / `order-tracker` | also `requireRole('admin')` |
+| `/api/material-forecast` (also `/standard`, `/packaging-stock`, `/packaging-stock/orders`) | `material-forecast` / `order-tracker` | also `requireRole('admin')` |
 | `/api/material-search` | `material-search` / `order-tracker` | also `requireRole('admin')` |
 | `/api/material-search` | `material-search` / `order-tracker` | also `requireRole('admin')` |
 | `/api/dashboard/years` | any signed-in user | year list metadata |
