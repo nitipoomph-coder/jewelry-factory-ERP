@@ -15,7 +15,7 @@ const { getPool, sql } = require('../db');
 const { queryWithDeadlockRetry, isDeadlockError, DB_BUSY_MESSAGE } = require('../utils/deadlockRetry');
 const { buildMaterialForecast } = require('../services/materialForecastService');
 const { loadStandard } = require('../services/packagingStandard');
-const { loadPackagingStock } = require('../services/packagingStock');
+const { loadPackagingStock, loadPackagingOrders } = require('../services/packagingStock');
 const { trackingDate, arrivalOf } = require('../utils/pkTracking');
 
 const INV = 'dbInventory.dbo.';
@@ -365,6 +365,24 @@ router.get('/packaging-stock', async (req, res) => {
       return res.status(503).json({ ok: false, error: DB_BUSY_MESSAGE });
     }
     console.error('❌ [MATERIAL PK STOCK]', err);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ── Open order lines whose standard packaging list holds one code (reference only, docs section 22) ──
+router.get('/packaging-stock/orders', async (req, res) => {
+  try {
+    const code = trim(req.query.code);
+    if (!code || code.length > 40) return res.status(400).json({ ok: false, error: 'code is required' });
+    const pool = await getPool();
+    const data = await loadPackagingOrders(pool, code, localToday());
+    res.json({ ok: true, data });
+  } catch (err) {
+    if (isDeadlockError(err)) {
+      console.error('❌ [MATERIAL PK ORDERS] deadlock after retries');
+      return res.status(503).json({ ok: false, error: DB_BUSY_MESSAGE });
+    }
+    console.error('❌ [MATERIAL PK ORDERS]', err);
     res.status(500).json({ ok: false, error: err.message });
   }
 });

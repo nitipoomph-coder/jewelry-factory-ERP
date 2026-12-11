@@ -160,6 +160,34 @@ export interface PackagingStockRow {
   poOverdueLines: number;
   poDocs: string[];
   poDocsMore: boolean;
+  /** Open orders whose standard packaging list holds this code (0 = none found; the standard covers only part of the items) */
+  orders: number;
+  /** Of those orders, how many are past their factory due date */
+  overdueOrders: number;
+  firstDue: string | null;
+}
+
+/** One open order line whose standard packaging list holds a code (reference only, no quantity of packaging) */
+export interface PackagingOrderLine {
+  ordNo: string;
+  lineNo: number;
+  itemNo: string;
+  custCode: string;
+  shipTo: string;
+  /** Item pieces not yet finished (not a packaging quantity) */
+  qtyLeft: number;
+  dueDate: string | null;
+  overdue: boolean;
+  slot: string;
+}
+
+export interface PackagingOrderUse {
+  code: string;
+  orders: number;
+  lines: number;
+  /** Lines returned in `rows` (the list is capped, the counts are not) */
+  shown: number;
+  rows: PackagingOrderLine[];
 }
 
 export interface PackagingStockData {

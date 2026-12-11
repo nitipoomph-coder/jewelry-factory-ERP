@@ -13,6 +13,18 @@ const { arrivalOf } = require('../utils/pkTracking');
 const RECENT_DAYS = 90;       // "in use": issued within this many days
 const PO_LOOKBACK_DAYS = 365; // purchase lines older than this are not read (stale open documents)
 const PO_DOCS_SHOWN = 4;
+const ORDER_LINES_SHOWN = 300; // order lines listed for one code (the count is always the full count)
+const EXCLUDED_PREFIXES = "('BBL', 'BBD', 'BBI', 'BBP')"; // same exclusion as the readiness page and Production Forecast
+
+// An order line "uses" a code when the standard packaging list of its item and ship-to holds the code (docs section 22).
+// Only open lines count: order not closed and the line not finished. Reference only: the list has no quantity.
+const STANDARD_USE_FROM = `
+  FROM ${COST}Item_Package p WITH (NOLOCK)
+  INNER JOIN OrdHD h WITH (NOLOCK) ON RTRIM(h.CustMultiAddr) = RTRIM(p.CustMultiAddr)
+  INNER JOIN OrdDT d WITH (NOLOCK) ON d.OrdNo = h.OrdNo AND RTRIM(d.ItemNo) = RTRIM(p.GoodCode)`;
+const STANDARD_USE_OPEN = `
+  AND ISNULL(h.CloseStatus, '') <> 'Y' AND ISNULL(d.FinishQty, 0) < ISNULL(d.ItemQty, 0)
+  AND LEFT(h.OrdNo, 3) NOT IN ${EXCLUDED_PREFIXES}`;
 
 
 function addDays(ymd, days) {
@@ -45,7 +57,7 @@ async function loadPackagingStock(pool, today) {
   const recentFrom = addDays(today, -RECENT_DAYS);
   const poFrom = addDays(today, -PO_LOOKBACK_DAYS);
 
-  const [moveRes, poRes] = await Promise.all([
+  const [moveRes, poRes, useRes] = await Promise.all([
     queryWithDeadlockRetry(withCodes(req => req.input('recentFrom', sql.Date, recentFrom)), `
       SELECT x.Code, SUM(x.InQty) AS InQty, SUM(x.OutQty) AS OutQty, COUNT(*) AS Movements,
         MAX(CASE WHEN x.OutQty > 0 THEN x.DocDate END) AS LastOut,
@@ -78,9 +90,17 @@ async function loadPackagingStock(pool, today) {
       WHERE RTRIM(d.GoodCode) IN (${params})
         AND UPPER(RTRIM(ISNULL(h.DocuStatus, ''))) <> 'Y'
         AND h.DocuDate >= @poFrom`, 'packaging stock open POs'),
+    // Open order lines whose standard list holds the code: distinct orders, those past the factory due date, earliest due date
+    queryWithDeadlockRetry(withCodes(req => req.input('today', sql.Date, today)), `
+      SELECT RTRIM(p.PackCode) AS Code, COUNT(DISTINCT RTRIM(h.OrdNo)) AS Orders,
+        COUNT(DISTINCT CASE WHEN h.DueDate < @today THEN RTRIM(h.OrdNo) END) AS OverdueOrders, MIN(h.DueDate) AS FirstDue
+      ${STANDARD_USE_FROM}
+      WHERE RTRIM(p.PackCode) IN (${params}) ${STANDARD_USE_OPEN}
+      GROUP BY RTRIM(p.PackCode)`, 'packaging stock order use'),
   ]);
 
   const moves = new Map(moveRes.recordset.map(r => [r.Code, r]));
+  const uses = new Map(useRes.recordset.map(r => [r.Code, r]));
   const posByCode = new Map();
   for (const r of poRes.recordset) {
     if (arrivalOf(r).arrived) continue; // arrived (tracking date, note or done) although the document is not closed yet
@@ -123,6 +143,10 @@ async function loadPackagingStock(pool, today) {
       poOverdueLines: pos.filter(p => ymdOf(p.DeliDate) && ymdOf(p.DeliDate) < today).length,
       poDocs: [...new Set(pos.map(p => trim(p.DocuNo)))].slice(0, PO_DOCS_SHOWN),
       poDocsMore: new Set(pos.map(p => trim(p.DocuNo))).size > PO_DOCS_SHOWN,
+      // Open orders whose standard packaging list holds this code (0 = none found; the standard covers only part of the items)
+      orders: uses.has(m.Code) ? num(uses.get(m.Code).Orders) : 0,
+      overdueOrders: uses.has(m.Code) ? num(uses.get(m.Code).OverdueOrders) : 0,
+      firstDue: uses.has(m.Code) ? ymdOf(uses.get(m.Code).FirstDue) : null,
     };
   });
 
@@ -132,4 +156,41 @@ async function loadPackagingStock(pool, today) {
   return { asOf: today, recentDays: RECENT_DAYS, poLookbackDays: PO_LOOKBACK_DAYS, rows, counts };
 }
 
-module.exports = { loadPackagingStock };
+/**
+ * Open order lines whose standard packaging list holds the code, earliest factory due date first.
+ * @param {object} pool
+ * @param {string} code packaging code
+ * @param {string} today YYYY-MM-DD
+ * @returns {Promise<{code:string, orders:number, lines:number, shown:number, rows:Array}>}
+ */
+async function loadPackagingOrders(pool, code, today) {
+  const build = () => pool.request()
+    .input('code', sql.VarChar(40), code)
+    .input('today', sql.Date, today)
+    .input('top', sql.Int, ORDER_LINES_SHOWN);
+  const [listRes, totalRes] = await Promise.all([
+    // One row per order line (the standard can repeat a slot for one ship-to: DISTINCT)
+    queryWithDeadlockRetry(build, `
+      SELECT DISTINCT TOP (@top) RTRIM(h.OrdNo) AS OrdNo, d.OrdLineNo, RTRIM(d.ItemNo) AS ItemNo, RTRIM(h.CustCode) AS CustCode,
+        RTRIM(h.CustMultiAddr) AS ShipTo, ISNULL(d.ItemQty, 0) AS ItemQty, ISNULL(d.FinishQty, 0) AS FinishQty,
+        h.DueDate, RTRIM(p.Part_no) AS Slot
+      ${STANDARD_USE_FROM}
+      WHERE RTRIM(p.PackCode) = @code ${STANDARD_USE_OPEN}
+      ORDER BY h.DueDate, RTRIM(h.OrdNo), d.OrdLineNo`, 'packaging order use list'),
+    queryWithDeadlockRetry(build, `
+      SELECT COUNT(DISTINCT RTRIM(h.OrdNo)) AS Orders, COUNT(DISTINCT RTRIM(h.OrdNo) + '|' + CAST(d.OrdLineNo AS VARCHAR(12))) AS Lines
+      ${STANDARD_USE_FROM}
+      WHERE RTRIM(p.PackCode) = @code ${STANDARD_USE_OPEN}`, 'packaging order use total'),
+  ]);
+  const rows = listRes.recordset.map(r => {
+    const due = ymdOf(r.DueDate);
+    return {
+      ordNo: r.OrdNo, lineNo: num(r.OrdLineNo), itemNo: r.ItemNo, custCode: r.CustCode || '', shipTo: r.ShipTo || '',
+      qtyLeft: Math.max(num(r.ItemQty) - num(r.FinishQty), 0), dueDate: due, overdue: Boolean(due) && due < today, slot: r.Slot || '',
+    };
+  });
+  const t = totalRes.recordset[0] || {};
+  return { code, orders: num(t.Orders), lines: num(t.Lines), shown: rows.length, rows };
+}
+
+module.exports = { loadPackagingStock, loadPackagingOrders };

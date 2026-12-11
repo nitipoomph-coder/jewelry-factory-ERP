@@ -229,7 +229,7 @@ gemstone-lifecycle-management/
         │   ├── orderVolumeSummary.js  # /api/dashboard/sales-orders — Order List
         │   ├── productionSummary.js   # /api/production-summary — Production Summary (year/week/month/daily, holidays)
         │   ├── productionForecast.js  # /api/production-forecast — Production Forecast
-        │   ├── materialForecast.js    # /api/material-forecast — Material Readiness (FD findings + PK packaging vs due date; /standard = standard packaging of a line; /packaging-stock = packaging below its minimum, admin)
+        │   ├── materialForecast.js    # /api/material-forecast — Material Readiness (FD findings + PK packaging vs due date; /standard = standard packaging of a line; /packaging-stock = packaging below its minimum, /packaging-stock/orders = open orders whose standard holds one code, admin)
         │   ├── materialSearch.js      # /api/material-search — search box, item and order lookup with quantity, price, ship-to (admin)
         │   ├── materialSearchPartsPo.js # /api/material-search/part and /po — part and purchase order lookup (admin)
         │   ├── orderTracking.js       # /api/order-tracking — FBE Order Tracker (/suggest, /track)
