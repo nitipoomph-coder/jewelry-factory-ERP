@@ -194,7 +194,10 @@ export interface PackagingStockData {
   asOf: string;
   recentDays: number;
   poLookbackDays: number;
+  /** Codes that have a minimum in the packaging master */
   rows: PackagingStockRow[];
+  /** Active codes issued in the last `recentDays` days that have NO minimum (minStock is 0), lowest balance first */
+  noMinRows: PackagingStockRow[];
   counts: Record<PackagingStockState, number>;
 }
 
