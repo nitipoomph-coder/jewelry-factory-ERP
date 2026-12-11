@@ -203,6 +203,14 @@ export function MaterialReadinessDashboard() {
   // Wording follows the data on screen (not the control), so labels never disagree with the numbers during a refetch
   const dueName = dueLabel(data?.params.dateBasis ?? dateBasis).toLowerCase();
 
+  // The four risk figures above the views: a short label and the line count; pieces and the full wording are in the tooltip
+  const riskFigures = !data ? [] : [
+    { label: 'Past due', lines: pastDue.lines, pcs: pastDue.pcs, tone: 'bad' as const, hint: `are past the ${dueName} date`, onClick: handleShowPastDue },
+    { label: 'Parts arrive late', lines: dueRisk.late, pcs: dueRisk.latePcs, tone: 'bad' as const, hint: `get their parts after the ${dueName} date`, onClick: undefined },
+    { label: 'PO overdue', lines: dueRisk.poOverdue, pcs: dueRisk.poOverduePcs, tone: 'bad' as const, hint: 'wait for a PO that is overdue', onClick: undefined },
+    { label: 'No PO', lines: dueRisk.noPo, pcs: dueRisk.noPoPcs, tone: 'warn' as const, hint: 'are missing parts that have no PO', onClick: undefined },
+  ].filter(f => f.lines > 0);
+
   const dateInvalid = !dateFrom || !dateTo || dateFrom > dateTo;
   const refetching = loading && data !== null;
 
@@ -278,51 +286,31 @@ export function MaterialReadinessDashboard() {
               <p role="status" className="m-0 flex items-start gap-2 pb-2 border-b border-[var(--color-border-light)] text-[length:var(--erp-text-body)] text-[var(--color-text-primary)]">
                 <AlertTriangle size={16} aria-hidden="true" className="shrink-0 mt-0.5" style={{ color: 'var(--color-warning-600)' }} />
                 <span>
-                  <strong style={{ color: 'var(--color-warning-600)' }}>Numbers are provisional.</strong>{' '}
-                  FD issue records are incomplete: only {fmtQty(fdIssueNote.started)} of {fmtQty(fdIssueNote.total)} lines with a recipe are marked as started.
-                  Orders already in production may show as ready or short, and stock may look higher than it is.
+                  <strong style={{ color: 'var(--color-warning-600)' }}>Numbers are provisional:</strong>{' '}
+                  only {fmtQty(fdIssueNote.started)} of {fmtQty(fdIssueNote.total)} recipe lines are marked as started in FD. See Data notes.
                 </span>
               </p>
             )}
 
             <MaterialKpiStrip lines={lines} activeBucket={bucketFilter} onSelect={handleSelectBucket} />
 
-            <p className="m-0 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)]" style={{ minHeight: 20 }}>
-              {pastDue.lines > 0 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleShowPastDue}
-                    className="bg-transparent border-0 p-0 font-bold cursor-pointer hover:underline"
-                    style={{ color: 'var(--color-danger-600)' }}
-                  >
-                    {fmtQty(pastDue.lines)} lines ({fmtQty(pastDue.pcs)} pcs)
-                  </button>{' '}
-                  are past the {dueName} date.{' '}
-                </>
-              )}
-              {dueRisk.late + dueRisk.noPo + dueRisk.poOverdue === 0 ? (
-                'No order line is held up by late parts.'
+            <p className="m-0 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)]" style={{ minHeight: 20 }}>
+              {riskFigures.length === 0 ? (
+                'No order line is past due or held up by late parts.'
               ) : (
                 <>
-                  {dueRisk.late > 0 && (
-                    <>
-                      <strong style={{ color: 'var(--color-danger-600)' }}>{fmtQty(dueRisk.late)} lines ({fmtQty(dueRisk.latePcs)} pcs)</strong>{' '}
-                      get their parts after the {dueName} date.{' '}
-                    </>
-                  )}
-                  {dueRisk.poOverdue > 0 && (
-                    <>
-                      <strong style={{ color: 'var(--color-danger-600)' }}>{fmtQty(dueRisk.poOverdue)} lines ({fmtQty(dueRisk.poOverduePcs)} pcs)</strong>{' '}
-                      wait for a PO that is overdue.{' '}
-                    </>
-                  )}
-                  {dueRisk.noPo > 0 && (
-                    <>
-                      <strong style={{ color: 'var(--color-warning-600)' }}>{fmtQty(dueRisk.noPo)} lines ({fmtQty(dueRisk.noPoPcs)} pcs)</strong>{' '}
-                      are missing parts that have no PO.
-                    </>
-                  )}
+                  <span className="text-[var(--color-text-tertiary)]">Lines</span>
+                  {riskFigures.map(f => {
+                    const color = f.tone === 'bad' ? 'var(--color-danger-600)' : 'var(--color-warning-600)';
+                    const title = `${fmtQty(f.lines)} lines (${fmtQty(f.pcs)} pcs) ${f.hint}`;
+                    return f.onClick ? (
+                      <button key={f.label} type="button" onClick={f.onClick} title={`${title}. Click to show them.`} className="bg-transparent border-0 p-0 cursor-pointer hover:underline text-[length:inherit] text-[var(--color-text-secondary)]">
+                        {f.label} <strong style={{ color }}>{fmtQty(f.lines)}</strong>
+                      </button>
+                    ) : (
+                      <span key={f.label} title={title}>{f.label} <strong style={{ color }}>{fmtQty(f.lines)}</strong></span>
+                    );
+                  })}
                 </>
               )}
             </p>
@@ -336,6 +324,7 @@ export function MaterialReadinessDashboard() {
                   <span className="text-[var(--color-text-tertiary)]">· {fmtQty(lines.length)} lines · as of {new Date(data.asOf).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>
                 </summary>
                 <ul className="m-0 mt-2 pl-4 flex flex-col gap-1 max-w-[620px]">
+                  {fdIssueNote && <li>FD issue records are incomplete, so orders already in production may show as ready or short, and stock may look higher than it is.</li>}
                   {notes.map(n => <li key={n}>{n}</li>)}
                   <li>Urgency uses the {dueName} date. &quot;Due soon&quot; means within {data.params.nearDueDays} days.</li>
                   <li>Lines past the {dueName} date that have a findings recipe are always included, whatever the From date.</li>

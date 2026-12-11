@@ -510,7 +510,7 @@ Decided with the user 2026-12-08 (data checked the same day: 31 of 126 open FD P
 - **Past-due lines always shown.** A line due before the From date (and before today), not finished, on an order with an FD recipe, is shown
   whatever the From date. Such a line is dropped when the line itself has no recipe, so stale unclosed orders do not fill "No recipe".
   First run (default range): +153 lines.
-- **Past-due sentence.** Under the KPI strip: "N lines (N pcs) are past the factory due date", counting lines that are overdue and not started
+- **Past-due figures** (shortened 2026-12-11: a row of short figures "Lines: Past due N · Parts arrive late N · PO overdue N · No PO N" instead of four sentences; pieces and the full wording are in the tooltip; the provisional-numbers banner is one line and its second sentence moved into Data notes; in Packaging stock the long notes sit in a folded "How to read this list"). Under the KPI strip, "Past due N" (was: "N lines (N pcs) are past the factory due date"), counting lines that are overdue and not started
   or finished (`isOpenOverdue()`). Clicking it opens the Table filtered to those lines (chip "Past factory due ✕"); a bucket filter and this
   filter are never active together.
 

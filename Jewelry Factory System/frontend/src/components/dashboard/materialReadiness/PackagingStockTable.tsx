@@ -88,7 +88,7 @@ export function PackagingStockTable() {
           Include unused and inactive ({fmtQty(hidden)})
         </button>
         <span className="text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">
-          {fmtQty(rows.length)} codes below the minimum · only the {fmtQty(data.rows.length)} codes that have a minimum in the packaging master are checked ({fmtQty(data.counts.noRecord)} have no stock record)
+          {fmtQty(rows.length)} codes below the minimum
         </span>
       </div>
 
@@ -181,9 +181,16 @@ export function PackagingStockTable() {
           Show {fmtQty(Math.min(PARTS_PAGE_SIZE, rows.length - shown.length))} more ({fmtQty(rows.length - shown.length)} left)
         </button>
       )}
-      <p className="m-0 text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">
-        Balance = received minus issued. A PK purchase line has no received quantity: it counts as open while its document is not closed and the tracking shows no arrival (lines from the last {data.poLookbackDays} days). Open orders = orders not closed and not finished whose standard packaging list (per item and ship-to) holds the code; the standard covers only part of the items, so "—" does not prove that no order uses the code. This list does not change any order status.
-      </p>
+      <details className="text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">
+        <summary className="cursor-pointer select-none font-bold">How to read this list</summary>
+        <ul className="m-0 mt-1 pl-4 flex flex-col gap-1 max-w-[760px]">
+          <li>Only the {fmtQty(data.rows.length)} codes that have a minimum in the packaging master are checked ({fmtQty(data.counts.noRecord)} have no stock record).</li>
+          <li>Balance = received minus issued.</li>
+          <li>A PK purchase line has no received quantity: it counts as open while its document is not closed and the tracking shows no arrival (lines from the last {data.poLookbackDays} days).</li>
+          <li>Open orders = orders not closed and not finished whose standard packaging list (per item and ship-to) holds the code. The standard covers only part of the items, so &quot;—&quot; does not prove that no order uses the code.</li>
+          <li>This list does not change any order status.</li>
+        </ul>
+      </details>
       {stack.length > 0 && (
         <SearchDetailDrawer
           stack={stack}
