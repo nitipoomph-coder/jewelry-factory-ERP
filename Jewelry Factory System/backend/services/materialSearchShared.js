@@ -61,6 +61,9 @@ async function loadPackagingNames(pool, codes) {
 }
 
 
+/** A PK purchase order records no currency; all of them are in baht (user, 2026-12-10) */
+const PK_DEFAULT_CURRENCY = 'THB';
+
 /** Currency codes are typed in different ways in the documents (BAHT, Baht, THB; RMB; EURO): one spelling each */
 function normCurrency(code) {
   const c = trim(code).toUpperCase();
@@ -72,5 +75,5 @@ function normCurrency(code) {
 
 module.exports = {
   INV, COST, MIN_QUERY_LENGTH, MAX_QUERY_LENGTH, SEARCH_LIMIT,
-  trim, num, ymdOf, round2, likePrefix, cleanCode, fail, loadPackagingNames, normCurrency,
+  trim, num, ymdOf, round2, likePrefix, cleanCode, fail, loadPackagingNames, normCurrency, PK_DEFAULT_CURRENCY,
 };

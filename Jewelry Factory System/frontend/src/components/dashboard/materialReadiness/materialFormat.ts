@@ -92,6 +92,7 @@ export function partListStatus(p: MaterialPart): { text: string; title?: string;
         : { text: 'Waiting · PO open', title: 'Label POs are open; see the PO column for the date', tone: 'warn' };
     }
     if (p.noPoLines > 0) return { text: 'Not verified', title: `${p.noPoLines} order lines have no PO for this label`, tone: 'warn' };
+    if (p.inHouseLines > 0) return { text: 'Made in-house', title: 'The factory makes this label itself, so no purchase order is expected', tone: 'ok' };
     return { text: 'OK', title: 'Every label PO has arrived', tone: 'ok' };
   }
   if (p.noBaseline) {

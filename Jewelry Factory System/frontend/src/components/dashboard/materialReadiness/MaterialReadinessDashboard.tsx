@@ -24,7 +24,7 @@ import type {
 import { MaterialBoard } from './MaterialBoard';
 import { MaterialKpiStrip } from './MaterialKpiStrip';
 import { MaterialPartDrawer } from './MaterialPartDrawer';
-import { MaterialPartsTable } from './MaterialPartsTable';
+import { MaterialPartsView } from './MaterialPartsView';
 import { MaterialLineDrawer } from './MaterialLineDrawer';
 import { MaterialReadinessSkeleton } from './MaterialReadinessSkeleton';
 import { MaterialTable } from './MaterialTable';
@@ -354,7 +354,7 @@ export function MaterialReadinessDashboard() {
 
             {view === 'board' && <MaterialBoard lines={boardLines} today={data.today} onOpenLine={setSelected} onShowAll={handleShowAll} />}
             {view === 'timeline' && <MaterialTimeline lines={boardLines} today={data.today} basis={data.params.dateBasis} onOpenLine={setSelected} />}
-            {view === 'parts' && <MaterialPartsTable parts={data.parts} lines={lines} onOpenPart={setSelectedPart} />}
+            {view === 'parts' && <MaterialPartsView parts={data.parts} lines={lines} onOpenPart={setSelectedPart} />}
             {view === 'table' && (
               <MaterialTable
                 lines={lines}

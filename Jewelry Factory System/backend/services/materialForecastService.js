@@ -34,6 +34,12 @@ const lineKey = (ordNo, ordLineNo) => `${ordNo}|${ordLineNo}`;
  * every one of its 171 orders' labels already arrived). They are decided by the purchase order of the same order and code.
  */
 const isLabelCode = (code) => /^PKT/i.test(code);
+
+/**
+ * Labels the factory makes itself, so they never have a purchase order (user, 2026-12-10: "PKT04-003/004/005 are made in-house").
+ * With no PO they count as covered and show "Made in-house", not "Not verified".
+ */
+const IN_HOUSE_LABELS = new Set(['PKT04-003', 'PKT04-004', 'PKT04-005']);
 const partKey = (kind, code) => `${kind}:${code}`;
 
 /** Due-date order, nulls last, tie-breakers order number and line number (deterministic output). */
@@ -74,7 +80,7 @@ function buildMaterialForecast(input, options) {
         balance: 0, inQty: 0, outQty: 0, inLedger: false, noBaseline: false, baselineReason: null,
         available: 0, openNeed: 0, allocated: 0, shortage: 0,
         lots: [], incomingOpen: 0, incomingUsed: 0, incomingOverdue: 0, overdueEta: null, lineCount: 0,
-        viaPo: kind === 'packaging' && isLabelCode(code), noPoLines: 0, labelNextEta: null,
+        viaPo: kind === 'packaging' && isLabelCode(code), noPoLines: 0, inHouseLines: 0, labelNextEta: null,
       };
       parts.set(key, p);
     }
@@ -256,7 +262,11 @@ function buildMaterialForecast(input, options) {
       p.lineCount++;
       const pos = labelPoByOrdCode.get(`${line.ordNo}|${ln.code}`) || [];
       const pending = pos.filter(po => !po.arrived);
-      if (pos.length === 0) {
+      if (pos.length === 0 && IN_HOUSE_LABELS.has(ln.code.toUpperCase())) {
+        p.inHouseLines++;
+        p.allocated = round4(p.allocated + need);
+        line.labelResults.push({ key, need, allocated: need, shortage: 0, unverified: false, viaPo: true, inHouse: true, arrived: null, poDoc: null });
+      } else if (pos.length === 0) {
         p.noPoLines++;
         line.labelResults.push({ key, need, allocated: 0, shortage: 0, unverified: true, reason: 'noPo', viaPo: true });
       } else if (pending.length === 0) {
@@ -342,7 +352,7 @@ function buildMaterialForecast(input, options) {
           overduePoQty: r.viaPo ? (r.overduePoQty || 0) : (r.shortage > EPS ? p.incomingOverdue : 0),
           overduePoEta: r.viaPo ? (r.overduePoEta || null) : (r.shortage > EPS ? p.overdueEta : null),
           unverified: r.unverified, baselineReason: r.reason || p.baselineReason,
-          viaPo: !!r.viaPo, arrived: r.arrived || null, poDoc: r.poDoc || null,
+          viaPo: !!r.viaPo, inHouse: !!r.inHouse, arrived: r.arrived || null, poDoc: r.poDoc || null,
         };
       }),
     });
@@ -358,7 +368,7 @@ function buildMaterialForecast(input, options) {
       incomingOverdue: p.incomingOverdue, overdueEta: p.overdueEta,
       nextEta: p.viaPo ? p.labelNextEta : ((p.lots.find(l => l.eta) || {}).eta || null),
       lineCount: p.lineCount,
-      viaPo: p.viaPo, noPoLines: p.noPoLines,
+      viaPo: p.viaPo, noPoLines: p.noPoLines, inHouseLines: p.inHouseLines,
     }))
     .sort((a, b) => (b.shortage - a.shortage) || a.kind.localeCompare(b.kind) || a.code.localeCompare(b.code));
 

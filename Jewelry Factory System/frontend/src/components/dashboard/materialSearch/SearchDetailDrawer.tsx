@@ -321,7 +321,7 @@ function PartBody({ code, onOpen }: { code: string; onOpen: (ref: DetailRef) => 
         )}
       </Section>
 
-      <Section title="Purchase orders" note={isPk ? 'Prices are as written on the PO; PK purchase orders carry no currency.' : 'Newest first. Price and currency are those of each line; nothing is converted.'}>
+      <Section title="Purchase orders" note={isPk ? 'Prices are as written on the PO. PK purchase orders record no currency; they are shown as THB.' : 'Newest first. Price and currency are those of each line; nothing is converted.'}>
         {data.pos.length === 0 ? <p className="m-0">No purchase order holds this part.</p> : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse">
@@ -424,7 +424,7 @@ function PoBody({ docuNo, onOpen }: { docuNo: string; onOpen: (ref: DetailRef) =
       {data.remark && <p className="m-0 break-words">Remark: {cleanText(data.remark)}</p>}
       <p className="m-0 text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">
         {isPk
-          ? 'This purchase order has no currency recorded, so prices are shown without one. Received quantity is not kept on a PK purchase order.'
+          ? 'PK purchase orders record no currency; amounts are shown as THB. Received quantity is not kept on a PK purchase order.'
           : 'Currency is read from each line: the header currency of FD purchase orders does not match the lines. Totals are kept apart by currency.'}
       </p>
 
