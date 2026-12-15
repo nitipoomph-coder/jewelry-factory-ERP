@@ -216,6 +216,9 @@ gemstone-lifecycle-management/
         ├── .env.example               # Env template
         ├── package.json
         │
+        ├── config/
+        │   └── roles.js               # 🔐 PCCUser username → web role (admin / vmd / sales); VMD_USERS list
+        │
         ├── middleware/
         │   ├── authMiddleware.js      # 🔐 JWT verification + requireRole / requireMenu / requireMenuByPath / hasMenu
         │   └── apiMenuRules.js        # 🔐 API → menu permission map (ids match frontend menuConfig)

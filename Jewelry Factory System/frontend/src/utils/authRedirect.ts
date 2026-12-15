@@ -27,9 +27,10 @@ const DETAIL_ROUTE_OWNERS: { path: string; ids: string[] }[] = [
 
 const MAX_RETURN_TO_LENGTH = 2048;
 
-/** Home page for a role. Admin lands on Factory Overview; every other role lands on Sales Summary. */
+/** Home page for a role. Admin and VMD land on Factory Overview; every other role lands on Sales Summary. */
 export function getHomePathForRole(role: string | null | undefined): string {
-  return (role || '').toLowerCase() === 'admin' ? FACTORY_OVERVIEW_PATH : SALES_HOME_PATH;
+  const normalized = (role || '').toLowerCase();
+  return normalized === 'admin' || normalized === 'vmd' ? FACTORY_OVERVIEW_PATH : SALES_HOME_PATH;
 }
 
 function normalizePath(path: string): string {

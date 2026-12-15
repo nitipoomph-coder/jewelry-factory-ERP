@@ -263,14 +263,14 @@ app.use('/api/dashboard', dashboardGuard, require('./routes/customerReportMatrix
 app.use('/api/dashboard', dashboardGuard, require('./routes/orderVolumeSummary'));
 app.use('/api/production-summary', authMiddleware, requireMenu(['pro-sum', PRODUCTION_GROUP], { exceptPaths: ['/holidays'] }), require('./routes/productionSummary')); // /holidays is shared with CCTV Report
 app.use('/api/production-forecast', authMiddleware, requireMenu(['pro-forecast', PRODUCTION_GROUP]), require('./routes/productionForecast'));
-app.use('/api/material-forecast', authMiddleware, requireRole('admin'), requireMenu(['material-forecast', PRODUCTION_GROUP]), require('./routes/materialForecast')); // Material Readiness (read-only, admin only)
-app.use('/api/material-search', authMiddleware, requireRole('admin'), requireMenu(['material-search', PRODUCTION_GROUP]), require('./routes/materialSearch')); // Search: item/order lookup (read-only, admin only)
-app.use('/api/order-tracking', authMiddleware, requireRole('admin', 'sales'), requireMenu(['fbe-order-track', PRODUCTION_GROUP]), require('./routes/orderTracking'));
+app.use('/api/material-forecast', authMiddleware, requireRole('admin', 'vmd'), requireMenu(['material-forecast', PRODUCTION_GROUP]), require('./routes/materialForecast')); // Material Readiness (read-only, admin + VMD)
+app.use('/api/material-search', authMiddleware, requireRole('admin', 'vmd'), requireMenu(['material-search', PRODUCTION_GROUP]), require('./routes/materialSearch')); // Search: item/order lookup (read-only, admin + VMD)
+app.use('/api/order-tracking', authMiddleware, requireRole('admin', 'vmd', 'sales'), requireMenu(['fbe-order-track', PRODUCTION_GROUP]), require('./routes/orderTracking'));
 app.use('/api/items', authMiddleware, requireMenu(TOP_ITEMS_MENUS), require('./routes/topOrdersGallery'));
 app.use('/api/search', authMiddleware, require('./routes/search')); // results filtered per user inside the route (hasMenu)
-app.use('/api/procurement', authMiddleware, requireRole('admin'), require('./routes/procurementReceiving'));
-app.use('/api/requisition', authMiddleware, requireRole('admin'), require('./routes/orderLinesIssues')); // Requisition routes (SOA, SIA, SIB, SIP, SIS)
-app.use('/api/sample', authMiddleware, requireRole('admin'), require('./routes/sampleDepartment'));            // Sample Room routes (SSA, SIM)
+app.use('/api/procurement', authMiddleware, requireRole('admin', 'vmd'), require('./routes/procurementReceiving'));
+app.use('/api/requisition', authMiddleware, requireRole('admin', 'vmd'), require('./routes/orderLinesIssues')); // Requisition routes (SOA, SIA, SIB, SIP, SIS)
+app.use('/api/sample', authMiddleware, requireRole('admin', 'vmd'), require('./routes/sampleDepartment'));            // Sample Room routes (SSA, SIM)
 app.use('/api/lock', authMiddleware, require('./routes/lock'));                // Document locking
 
 // Global error handler

@@ -30,7 +30,7 @@ Operated within the internal enterprise intranet, connected to live MSSQL (`<DB_
 
 | Module                 | Document Code                        | Status             |
 |------------------------|--------------------------------------|--------------------|
-| Authentication         | JWT + Role-based (admin/sales)       | ✅ Live             |
+| Authentication         | JWT + Role-based (admin/vmd/sales; vmd = all but Security & Audit) | ✅ Live             |
 | Overview (Dashboard)   | —                                    | ✅ Live (admin only) |
 | Sales Analytics        | —                                    | ✅ Live (admin + sales) |
 | Sales Summary          | — (Amount + Qty modes)               | ✅ Live (admin + sales) |

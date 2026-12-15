@@ -338,7 +338,7 @@ export default function ActiveSessionsPage() {
                               size={14}
                               className={session.role === 'admin' ? 'text-fixed-purple-600 dark:text-fixed-purple-400' : 'text-fixed-emerald-600 dark:text-fixed-emerald-400'}
                             />
-                            <span>{session.role === 'admin' ? 'Administrator' : 'Sales / Operator'}</span>
+                            <span>{session.role === 'admin' ? 'Administrator' : session.role === 'vmd' ? 'Executive (VMD)' : 'Sales / Operator'}</span>
                           </span>
                         </td>
 

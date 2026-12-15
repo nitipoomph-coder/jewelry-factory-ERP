@@ -2,15 +2,29 @@
 
 > Moved from `CLAUDE.md` on 2026-11-25. Rules that apply to most tasks stay in `CLAUDE.md`.
 
+## Roles (2026-12-15)
+
+`PCCUser` has no web role column, so the role of a `PCCUser` login is chosen by username in `backend/config/roles.js` (`roleForPccUser`). `system_users` logins keep their stored role.
+
+| Role | Who | Access |
+|------|-----|--------|
+| `admin` | `ADMIN` | Everything, including the Security & Audit group (`admin-security`: Threat Radar, User Management, Audit Logs, Active Sessions, CCTV Report) |
+| `vmd` | Executives listed in `VMD_USERS` (now `EILEEN`) | Every menu and API `admin` has (read and edit, including Procurement / Requisition / Sample) **except** Security & Audit. Lands on Factory Overview |
+| `sales` | Every other account | Menus with `sales` in `menuConfig.ts` `roles` |
+
+- Roles only open the door; the per-user permissions file still decides which menus each account sees (`EILEEN: ["*"]`).
+- Security & Audit stays admin only in two places: `menuConfig.ts` group `admin-security` `roles: ['admin']`, and `/api/admin/audit` + `/api/admin/users` `requireRole('admin')` in `server.js`.
+- Add an executive: add the upper-case username to `VMD_USERS`, give the account `["*"]` in `backend/data/user_menu_permissions.json`, restart the backend.
+
 ## 2026-11-09 Routing: Role Home & Login Return Path
 
 ### URL Map
 - `/login` — Login page. Already-authenticated users are redirected into the app (`returnTo` honored).
 - `/` — **No page of its own.** Redirects to the user's landing page (`RoleHomeRedirect` → `getLandingPath`). Generic "go home" buttons (Topbar logo, DocumentLayout Close, workspace switch) keep using `navigate('/')`.
-- `/dashboard/overview` — Factory Overview (`Dashboard.tsx`, admin only). Menu id stays `home`, so stored per-user menu permissions are unaffected.
+- `/dashboard/overview` — Factory Overview (`Dashboard.tsx`, admin + VMD). Menu id stays `home`, so stored per-user menu permissions are unaffected.
 
 ### Single Source of Truth — `src/utils/authRedirect.ts`
-- `getHomePathForRole(role)`: admin → `/dashboard/overview`; every other role → `/dashboard/customer`.
+- `getHomePathForRole(role)`: admin and vmd → `/dashboard/overview`; every other role → `/dashboard/customer`.
 - `isRouteAllowedForRole(pathname, role)`: menuConfig `roles` check (moved out of `App.tsx`, logic unchanged).
 - `sanitizeReturnTo(value)`: accepts same-origin in-app paths only; rejects `//host`, absolute URLs, backslashes, control characters, `/`, and `/login` (open-redirect protection).
 - `buildLoginPath(currentPath)` → `/login?returnTo=<encoded path>`.
@@ -32,7 +46,7 @@ A user may open a page when their `allowedMenus` is unrestricted (`null`), conta
 
 **Web access is granted per account**: every `PCCUser` account can pass the password check, but only an account listed in the permissions file with at least one menu has web access (`permissionService.hasWebAccess`). Unlisted accounts get no menus (no role defaults). Login with valid credentials but no access → **403** `NO_WEB_ACCESS` ("This account does not have access to the web system. Please contact the administrator."), audit `LOGIN_DENIED`, not counted toward the IP ban. `authMiddleware` checks the same rule on every API call, so a token of an account whose access was removed gets **401**. To grant access, tick at least one menu for the account in the admin permission editor.
 
-**Sidebar-only shortcuts (`sidebarRoles`)**: a menu item with `sidebarRoles` is shown in the Sidebar only to those roles and changes no access. It is left out of `permissionMenuConfig` (`config/menuConfig.ts`), which route guards (`authRedirect.ts`) and the permission editor (`MenuPermissionsModal`, `UserAccessDrawer`) use. Current shortcut (admin): Order List under Sales Analytics.
+**Sidebar-only shortcuts (`sidebarRoles`)**: a menu item with `sidebarRoles` is shown in the Sidebar only to those roles and changes no access. It is left out of `permissionMenuConfig` (`config/menuConfig.ts`), which route guards (`authRedirect.ts`) and the permission editor (`MenuPermissionsModal`, `UserAccessDrawer`) use. Current shortcut (admin + vmd): Order List under Sales Analytics.
 
 ### Frontend (UX guard) — `src/utils/authRedirect.ts`
 - `canAccessRoute(pathname, role, allowedMenus)` = menuConfig `roles` **and** `isRouteAllowedForMenus` (most specific matching menu path wins; detail routes mapped via `DETAIL_ROUTE_OWNERS`, e.g. `/dashboard/detail` → `home`; routes owned by no menu are not restricted).
@@ -47,12 +61,14 @@ A user may open a page when their `allowedMenus` is unrestricted (`null`), conta
 | API | Required menu (item or group) | Notes |
 |-----|-------------------------------|-------|
 | `/api/orders` | `po-tracker` / `order-tracker` | — |
-| `/api/order-tracking` | `fbe-order-track` / `order-tracker` | also `requireRole('admin','sales')` |
+| `/api/order-tracking` | `fbe-order-track` / `order-tracker` | also `requireRole('admin','vmd','sales')` |
 | `/api/production-summary` | `pro-sum` / `order-tracker` | `/holidays` open (shared with CCTV Report) |
 | `/api/production-forecast` | `pro-forecast` / `order-tracker` | — |
-| `/api/material-forecast` (also `/standard`, `/packaging-stock`, `/packaging-stock/orders`) | `material-forecast` / `order-tracker` | also `requireRole('admin')` |
-| `/api/material-search` | `material-search` / `order-tracker` | also `requireRole('admin')` |
-| `/api/material-search` | `material-search` / `order-tracker` | also `requireRole('admin')` |
+| `/api/material-forecast` (also `/standard`, `/packaging-stock`, `/packaging-stock/orders`) | `material-forecast` / `order-tracker` | also `requireRole('admin','vmd')` |
+| `/api/material-search` | `material-search` / `order-tracker` | also `requireRole('admin','vmd')` |
+| `/api/material-search` | `material-search` / `order-tracker` | also `requireRole('admin','vmd')` |
+| `/api/procurement`, `/api/requisition`, `/api/sample` | — | `requireRole('admin','vmd')` only |
+| `/api/admin/audit`, `/api/admin/users` | — | `requireRole('admin')` only (Security & Audit) |
 | `/api/dashboard/years` | any signed-in user | year list metadata |
 | `/api/dashboard` (`/`), `/detail/:cardType` | `home` | Factory Overview |
 | `/api/dashboard/customer-summary` | `dash-cust` / `dash-matrix` / `sales-dashboard` | Sales Summary + Customer Report Matrix |

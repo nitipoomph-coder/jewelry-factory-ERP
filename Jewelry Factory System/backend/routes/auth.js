@@ -2,6 +2,7 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { getPool, sql } = require('../db');
+const { roleForPccUser } = require('../config/roles');
 const router = express.Router();
 
 router.post('/login', async (req, res) => {
@@ -25,7 +26,7 @@ router.post('/login', async (req, res) => {
 
     if (user && password === user.Password) {
       isAuthenticated = true;
-      role = user.UserName.toUpperCase() === 'ADMIN' ? 'admin' : 'sales';
+      role = roleForPccUser(user.UserName);
       fullName = user.UserName;
       userId = user.UserID;
     } else {
