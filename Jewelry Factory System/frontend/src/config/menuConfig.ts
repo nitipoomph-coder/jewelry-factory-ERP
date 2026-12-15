@@ -8,7 +8,7 @@ export const menuConfig: NavMenuGroup[] = [
     icon: 'home',
     path: '/dashboard/overview',
     accentColor: 'var(--color-brand-500)',
-    roles: ['admin'],
+    roles: ['admin', 'vmd'],
     section: 'Overview',
     workspace: 'PCC',
   },
@@ -17,14 +17,14 @@ export const menuConfig: NavMenuGroup[] = [
     label: 'Sales Analytics',
     icon: 'trending-up',
     accentColor: 'var(--color-brand-500)',
-    roles: ['admin', 'sales'],
+    roles: ['admin', 'vmd', 'sales'],
     section: 'Overview',
     workspace: 'PCC',
     items: [
       { id: 'dash-cust', label: 'Sales Summary', path: '/dashboard/customer' },
       { id: 'dash-matrix', label: 'Customer Report Matrix', path: '/dashboard/customer/matrix' },
       // Admin-only shortcut to a page otherwise reached only by drill-down (access unchanged — see sidebarRoles)
-      { id: 'dash-order-list', label: 'Order List', path: '/dashboard/sales-customer-detail', sidebarRoles: ['admin'] },
+      { id: 'dash-order-list', label: 'Order List', path: '/dashboard/sales-customer-detail', sidebarRoles: ['admin', 'vmd'] },
       { id: 'dash-top-orders', label: 'Top Item Gallery', path: '/dashboard/top-orders' },
       { id: 'dash-top-orders-analytics', label: 'Top Items Qty', path: '/dashboard/top-orders/analytics' },
     ],
@@ -36,15 +36,15 @@ export const menuConfig: NavMenuGroup[] = [
     label: 'Production',
     icon: 'layout-list',
     accentColor: 'var(--color-brand-500)',
-    roles: ['admin', 'sales'],
+    roles: ['admin', 'vmd', 'sales'],
     section: 'Production',
     workspace: 'PCC',
     items: [
       { id: 'po-tracker', label: 'PO Tracker', path: '/po-tracker' },
       { id: 'pro-sum', label: 'Production Summary', path: '/dashboard/production-summary' },
       { id: 'pro-forecast', label: 'Production Forecast', path: '/dashboard/production-forecast' },
-      { id: 'material-forecast', label: 'Material Readiness', path: '/dashboard/material-readiness', roles: ['admin'] },
-      { id: 'material-search', label: 'Search', path: '/dashboard/material-search', roles: ['admin'] },
+      { id: 'material-forecast', label: 'Material Readiness', path: '/dashboard/material-readiness', roles: ['admin', 'vmd'] },
+      { id: 'material-search', label: 'Search', path: '/dashboard/material-search', roles: ['admin', 'vmd'] },
       { id: 'fbe-order-track', label: 'FBE Order Tracker', path: '/dashboard/fbe-order-track' },
     ],
   },
@@ -53,11 +53,11 @@ export const menuConfig: NavMenuGroup[] = [
     label: 'Subcontract Management',
     icon: 'handshake',
     accentColor: 'var(--color-brand-500)',
-    roles: ['admin'],
+    roles: ['admin', 'vmd'],
     section: 'Production',
     workspace: 'PCC',
     items: [
-      { id: 'sub-vendor-performance', label: 'Vendor Performance Dashboard', path: '/subcontract/vendor-performance', roles: ['admin'] },
+      { id: 'sub-vendor-performance', label: 'Vendor Performance Dashboard', path: '/subcontract/vendor-performance', roles: ['admin', 'vmd'] },
       { id: 'sub-vendor-price', label: 'Vendor Price History', path: '/subcontract/vendor-price-history' },
       { id: 'sub-aging', label: 'Aging Report', path: '/subcontract/aging-report' },
     ],
@@ -69,7 +69,7 @@ export const menuConfig: NavMenuGroup[] = [
     label: 'Procurement & Receiving',
     icon: 'package-check',
     accentColor: 'var(--color-brand-500)',
-    roles: ['admin'],
+    roles: ['admin', 'vmd'],
     section: 'Stone System',
     workspace: 'INVENTORY',
     items: [
@@ -84,7 +84,7 @@ export const menuConfig: NavMenuGroup[] = [
     label: 'Order Lines & Issues',
     icon: 'clipboard-list',
     accentColor: 'var(--color-brand-500)',
-    roles: ['admin'],
+    roles: ['admin', 'vmd'],
     section: 'Stone System',
     workspace: 'INVENTORY',
     items: [
@@ -100,7 +100,7 @@ export const menuConfig: NavMenuGroup[] = [
     label: 'Sample Department',
     icon: 'flask-conical',
     accentColor: 'var(--color-brand-500)',
-    roles: ['admin'],
+    roles: ['admin', 'vmd'],
     section: 'Stone System',
     workspace: 'INVENTORY',
     items: [
@@ -115,7 +115,7 @@ export const menuConfig: NavMenuGroup[] = [
     label: 'Inventory Control',
     icon: 'bar-chart-3',
     accentColor: 'var(--color-brand-500)',
-    roles: ['admin'],
+    roles: ['admin', 'vmd'],
     section: 'Stock & Warehouse',
     workspace: 'INVENTORY',
     items: [
@@ -132,7 +132,7 @@ export const menuConfig: NavMenuGroup[] = [
     label: 'Spare Parts',
     icon: 'wrench',
     accentColor: 'var(--color-brand-500)',
-    roles: ['admin'],
+    roles: ['admin', 'vmd'],
     section: 'Stock & Warehouse',
     workspace: 'INVENTORY',
     items: [
@@ -155,7 +155,8 @@ export const menuConfig: NavMenuGroup[] = [
     label: 'Security & Audit',
     icon: 'shield-alert',
     accentColor: 'var(--color-brand-500)',
-    roles: ['admin'],
+    roles: ['admin'], // admin only — VMD (executives) get every other menu
+
     section: 'Administration',
     workspace: 'ALL',
     items: [
