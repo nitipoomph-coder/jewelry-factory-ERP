@@ -172,11 +172,13 @@ function toAddressList(value) {
 
 /**
  * Send one email.
- * @param {{ to: string|string[], cc?: string|string[], bcc?: string|string[], subject: string, html?: string, text?: string }} message
+ * @param {{ to: string|string[], cc?: string|string[], bcc?: string|string[], subject: string, html?: string, text?: string,
+ *           attachments?: { filename: string, content: Buffer, cid?: string, contentType?: string, contentDisposition?: string }[] }} message
+ * attachments: with a cid, the file is an inline image shown through <img src="cid:..."> in the html.
  * bcc: hidden copy; receives the mail but is not shown in the message headers.
  * @returns {Promise<{ messageId: string, accepted: string[], rejected: string[] }>}
  */
-async function sendMail({ to, cc, bcc, subject, html, text }) {
+async function sendMail({ to, cc, bcc, subject, html, text, attachments }) {
   const toList = toAddressList(to);
   const ccList = toAddressList(cc);
   const bccList = toAddressList(bcc);
@@ -192,6 +194,7 @@ async function sendMail({ to, cc, bcc, subject, html, text }) {
     subject,
     html,
     text,
+    attachments: attachments && attachments.length ? attachments : undefined,
   };
 
   let result;

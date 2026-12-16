@@ -254,12 +254,14 @@ gemstone-lifecycle-management/
         │   ├── orderLinesIssues.js    # /api/requisition — Requisition documents (SOA/SIA/SIB/SIP/SIS, admin)
         │   ├── sampleDepartment.js    # /api/sample — Sample Room documents (SSA/SIM, admin)
         │   ├── lock.js                # /api/lock — Document edit locks (in-memory)
-        │   ├── autoJobs.js            # /api/admin/auto-jobs — Auto Jobs status + test mail (admin, no DB)
+        │   ├── autoJobs.js            # /api/admin/auto-jobs — Auto Jobs status + test mail (admin; no DB)
         │   └── systemNotice.js        # /api/system-notice — "Testing in progress" banner flag (all roles; admin always inactive)
         │
         ├── services/                  # Shared backend logic (only Auto Jobs files listed here)
-        │   ├── mailService.js         # 📧 sendMail({ to, cc, bcc, subject, html }) through company SMTP (port 25 + STARTTLS), no DB
-        │   └── silverPriceService.js  # Silver USD/oz at 08:00 Thailand from Kitco hourly archive (01:00 UTC bar), read-only
+        │   ├── mailService.js         # 📧 sendMail({ to, cc, bcc, subject, html, text, attachments }) through company SMTP (port 25 + STARTTLS), no DB (inline cid images supported)
+        │   ├── silverPriceService.js  # Silver USD/oz at 08:00 Thailand from Kitco hourly archive (01:00 UTC bar), read-only
+        │   ├── silverHistoryService.js # SELECT-only London Fix history (CostDB.dbo.Info_UpMatCurr, last row of each day) for the mail charts
+        │   └── chartImage.js          # Line chart → SVG → PNG (@resvg/resvg-js) for mail images
         │
         ├── jobs/                      # ⏰ Auto Jobs (opt-in with AUTO_JOBS_ENABLED=true, one machine only)
         │   ├── scheduler.js           # Ticks every 30 s (Thai time): run at time, retry, catch up, give up; state in data/auto-jobs-state.json
@@ -267,10 +269,10 @@ gemstone-lifecycle-management/
         │   ├── registry.js            # List of all jobs (add a job here + a block in config/autoJobs.json)
         │   ├── statusView.js          # Builds the Auto Jobs page payload from config + saved state
         │   ├── thaiTime.js            # Thailand time helpers (UTC+7)
-        │   └── silverRateJob.js       # Silver rate mail 08:00 (Kitco → email; weekends skipped; declares its steps and reports progress; mail only, never writes to a DB)
+        │   └── silverRateJob.js       # Silver rate mail 08:00 (Kitco → email; weekends skipped; declares its steps and reports progress; mail + three London Fix charts (1 Week / 30 Day / 1 Year, SELECT only), never writes to a DB)
         │
         ├── scripts/
-        │   └── test-silver-mail.js    # Manual test of silverRateJob: [TEST] mail to config recipients or --to/--cc/--bcc (--dry-run prints, no DB)
+        │   └── test-silver-mail.js    # Manual test of silverRateJob: [TEST] mail to config recipients or --to/--cc/--bcc (--dry-run prints, sends nothing; still reads Kitco and SELECTs the chart data)
         │
         └── sql/                        # 🗄️ SP baselines, views, and planned index scripts
             ├── indexes.sql             # Planned index set (NOT deployed — see docs/dba/index-gap-and-proposal.md)

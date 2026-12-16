@@ -63,7 +63,10 @@ async function main() {
   console.log(`${result.status === 'ok' ? '📨' : 'ℹ️'} ${result.message}`);
 }
 
-main().catch((err) => {
-  console.error(`❌ ${err.message}`);
-  process.exitCode = 1;
-});
+// The job now reads the database for the charts, so the connection pool would keep the process alive: exit explicitly.
+main()
+  .catch((err) => {
+    console.error(`❌ ${err.message}`);
+    process.exitCode = 1;
+  })
+  .finally(() => process.exit());

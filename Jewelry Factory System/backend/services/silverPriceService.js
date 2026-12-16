@@ -14,6 +14,7 @@ const KITCO_ARCHIVE_URL = 'https://www.kitco.com/api/historical/archive';
 const KITCO_PAGE_URL = 'https://www.kitco.com/charts/historical/silver';
 const THAI_UTC_OFFSET_HOURS = 7;
 const REQUEST_TIMEOUT_MS = 20000;
+const PREVIOUS_LOOKBACK_DAYS = 7; // covers weekends and short holidays when looking for the previous trading day
 const PRICE_FIELDS = ['open', 'high', 'low', 'close'];
 
 function isIsoDate(value) {
@@ -64,18 +65,30 @@ async function fetchHourlyBars(fromDate, toDate) {
   return body.data;
 }
 
+function isValidPrice(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+// Whole cents, so the change always equals the difference of the two prices people read in the mail.
+function toCents(value) {
+  return Math.round(value * 100);
+}
+
 /**
  * Silver price at 08:00 Thailand time on the given Thai date.
+ * Also returns the change against the previous trading day's 08:00 price (same single Kitco request).
+ * The change is null when no earlier 08:00 bar exists in the last 7 days; that never fails the job.
  * @param {string} [dateThai] YYYY-MM-DD, defaults to today in Thailand
  * @returns {Promise<{ dateThai: string, stampUtc: string, open: number, high: number, low: number,
- *   close: number, partial: boolean, unit: string, source: string, sourceUrl: string }>}
+ *   close: number, partial: boolean, unit: string, source: string, sourceUrl: string,
+ *   previousDateThai: string|null, previousOpen: number|null, change: number|null, changePercent: number|null }>}
  */
 async function getSilverAt0800Thai(dateThai = todayThai()) {
   if (!isIsoDate(dateThai)) throw new Error(`Date must be YYYY-MM-DD, got "${dateThai}"`);
 
   const stampUtc = `${dateThai}T01:00:00Z`; // 08:00 Thailand
   const targetMs = Date.parse(stampUtc);
-  const bars = await fetchHourlyBars(shiftDate(dateThai, -1), dateThai);
+  const bars = await fetchHourlyBars(shiftDate(dateThai, -PREVIOUS_LOOKBACK_DAYS), dateThai);
   const bar = bars.find((b) => b && Date.parse(b.stamp) === targetMs);
   if (!bar) {
     throw new Error(`No Kitco price for 08:00 Thai on ${dateThai} (market closed or hour not published yet?)`);
@@ -87,9 +100,29 @@ async function getSilverAt0800Thai(dateThai = todayThai()) {
     }
   }
 
+  // Previous trading day = the latest earlier 08:00 (TH) bar (01:00 UTC); weekends have none.
+  const previousBar = bars
+    .filter((b) => b && Date.parse(b.stamp) < targetMs && new Date(b.stamp).getUTCHours() === 1 && isValidPrice(b.open))
+    .sort((a, b) => Date.parse(b.stamp) - Date.parse(a.stamp))[0] || null;
+  let previousDateThai = null;
+  let previousOpen = null;
+  let change = null;
+  let changePercent = null;
+  if (previousBar) {
+    previousDateThai = new Date(Date.parse(previousBar.stamp)).toISOString().slice(0, 10);
+    previousOpen = previousBar.open;
+    const cents = toCents(bar.open) - toCents(previousBar.open);
+    change = cents / 100;
+    changePercent = Math.round((cents / toCents(previousBar.open)) * 10000) / 100;
+  }
+
   return {
     dateThai,
     stampUtc,
+    previousDateThai,
+    previousOpen,
+    change,
+    changePercent,
     open: bar.open,
     high: bar.high,
     low: bar.low,

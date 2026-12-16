@@ -47,7 +47,7 @@ Operated within the internal enterprise intranet, connected to live MSSQL (`<DB_
 | Spare Parts Stock      | SP-Order, SP-Issue, SP-Receive, …    | ⬜ Placeholder      |
 | Subcontract Management | —                                    | 🟡 Aging Report built (admin + VMD, read-only); Vendor Performance UI preview; Price History placeholder |
 | Audit — CCTV IT Audit Report | —                              | ✅ Live (admin only, Zero-DB) |
-| Auto Jobs (Scheduled Mail) | —                                | 🟡 Silver rate mail built (08:00 Thai, Kitco, mail only, no DB write; admin only); Approve Date summary mail not built |
+| Auto Jobs (Scheduled Mail) | —                                | 🟡 Silver rate mail built (08:00 Thai, Kitco, 1 Week / 30 Day / 1 Year London Fix charts read with SELECT only, mail only, no DB write; admin only); Approve Date summary mail not built |
 
 ## Tech Stack (summary)
 

@@ -1,12 +1,12 @@
 # Auto Jobs (Scheduled Mail)
 
-Security & Audit > Auto Jobs (`/admin/auto-jobs`, admin only). Runs inside the backend process, no database access.
+Security & Audit > Auto Jobs (`/admin/auto-jobs`, admin only). Runs inside the backend process. The only database use is a SELECT for the mail charts; nothing is ever written.
 
 ## What it does
 
 | Job | Status | What happens |
 |-----|--------|--------------|
-| `silverRate` | Live | Every day at 08:00 Thai time the backend reads the Silver price (USD/oz) from Kitco and emails it. Skips Saturday and Sunday (Kitco has no bars). **Mail only, nothing is written to any database.** |
+| `silverRate` | Live | Every day at 08:00 Thai time the backend reads the Silver price (USD/oz) from Kitco and emails it. Skips Saturday and Sunday (Kitco has no bars). The mail also carries three charts, **1 Week Silver** (last 5 Mon-Fri dates), **30 Day Silver** (Mon-Fri dates of the last 30 days, no weekend slots, like Kitco) and **1 Year Silver** (calendar axis) (London Fix, last entry of each day, from `CostDB.dbo.Info_UpMatCurr`). **Mail only, nothing is written to any database.** |
 | Approve Date summary | Not built | Needs the round times, recipient lists and the source table/SP (open decisions). |
 
 ## Where to change things (quick table)
@@ -23,6 +23,10 @@ Security & Audit > Auto Jobs (`/admin/auto-jobs`, admin only). Runs inside the b
 | Change the sender, mail server or password | `backend/.env` → `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_AUTH` | **Yes** |
 | Change the mail subject / body | `backend/jobs/silverRateJob.js` (builds subject, html, text) | Yes |
 | Change the price source | `backend/services/silverPriceService.js` | Yes |
+| Change which rows / value the charts use (table, which row of the day, window) | `backend/services/silverHistoryService.js` | Yes |
+| Change the chart look (size, colours, axis labels) | `backend/services/chartImage.js` | Yes |
+| Add / rename a chart in the mail | `CHART_SPECS` in `backend/jobs/silverRateJob.js` | Yes |
+| Change the mail width / column split | `LEFT_WIDTH`, `RIGHT_WIDTH`, `SINGLE_WIDTH` in `backend/jobs/silverRateJob.js` | Yes |
 | Change the page layout | `frontend/src/pages/admin/AutoJobsPage.tsx` and `frontend/src/components/dashboard/autoJobs/` | No (Vite reloads) |
 | Change the Preview sample data | `frontend/src/config/autoJobPreview.ts` (sample only, never sent) | No |
 
@@ -84,7 +88,9 @@ On the Auto Jobs page (Live mode): **Send test mail** → **Send now**.
 | `backend/jobs/thaiTime.js` | Thai time helpers |
 | `backend/jobs/statusView.js` | Builds the status for the page |
 | `backend/services/mailService.js` | SMTP sending (legacy TLS opt-in, certificate pin) |
-| `backend/services/silverPriceService.js` | Kitco price reading |
+| `backend/services/silverPriceService.js` | Kitco price reading (also the change vs the previous trading day) |
+| `backend/services/silverHistoryService.js` | SELECT-only read of the London Fix history for the charts (last row of each day) |
+| `backend/services/chartImage.js` | Draws a line chart as an SVG and turns it into a PNG (`@resvg/resvg-js`) |
 | `backend/routes/autoJobs.js` | `GET /api/admin/auto-jobs/status`, `POST /api/admin/auto-jobs/:id/test` (admin only) |
 | `backend/routes/systemNotice.js` | Test-banner flag for the frontend |
 | `backend/scripts/test-silver-mail.js` | Command-line test of the silver mail |
@@ -93,7 +99,10 @@ On the Auto Jobs page (Live mode): **Send test mail** → **Send now**.
 
 ## Rules that must stay
 
-- Read-only database. This module does not touch any database. The silver price INSERT was **not approved for now** (decision: mail only). If it is ever built, it needs a new written exception in `CLAUDE.md` first.
+- Read-only database. The only database access is `SELECT` on `CostDB.dbo.Info_UpMatCurr` for the charts (with `NOLOCK`, deadlock retry). The silver price INSERT was **not approved for now** (decision: mail only). If it is ever built, it needs a new written exception in `CLAUDE.md` first.
+- If the chart data cannot be read, the price mail is still sent without charts (the run message says "charts skipped"). Without the right-column charts the card falls back to one column (480px).
+- Mail layout: price, unit table and the 1 Week chart on the left, the 30 Day and 1 Year charts on the right (card about 780px wide). On a narrow screen (phone) the columns stack. Outlook desktop (Word engine) gets the same columns as a fixed-width table and keeps square corners; its reading pane must be wider than the card or it scrolls sideways.
+- The charts show the **Londonfix** column (market price in USD/oz, typed by hand by the staff; close to, but not identical to, the Kitco price in the big number). SilverRate (the company rate, picked in 0.50 steps) is not used. Each chart's caption says so and shows the latest data date. A typing mistake in the table would show as a spike. A day with several rows (about 08:00 and a re-save near 09:30) uses its last row. On a test database whose data ends earlier, the chart ends at the last data day.
 - Customer code only in any job mail, never customer names.
 - Never print or log `SMTP_PASS` or any database password. Never commit `.env`.
 - Never test by bypassing authentication on a real route. Use stubbed data.
