@@ -3,14 +3,16 @@
  *
  * Reads the 08:00 (TH) silver price from Kitco and emails it to the recipients in
  * config/autoJobs.json -> jobs.silverRate (to / cc / bcc).
- * Also draws the 30 Day / 1 Year silver charts (London Fix, last entry of each day) from CostDB.dbo.Info_UpMatCurr.
- * Data boundary: Kitco read + database SELECT + email. Never writes to a database (decision 2026-12-16: mail only, no INSERT).
- * If the chart data cannot be read, the mail is still sent without the charts.
+ * Also draws the 1 Week / 30 Day / 1 Year silver charts (London Fix, last entry of each day) from CostDB.dbo.Info_UpMatCurr.
+ * Data boundary: Kitco read + database SELECT + email. The ONLY database write is the optional "Save rate to database" step
+ * (services/silverRateDbService.js): off unless jobs.silverRate.dbWrite.enabled is true, ITSP only, real scheduled runs only.
+ * If the chart data cannot be read, the mail is still sent without the charts. If the database save fails, the mail is still sent.
  * Weekends (Thai date) are skipped because the market is closed.
  */
 const { getSilverAt0800Thai } = require('../services/silverPriceService');
 const { sendMail } = require('../services/mailService');
 const { getLondonFixHistory, shiftDay } = require('../services/silverHistoryService');
+const { recordSilverRate, readDbWriteConfig } = require('../services/silverRateDbService');
 const { renderSilverChart, lastWeekdays, WEEK_DAYS } = require('../services/chartImage');
 const { resolveRecipients } = require('./jobConfig');
 
@@ -19,6 +21,7 @@ const label = 'Silver Rate Mail';
 // Steps shown on the Auto Jobs page after the automatic "Scheduled time" step
 const steps = [
   { key: 'price', label: 'Read Kitco price' },
+  { key: 'save', label: 'Save rate to database' },
   { key: 'send', label: 'Send mail' },
   { key: 'accepted', label: 'Mail server accepted' },
 ];
@@ -167,7 +170,6 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
     unitHtml,
     '</table></td></tr>',
     leftChartHtml,
-    `<tr><td style="padding:12px 20px 20px 20px;${LINE}font-size:12px;${MUTED}">Source: Kitco &middot; Sent automatically,<br>please do not reply</td></tr>`,
     '</table>',
   ].join('\n');
   const rightColumn = wide
@@ -198,6 +200,8 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
     wide ? column(RIGHT_WIDTH, rightColumn) : '',
     '<!--[if mso]></td></tr></table><![endif]-->',
     '</td></tr>',
+    // Footer: one full-width row under both columns, one line
+    `<tr><td style="padding:12px 20px 16px 20px;${LINE}font-size:12px;${MUTED}${FONT}">Source: Kitco &middot; Sent automatically, please do not reply</td></tr>`,
     '</table>',
     '</div>',
     '<!--[if mso]></td></tr></table><![endif]-->',
@@ -241,6 +245,28 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   const price = await getSilverAt0800Thai(dateThai); // a throw here leaves "price" as the failed step
   report('price', 'done');
 
+  // Optional database save (real scheduled runs only). A problem here never stops the mail.
+  // It runs before the charts so the charts already include today's row.
+  let saveNote = '';
+  if (!test && !dryRun) {
+    let wanted = false;
+    try { wanted = readDbWriteConfig(jobConfig).enabled; } catch (err) { saveNote = ` | database save skipped: ${err.message}`; }
+    if (!wanted) {
+      report('save', 'skipped');
+    } else {
+      report('save', 'active');
+      try {
+        const saved = await recordSilverRate({ dateThai, londonFix: price.open, jobConfig });
+        saveNote = ` | database ${saved.message}`;
+        report('save', saved.status === 'saved' ? 'done' : 'skipped');
+      } catch (err) {
+        console.warn(`⚠️ [AUTO JOBS] silver rate database save failed: ${err.message}`);
+        saveNote = ` | database save failed: ${err.message}`;
+        report('save', 'failed');
+      }
+    }
+  }
+
   // Charts are extra: a database or image problem must not stop the price mail
   let charts = [];
   let chartNote = '';
@@ -274,7 +300,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   const warning = result.rejected.length ? ` | rejected: ${result.rejected.join(', ')}` : '';
   return {
     status: 'ok',
-    message: `Silver ${money(price.open)} USD/Oz sent to ${result.accepted.length} address(es)${warning}${chartNote}`,
+    message: `Silver ${money(price.open)} USD/Oz sent to ${result.accepted.length} address(es)${warning}${saveNote}${chartNote}`,
     price,
     recipientLists,
     recipientResults,

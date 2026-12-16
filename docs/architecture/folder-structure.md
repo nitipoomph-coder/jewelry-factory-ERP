@@ -261,7 +261,8 @@ gemstone-lifecycle-management/
         │   ├── mailService.js         # 📧 sendMail({ to, cc, bcc, subject, html, text, attachments }) through company SMTP (port 25 + STARTTLS), no DB (inline cid images supported)
         │   ├── silverPriceService.js  # Silver USD/oz at 08:00 Thailand from Kitco hourly archive (01:00 UTC bar), read-only
         │   ├── silverHistoryService.js # SELECT-only London Fix history (CostDB.dbo.Info_UpMatCurr, last row of each day) for the mail charts
-        │   └── chartImage.js          # Line chart → SVG → PNG (@resvg/resvg-js) for mail images
+        │   ├── chartImage.js          # Line chart → SVG → PNG (@resvg/resvg-js) for mail images
+        │   └── silverRateDbService.js # Silver rate save: INSERT Info_UpMatCurr + UPDATE Mat_CllRange in one transaction (ITSP only, off by default, CLAUDE.md exception 4)
         │
         ├── jobs/                      # ⏰ Auto Jobs (opt-in with AUTO_JOBS_ENABLED=true, one machine only)
         │   ├── scheduler.js           # Ticks every 30 s (Thai time): run at time, retry, catch up, give up; state in data/auto-jobs-state.json
@@ -272,6 +273,8 @@ gemstone-lifecycle-management/
         │   └── silverRateJob.js       # Silver rate mail 08:00 (Kitco → email; weekends skipped; declares its steps and reports progress; mail + three London Fix charts (1 Week / 30 Day / 1 Year, SELECT only), never writes to a DB)
         │
         ├── scripts/
+        │   ├── backfill-silver-rows.js # Fills past weekdays into Info_UpMatCurr from Kitco 08:00 prices for a test DB (--from --to --usd); --write really inserts (ITSP only)
+        │   ├── test-silver-db.js      # Shows the row the silver rate save would write (--lf --usd); --write really saves (ITSP only)
         │   └── test-silver-mail.js    # Manual test of silverRateJob: [TEST] mail to config recipients or --to/--cc/--bcc (--dry-run prints, sends nothing; still reads Kitco and SELECTs the chart data)
         │
         └── sql/                        # 🗄️ SP baselines, views, and planned index scripts

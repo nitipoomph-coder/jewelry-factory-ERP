@@ -134,4 +134,4 @@ async function getSilverAt0800Thai(dateThai = todayThai()) {
   };
 }
 
-module.exports = { getSilverAt0800Thai, todayThai, isIsoDate };
+module.exports = { getSilverAt0800Thai, todayThai, isIsoDate, shiftDate, fetchHourlyBars };

@@ -20,7 +20,6 @@ const FRAME = '#8a8f98';
 const FONT = 'Segoe UI, Arial, Helvetica, sans-serif';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAY_MS = 24 * 60 * 60 * 1000;
-const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const WEEK_DAYS = 5; // Mon-Fri
 
 const utc = (day) => Date.parse(`${day}T00:00:00Z`);
@@ -41,7 +40,7 @@ function niceTicks(min, max) {
   return { ticks, low, high };
 }
 
-// x labels for the calendar year chart: every month start (the year goes on January)
+// x labels for the calendar year chart: every month start (January carries the 2-digit year: 'Jan26')
 function monthLabels(startDay, lastDay) {
   const labels = [];
   const first = new Date(utc(startDay));
@@ -51,7 +50,7 @@ function monthLabels(startDay, lastDay) {
     if (month > 11) { month = 0; year += 1; }
     const day = isoDay(Date.UTC(year, month, 1));
     if (day > lastDay) break;
-    labels.push({ offset: dayOffset(startDay, day), text: MONTHS[month], year: month === 0 ? year : null });
+    labels.push({ offset: dayOffset(startDay, day), text: month === 0 ? `${MONTHS[month]}${String(year).slice(2)}` : MONTHS[month] });
     month += 1;
   }
   return labels;
@@ -69,6 +68,18 @@ function weekdaysBetween(fromDay, toDay) {
 
 const shortDay = (day) => `${Number(day.slice(8, 10))}${MONTHS[Number(day.slice(5, 7)) - 1]}`;
 
+// Day labels like '28Aug'. When the shown labels cross into a new year, the first label of that year
+// gets the 2-digit year ('1Jan27') so the reader can tell the years apart; same-year charts have no year.
+function dayLabels(items) {
+  let prevYear = null;
+  return items.map(({ day, offset }) => {
+    const year = day.slice(0, 4);
+    const text = prevYear !== null && year !== prevYear ? `${shortDay(day)}${year.slice(2)}` : shortDay(day);
+    prevYear = year;
+    return { offset, text };
+  });
+}
+
 // The last `count` Monday-to-Friday dates up to `lastDay`, oldest first (weekends are skipped)
 function lastWeekdays(lastDay, count) {
   const result = [];
@@ -85,7 +96,7 @@ function lastWeekdays(lastDay, count) {
  *   days: one value per calendar day, any length.
  *   'days': the Mon-Fri dates inside the last `spanDays` calendar days up to lastDay, one slot per weekday
  *           (no weekend slots, like the Kitco chart); labelled every 2nd weekday.
- *   'weekdays': the last 5 Mon-Fri dates up to lastDay, one slot per weekday, weekday name + date labels (all x labels are drawn vertical).
+ *   'weekdays': the last 5 Mon-Fri dates up to lastDay, one slot per weekday, date labels like '15Sep' (all x labels are drawn vertical).
  *   'months': the last `spanDays` calendar days up to lastDay on a calendar axis, labelled by month.
  *   width: image width in px (default 430); plotHeight: height of the plot area in px (default 144)
  * @returns {Buffer} PNG, 2x pixel density
@@ -103,9 +114,8 @@ function renderSilverChart({ days, lastDay, spanDays = 30, mode, width = WIDTH, 
     startDay = slots[0];
     span = slots.length;
     offsetOf = (day) => (slotOf.has(day) ? slotOf.get(day) : -1);
-    labels = mode === 'weekdays'
-      ? slots.map((day, i) => ({ offset: i, text: WEEKDAY_NAMES[new Date(utc(day)).getUTCDay()], sub: shortDay(day) }))
-      : slots.map((day, i) => ({ offset: i, text: shortDay(day) })).filter((_, i) => (slots.length - 1 - i) % 2 === 0);
+    const items = slots.map((day, i) => ({ day, offset: i }));
+    labels = dayLabels(mode === 'weekdays' ? items : items.filter((_, i) => (slots.length - 1 - i) % 2 === 0));
   } else {
     span = spanDays;
     startDay = isoDay(utc(lastDay) - (span - 1) * DAY_MS);
@@ -122,7 +132,7 @@ function renderSilverChart({ days, lastDay, spanDays = 30, mode, width = WIDTH, 
   const plotBottom = PAD.top + plotHeight;
   const plotRight = width - PAD.right;
   // Every x label is written upright-rotated (-90 deg), so the room below the plot follows the longest label.
-  const labelText = (l) => [l.text, l.sub || (l.year ? String(l.year) : '')].filter(Boolean).join(' ');
+  const labelText = (l) => l.text;
   const labelRoom = Math.ceil(Math.max(...labels.map((l) => labelText(l).length)) * 5.9) + 12;
   const height = plotBottom + labelRoom + 26; // + legend row
   const x = (offset) => PAD.left + (span > 1 ? (offset / (span - 1)) * plotW : plotW);
