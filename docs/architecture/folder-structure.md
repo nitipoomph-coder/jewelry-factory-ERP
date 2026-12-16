@@ -63,6 +63,7 @@ gemstone-lifecycle-management/
     │       │
     │       ├── components/
     │       │   ├── layout/
+    │       │   │   ├── SystemNoticeBanner.tsx # "Testing in progress" strip under the topbar (non-admin only, from /api/system-notice)
     │       │   │   ├── AppLayout.tsx        # Shell layout (Sidebar + Topbar + Outlet)
     │       │   │   ├── DocumentLayout.tsx   # 🏗️ Unified Document Layout (IoC/Slot Injection)
     │       │   │   ├── Sidebar.tsx          # Left nav sidebar (role-based menu filtering)
@@ -81,6 +82,8 @@ gemstone-lifecycle-management/
     │       │   │   │   ├── ProductionSummaryToolbar.tsx # Toolbar component
     │       │   │   │   └── ProductionDashboardSkeleton.tsx # Loading skeleton
     │       │   │   ├── materialReadiness/       # Material Readiness (Board, Timeline, Table, line drawer, standard packaging list, Parts tab with packaging stock, skeleton, photo, format helpers)
+    │       │   │   ├── subcontractAging/        # Subcontract Aging Report (age cells, Lines and Vendors tables, skeleton, format helpers; config/agingBuckets.ts, types/subcontract.ts)
+    │       │   │   ├── autoJobs/                # Auto Jobs status page (Live from the API, or Preview with sample states): AutoJobsDashboard, AutoJobCard (test mail button), PipelineSteps (animated step line), AutoJobHistoryTable, AutoJobsSkeleton, autoJobFormat, autoJobs.css; config/autoJobPreview.ts, types/autoJobs.ts, services/autoJobsAPI.ts
     │       │   │   ├── productionForecast/
     │       │   │   │   ├── ProductionForecastChart.tsx  # ComposedChart for forecast
     │       │   │   │   ├── ProductionForecastDashboard.tsx # Dashboard wrapper
@@ -112,6 +115,8 @@ gemstone-lifecycle-management/
     │       │       └── NavGroup.tsx         # Collapsible nav group component
     │       │
     │       ├── pages/
+    │       │   ├── admin/
+    │       │   │   └── AutoJobsPage.tsx       # Auto Jobs status (/admin/auto-jobs, admin only; Live + Preview)
     │       │   ├── audit/
     │       │   │   └── CCTVAuditPage.tsx      # 🛡️ CCTV IT Audit Report (/audit/cctv-report)
     │       │   ├── login/                     # Authentication page feature folder
@@ -145,6 +150,7 @@ gemstone-lifecycle-management/
     │       │   │   ├── RequisitionDocPage.tsx   # 🏗️ Orders and Requisitions (SOA, SIA, SIB, SIP, SIS)
     │       │   │   └── SampleDocPage.tsx        # 🏗️ Sample Room (SSA, SIM)
     │       │   └── subcontract/
+    │       │       ├── AgingReportPage.tsx                 # Aging Report (admin + VMD): open external send lines by age (wrapper)
     │       │       └── VendorPerformanceDashboardPage.tsx  # 🟡 UI Preview only (no backend)
     │       │
     │       ├── services/
@@ -158,6 +164,7 @@ gemstone-lifecycle-management/
     │       │   ├── orderTrackingAPI.ts     # FBE order tracking
     │       │   ├── materialForecastAPI.ts  # Material Readiness (/api/material-forecast)
     │       │   ├── materialSearchAPI.ts    # Search page (/api/material-search)
+    │       │   ├── subcontractAPI.ts       # Subcontract Aging Report (/api/subcontract/aging)
     │       │   ├── productionSummaryAPI.ts # Production summary (year/month/week/day)
     │       │   ├── procurementAPI.ts       # Procurement document endpoints
     │       │   ├── requisitionAPI.ts       # Requisition document endpoints
@@ -217,7 +224,9 @@ gemstone-lifecycle-management/
         ├── package.json
         │
         ├── config/
-        │   └── roles.js               # 🔐 PCCUser username → web role (admin / vmd / sales); VMD_USERS list
+        │   ├── roles.js               # 🔐 PCCUser username → web role (admin / vmd / sales); VMD_USERS list
+        │   ├── autoJobs.example.json  # Auto Jobs template: per job enabled, time (Thai), retry rules, to/cc/bcc (copy to autoJobs.json)
+        │   └── autoJobs.json          # Real Auto Jobs recipients and times (gitignored, company addresses only)
         │
         ├── middleware/
         │   ├── authMiddleware.js      # 🔐 JWT verification + requireRole / requireMenu / requireMenuByPath / hasMenu
@@ -236,6 +245,7 @@ gemstone-lifecycle-management/
         │   ├── materialForecast.js    # /api/material-forecast — Material Readiness (FD findings + PK packaging vs due date; /standard = standard packaging of a line; /packaging-stock = packaging below its minimum, /packaging-stock/orders = open orders whose standard holds one code, admin)
         │   ├── materialSearch.js      # /api/material-search — search box, item and order lookup with quantity, price, ship-to (admin)
         │   ├── materialSearchPartsPo.js # /api/material-search/part and /po — part and purchase order lookup (admin)
+        │   ├── subcontract.js         # /api/subcontract/aging — Subcontract Aging Report (open lines of external send documents, admin + VMD)
         │   ├── orderTracking.js       # /api/order-tracking — FBE Order Tracker (/suggest, /track)
         │   ├── fittingPhotos.js       # /api/photos/fitting/:code — part (finding) photo from CostDB.Fitting_Code (cached, read-only)
         │   ├── topOrdersGallery.js    # /api/items — Top Item Gallery + item yearly summaries + salespersons
@@ -243,7 +253,26 @@ gemstone-lifecycle-management/
         │   ├── procurementReceiving.js # /api/procurement — Procurement & Receiving documents (SPA/SRA/SRB/SIR, admin)
         │   ├── orderLinesIssues.js    # /api/requisition — Requisition documents (SOA/SIA/SIB/SIP/SIS, admin)
         │   ├── sampleDepartment.js    # /api/sample — Sample Room documents (SSA/SIM, admin)
-        │   └── lock.js                # /api/lock — Document edit locks (in-memory)
+        │   ├── lock.js                # /api/lock — Document edit locks (in-memory)
+        │   ├── autoJobs.js            # /api/admin/auto-jobs — Auto Jobs status + test mail (admin; no DB)
+        │   └── systemNotice.js        # /api/system-notice — "Testing in progress" banner flag (all roles; admin always inactive)
+        │
+        ├── services/                  # Shared backend logic (only Auto Jobs files listed here)
+        │   ├── mailService.js         # 📧 sendMail({ to, cc, bcc, subject, html, text, attachments }) through company SMTP (port 25 + STARTTLS), no DB (inline cid images supported)
+        │   ├── silverPriceService.js  # Silver USD/oz at 08:00 Thailand from Kitco hourly archive (01:00 UTC bar), read-only
+        │   ├── silverHistoryService.js # SELECT-only London Fix history (CostDB.dbo.Info_UpMatCurr, last row of each day) for the mail charts
+        │   └── chartImage.js          # Line chart → SVG → PNG (@resvg/resvg-js) for mail images
+        │
+        ├── jobs/                      # ⏰ Auto Jobs (opt-in with AUTO_JOBS_ENABLED=true, one machine only)
+        │   ├── scheduler.js           # Ticks every 30 s (Thai time): run at time, retry, catch up, give up; state in data/auto-jobs-state.json
+        │   ├── jobConfig.js           # Loads config/autoJobs.json, validates To/CC/BCC (company domains only)
+        │   ├── registry.js            # List of all jobs (add a job here + a block in config/autoJobs.json)
+        │   ├── statusView.js          # Builds the Auto Jobs page payload from config + saved state
+        │   ├── thaiTime.js            # Thailand time helpers (UTC+7)
+        │   └── silverRateJob.js       # Silver rate mail 08:00 (Kitco → email; weekends skipped; declares its steps and reports progress; mail + three London Fix charts (1 Week / 30 Day / 1 Year, SELECT only), never writes to a DB)
+        │
+        ├── scripts/
+        │   └── test-silver-mail.js    # Manual test of silverRateJob: [TEST] mail to config recipients or --to/--cc/--bcc (--dry-run prints, sends nothing; still reads Kitco and SELECTs the chart data)
         │
         └── sql/                        # 🗄️ SP baselines, views, and planned index scripts
             ├── indexes.sql             # Planned index set (NOT deployed — see docs/dba/index-gap-and-proposal.md)
@@ -280,6 +309,7 @@ gemstone-lifecycle-management/
 | dotenv     | 17.x   | Environment Variable Management  |
 | cors       | 2.x    | Cross-Origin Resource Sharing    |
 | nodemon    | 3.x    | Dev Auto-Restart (devDependency) |
+| nodemailer | 10.x   | Outgoing email (Auto Jobs)       |
 
 ### Database
 

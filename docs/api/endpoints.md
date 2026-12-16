@@ -36,6 +36,27 @@
 ### Dashboard and Sales Analytics Details
 Dashboard/report endpoint details moved to docs/sales/dashboard.md. Sales menu/navigation details moved to docs/sales/sales-menu.md.
 
+### Subcontract (Protected, admin + VMD)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/subcontract/aging?months=24` | Open lines of external send documents (`DocuType = SUB`, sent quantity not yet received back) with age and days past due. `months` 1-60 (default 24). Read-only, live, no cache. See docs/modules/subcontract.md |
+
+### Auto Jobs (Protected, admin only, no database)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/admin/auto-jobs/status` | Per job: today's status (waiting / running / retrying / sent / skipped / failed / disabled / not run), step progress with times, silver price sent, attempts, next run, the mail server answer per To/CC/BCC address; plus the last 100 history rows and `configError`. Read live from `backend/data/auto-jobs-state.json` and `config/autoJobs.json`. No SMTP settings in the payload |
+| POST | `/api/admin/auto-jobs/:id/test` | Sends ONE `[TEST]` mail of the job to the recipients in `config/autoJobs.json`. No state or history is written. One per minute per job (429 otherwise) |
+
+Page: Security & Audit > Auto Jobs (`/admin/auto-jobs`; Live reads the API above, Preview shows sample states). Scheduler: `backend/jobs/` (opt-in with `AUTO_JOBS_ENABLED=true`, one machine only).
+
+### System Notice (Protected, any signed-in user, no database)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/system-notice` | `{ active, message }` for the "Testing in progress" banner under the topbar. `active` is true only when `SYSTEM_TEST_NOTICE=true` and the user is not admin. Read at backend start (restart after changing .env) |
+
 ### Documents — Unified DocumentLayout (Protected)
 
 | Method | Endpoint                              | Description                        |
@@ -113,6 +134,22 @@ API_PORT=3001
 JWT_SECRET=<random secret key for JWT signing>
 APP_ADMIN_PASSWORD=<admin login password>
 APP_SALES_PASSWORD=<sales login password>
+
+# Outgoing mail (Auto Jobs) — company server, port 25 with STARTTLS (465/587 are closed)
+SMTP_HOST=mail.clljewelry.com
+SMTP_PORT=25
+SMTP_USER=<sending mailbox, e.g. itprogram3@clljewelry.com>
+SMTP_PASS=<password of the sending mailbox — never logged>
+MAIL_FROM=<From address, defaults to SMTP_USER>
+AUTO_JOBS_ENABLED=true           # start the Auto Jobs scheduler (default off; turn on for ONE machine only)
+SYSTEM_TEST_NOTICE=true          # show the "Testing in progress" banner to every signed-in user except admin (restart after changing)
+SYSTEM_TEST_NOTICE_TEXT=<optional banner message>
+# Recipients (To/CC/BCC), run time and retry rules are NOT in .env: see backend/config/autoJobs.json
+# (copy of config/autoJobs.example.json, not in git, company addresses only, one block per job).
+# Temporary workarounds while the company mail server is old (remove when IT fixes it):
+SMTP_AUTH=false                  # send without SMTP login (office network only; login returns 535)
+SMTP_LEGACY_TLS=true             # server speaks only TLS 1.0
+SMTP_PINNED_CERT_SHA256=<64 hex> # trust only this self-issued certificate fingerprint; refuses to send on mismatch
 ```
 
 > ⚠️ Never commit actual `.env` files — use `.env.example` as the distribution template.

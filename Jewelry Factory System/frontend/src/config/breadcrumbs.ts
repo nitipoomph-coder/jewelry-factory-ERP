@@ -93,6 +93,16 @@ export const BREADCRUMBS = {
     { label: 'Vendor Performance Dashboard' },
   ],
 
+  AUTO_JOBS: [
+    { label: 'Security & Audit' },
+    { label: 'Auto Jobs' },
+  ],
+
+  AGING_REPORT: [
+    { label: 'Subcontract Management' },
+    { label: 'Aging Report' },
+  ],
+
   // ── Documents (Procurement, Requisition, Sample) ──
   DOCUMENT: (groupLabel: string, itemLabel: string, docType: string): BreadcrumbItem[] => [
     { label: groupLabel },

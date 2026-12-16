@@ -251,12 +251,13 @@ app.use('/api/', apiLimiter);
 const { authMiddleware, requireRole, requireMenu, requireMenuByPath } = require('./middleware/authMiddleware');
 
 // Per-user menu guards — API → menu map lives in middleware/apiMenuRules.js (ids match frontend menuConfig).
-const { PRODUCTION_GROUP, DASHBOARD_MENU_RULES, TOP_ITEMS_MENUS } = require('./middleware/apiMenuRules');
+const { PRODUCTION_GROUP, SUBCONTRACT_GROUP, DASHBOARD_MENU_RULES, TOP_ITEMS_MENUS } = require('./middleware/apiMenuRules');
 const dashboardGuard = [authMiddleware, requireMenuByPath(DASHBOARD_MENU_RULES, '/api/dashboard')];
 
 app.use('/api/auth', authLimiter, require('./routes/auth'));   // Login API (rate limited)
 app.use('/api/admin/audit', authMiddleware, requireRole('admin'), require('./routes/adminAudit')); // 🛡️ Zero-DB Admin Security & Audit
 app.use('/api/admin/users', authMiddleware, requireRole('admin'), require('./routes/adminUsers')); // 👥 Admin User Management
+app.use('/api/admin/auto-jobs', authMiddleware, requireRole('admin'), require('./routes/autoJobs')); // ⏰ Auto Jobs status + test mail (no DB)
 app.use('/api/orders', authMiddleware, requireMenu(['po-tracker', PRODUCTION_GROUP]), require('./routes/poTracker'));
 app.use('/api/dashboard', dashboardGuard, require('./routes/productionDashboard'));
 app.use('/api/dashboard', dashboardGuard, require('./routes/customerReportMatrix'));
@@ -265,6 +266,7 @@ app.use('/api/production-summary', authMiddleware, requireMenu(['pro-sum', PRODU
 app.use('/api/production-forecast', authMiddleware, requireMenu(['pro-forecast', PRODUCTION_GROUP]), require('./routes/productionForecast'));
 app.use('/api/material-forecast', authMiddleware, requireRole('admin', 'vmd'), requireMenu(['material-forecast', PRODUCTION_GROUP]), require('./routes/materialForecast')); // Material Readiness (read-only, admin + VMD)
 app.use('/api/material-search', authMiddleware, requireRole('admin', 'vmd'), requireMenu(['material-search', PRODUCTION_GROUP]), require('./routes/materialSearch')); // Search: item/order lookup (read-only, admin + VMD)
+app.use('/api/subcontract', authMiddleware, requireRole('admin', 'vmd'), requireMenu(['sub-aging', SUBCONTRACT_GROUP]), require('./routes/subcontract')); // Subcontract Aging Report (read-only, admin + VMD)
 app.use('/api/order-tracking', authMiddleware, requireRole('admin', 'vmd', 'sales'), requireMenu(['fbe-order-track', PRODUCTION_GROUP]), require('./routes/orderTracking'));
 app.use('/api/items', authMiddleware, requireMenu(TOP_ITEMS_MENUS), require('./routes/topOrdersGallery'));
 app.use('/api/search', authMiddleware, require('./routes/search')); // results filtered per user inside the route (hasMenu)
@@ -272,6 +274,7 @@ app.use('/api/procurement', authMiddleware, requireRole('admin', 'vmd'), require
 app.use('/api/requisition', authMiddleware, requireRole('admin', 'vmd'), require('./routes/orderLinesIssues')); // Requisition routes (SOA, SIA, SIB, SIP, SIS)
 app.use('/api/sample', authMiddleware, requireRole('admin', 'vmd'), require('./routes/sampleDepartment'));            // Sample Room routes (SSA, SIM)
 app.use('/api/lock', authMiddleware, require('./routes/lock'));                // Document locking
+app.use('/api/system-notice', authMiddleware, require('./routes/systemNotice')); // "Data testing in progress" banner flag (any signed-in user, no DB)
 
 // Global error handler
 app.use((err, req, res, next) => {
@@ -284,6 +287,8 @@ app.use((err, req, res, next) => {
   try {
     await app.listen(PORT);
     console.log(`API Server running at http://localhost:${PORT}`);
+    // Auto Jobs (silver rate mail ...): opt-in, run on ONE machine only. See jobs/scheduler.js
+    if (process.env.AUTO_JOBS_ENABLED === 'true') require('./jobs/scheduler').start();
   } catch (err) {
     console.error('Failed to start server:', err);
     process.exit(1);

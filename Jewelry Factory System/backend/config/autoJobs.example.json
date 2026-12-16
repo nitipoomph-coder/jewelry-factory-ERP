@@ -1,0 +1,14 @@
+{
+  "allowedDomains": ["@clljewelry.com"],
+  "jobs": {
+    "silverRate": {
+      "enabled": true,
+      "time": "08:00",
+      "retryEveryMinutes": 5,
+      "giveUpAfterMinutes": 120,
+      "to": ["name@clljewelry.com"],
+      "cc": [],
+      "bcc": []
+    }
+  }
+}

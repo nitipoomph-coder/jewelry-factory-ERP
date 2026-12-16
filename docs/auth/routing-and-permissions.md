@@ -8,12 +8,12 @@
 
 | Role | Who | Access |
 |------|-----|--------|
-| `admin` | `ADMIN` | Everything, including the Security & Audit group (`admin-security`: Threat Radar, User Management, Audit Logs, Active Sessions, CCTV Report) |
+| `admin` | `ADMIN` | Everything, including the Security & Audit group (`admin-security`: Threat Radar, User Management, Audit Logs, Active Sessions, Auto Jobs, CCTV Report) |
 | `vmd` | Executives listed in `VMD_USERS` (now `EILEEN`) | Every menu and API `admin` has (read and edit, including Procurement / Requisition / Sample) **except** Security & Audit. Lands on Factory Overview |
 | `sales` | Every other account | Menus with `sales` in `menuConfig.ts` `roles` |
 
 - Roles only open the door; the per-user permissions file still decides which menus each account sees (`EILEEN: ["*"]`).
-- Security & Audit stays admin only in two places: `menuConfig.ts` group `admin-security` `roles: ['admin']`, and `/api/admin/audit` + `/api/admin/users` `requireRole('admin')` in `server.js`.
+- Security & Audit stays admin only in two places: `menuConfig.ts` group `admin-security` `roles: ['admin']`, and `/api/admin/audit` + `/api/admin/users` + `/api/admin/auto-jobs` `requireRole('admin')` in `server.js`.
 - Add an executive: add the upper-case username to `VMD_USERS`, give the account `["*"]` in `backend/data/user_menu_permissions.json`, restart the backend.
 
 ## 2026-11-09 Routing: Role Home & Login Return Path
@@ -65,10 +65,10 @@ A user may open a page when their `allowedMenus` is unrestricted (`null`), conta
 | `/api/production-summary` | `pro-sum` / `order-tracker` | `/holidays` open (shared with CCTV Report) |
 | `/api/production-forecast` | `pro-forecast` / `order-tracker` | — |
 | `/api/material-forecast` (also `/standard`, `/packaging-stock`, `/packaging-stock/orders`) | `material-forecast` / `order-tracker` | also `requireRole('admin','vmd')` |
-| `/api/material-search` | `material-search` / `order-tracker` | also `requireRole('admin','vmd')` |
+| `/api/subcontract` (`/aging`) | `sub-aging` / `subcontract` | also `requireRole('admin','vmd')` |
 | `/api/material-search` | `material-search` / `order-tracker` | also `requireRole('admin','vmd')` |
 | `/api/procurement`, `/api/requisition`, `/api/sample` | — | `requireRole('admin','vmd')` only |
-| `/api/admin/audit`, `/api/admin/users` | — | `requireRole('admin')` only (Security & Audit) |
+| `/api/admin/audit`, `/api/admin/users`, `/api/admin/auto-jobs` | — | `requireRole('admin')` only (Security & Audit; Auto Jobs menu id `admin-auto-jobs`) |
 | `/api/dashboard/years` | any signed-in user | year list metadata |
 | `/api/dashboard` (`/`), `/detail/:cardType` | `home` | Factory Overview |
 | `/api/dashboard/customer-summary` | `dash-cust` / `dash-matrix` / `sales-dashboard` | Sales Summary + Customer Report Matrix |

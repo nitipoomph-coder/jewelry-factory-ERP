@@ -1,0 +1,27 @@
+/* Auto Jobs pipeline motion. Only the step that is working moves; everything else is still. */
+@keyframes autoJobPulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--autojob-accent) 45%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--autojob-accent) 0%, transparent); }
+}
+
+@keyframes autoJobFlow {
+  from { background-position: 0 0; }
+  to { background-position: 16px 0; }
+}
+
+.autojob-node--active {
+  animation: autoJobPulse 1.8s ease-out infinite;
+}
+
+/* The line that leads into the working step shows movement from the finished step toward it */
+.autojob-line--flow {
+  background-image: repeating-linear-gradient(90deg, var(--autojob-accent) 0 8px, transparent 8px 16px);
+  animation: autoJobFlow 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .autojob-node--active,
+  .autojob-line--flow {
+    animation: none;
+  }
+}

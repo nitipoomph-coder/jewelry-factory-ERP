@@ -464,6 +464,9 @@ class AuditService {
     } else if (originalUrl.includes('/api/material-forecast')) {
       actionDesc = `Fetching Material Readiness`;
       actionType = 'chart';
+    } else if (originalUrl.includes('/api/subcontract')) {
+      actionDesc = `Fetching Subcontract Aging Report`;
+      actionType = 'chart';
     } else if (originalUrl.includes('/api/admin/users')) {
       if (method === 'POST') actionDesc = `Creating New System User`;
       else if (method === 'PUT') actionDesc = `Updating User Role Permissions`;
