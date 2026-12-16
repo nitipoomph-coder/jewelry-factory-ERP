@@ -65,7 +65,7 @@ A user may open a page when their `allowedMenus` is unrestricted (`null`), conta
 | `/api/production-summary` | `pro-sum` / `order-tracker` | `/holidays` open (shared with CCTV Report) |
 | `/api/production-forecast` | `pro-forecast` / `order-tracker` | — |
 | `/api/material-forecast` (also `/standard`, `/packaging-stock`, `/packaging-stock/orders`) | `material-forecast` / `order-tracker` | also `requireRole('admin','vmd')` |
-| `/api/material-search` | `material-search` / `order-tracker` | also `requireRole('admin','vmd')` |
+| `/api/subcontract` (`/aging`) | `sub-aging` / `subcontract` | also `requireRole('admin','vmd')` |
 | `/api/material-search` | `material-search` / `order-tracker` | also `requireRole('admin','vmd')` |
 | `/api/procurement`, `/api/requisition`, `/api/sample` | — | `requireRole('admin','vmd')` only |
 | `/api/admin/audit`, `/api/admin/users` | — | `requireRole('admin')` only (Security & Audit) |

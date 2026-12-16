@@ -6,6 +6,7 @@
 
 const PRODUCTION_GROUP = 'order-tracker';   // Production group
 const SALES_GROUP = 'sales-dashboard';      // Sales Analytics group
+const SUBCONTRACT_GROUP = 'subcontract';    // Subcontract Management group
 
 /**
  * /api/dashboard is shared by three routers (productionDashboard, customerReportMatrix,
@@ -25,4 +26,4 @@ const TOP_ITEMS_MENUS = ['dash-top-orders', 'dash-top-orders-analytics', SALES_G
 /** Search results of type PO / Order / Customer open PO Tracker pages. */
 const PO_TRACKER_MENUS = ['po-tracker', PRODUCTION_GROUP];
 
-module.exports = { PRODUCTION_GROUP, SALES_GROUP, DASHBOARD_MENU_RULES, TOP_ITEMS_MENUS, PO_TRACKER_MENUS };
+module.exports = { PRODUCTION_GROUP, SALES_GROUP, SUBCONTRACT_GROUP, DASHBOARD_MENU_RULES, TOP_ITEMS_MENUS, PO_TRACKER_MENUS };

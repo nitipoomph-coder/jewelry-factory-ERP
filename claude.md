@@ -45,7 +45,7 @@ Operated within the internal enterprise intranet, connected to live MSSQL (`<DB_
 | Material Readiness      | —                                    | 🟡 Built and tested (admin only, FD findings + PK packaging); FD issue data incomplete, page shows a warning |
 | Search (item / order)  | —                                    | 🟡 Built (item, order, part, PO), admin only; user testing |
 | Spare Parts Stock      | SP-Order, SP-Issue, SP-Receive, …    | ⬜ Placeholder      |
-| Subcontract Management | —                                    | 🟡 UI Preview (1/3, No Backend) |
+| Subcontract Management | —                                    | 🟡 Aging Report built (admin + VMD, read-only); Vendor Performance UI preview; Price History placeholder |
 | Audit — CCTV IT Audit Report | —                              | ✅ Live (admin only, Zero-DB) |
 
 ## Tech Stack (summary)
@@ -274,7 +274,7 @@ Open the file for the area you are working on. Together they hold everything tha
 | Period Setup, customer group Active/Inactive filter | `docs/modules/period-and-customer-groups.md` |
 | Production Summary table | `docs/modules/production-summary.md` |
 | CCTV IT Audit Report | `docs/modules/cctv-audit.md` |
-| Subcontract Management (planned) | `docs/modules/subcontract.md` |
+| Subcontract Management (Aging Report built; data survey, field map) | `docs/modules/subcontract.md` |
 | Routing, login return path, menu permissions (frontend + backend, API → menu table) | `docs/auth/routing-and-permissions.md` |
 | Sales dashboards, Sales menu, sales SQL views | `docs/sales/dashboard.md` · `docs/sales/sales-menu.md` · `docs/sales/sales-db-views.md` |
 | Refactor history (2026-07 route split, Phase 1–4 updates) | `docs/history/refactor-notes-2026.md` |

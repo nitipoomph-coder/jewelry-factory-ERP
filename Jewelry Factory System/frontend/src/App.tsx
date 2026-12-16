@@ -22,6 +22,7 @@ import ProcurementDocPage from './pages/document/ProcurementDocPage';
 import RequisitionDocPage from './pages/document/RequisitionDocPage';
 import SampleDocPage from './pages/document/SampleDocPage';
 import VendorPerformanceDashboardPage from './pages/subcontract/VendorPerformanceDashboardPage';
+import AgingReportPage from './pages/subcontract/AgingReportPage';
 import SecurityRadarPage from './pages/admin/SecurityRadarPage';
 import AuditLogsPage from './pages/admin/AuditLogsPage';
 import ActiveSessionsPage from './pages/admin/ActiveSessionsPage';
@@ -159,7 +160,7 @@ export default function App() {
 
             <Route path="/subcontract/vendor-performance" element={<VendorPerformanceDashboardPage />} />
             <Route path="/subcontract/vendor-price-history" element={<PlaceholderPage />} />
-            <Route path="/subcontract/aging-report" element={<PlaceholderPage />} />
+            <Route path="/subcontract/aging-report" element={<AgingReportPage />} />
 
             <Route path="/po-tracker" element={<POTrackerAdvanced />} />
             <Route path="/po-tracker/group/:cust/:addr/:kind/:mat/:duedate" element={<OrderDetailPage />} />

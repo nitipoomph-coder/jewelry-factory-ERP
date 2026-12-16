@@ -36,6 +36,12 @@
 ### Dashboard and Sales Analytics Details
 Dashboard/report endpoint details moved to docs/sales/dashboard.md. Sales menu/navigation details moved to docs/sales/sales-menu.md.
 
+### Subcontract (Protected, admin + VMD)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/subcontract/aging?months=24` | Open lines of external send documents (`DocuType = SUB`, sent quantity not yet received back) with age and days past due. `months` 1-60 (default 24). Read-only, live, no cache. See docs/modules/subcontract.md |
+
 ### Documents — Unified DocumentLayout (Protected)
 
 | Method | Endpoint                              | Description                        |

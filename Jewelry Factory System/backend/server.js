@@ -251,7 +251,7 @@ app.use('/api/', apiLimiter);
 const { authMiddleware, requireRole, requireMenu, requireMenuByPath } = require('./middleware/authMiddleware');
 
 // Per-user menu guards — API → menu map lives in middleware/apiMenuRules.js (ids match frontend menuConfig).
-const { PRODUCTION_GROUP, DASHBOARD_MENU_RULES, TOP_ITEMS_MENUS } = require('./middleware/apiMenuRules');
+const { PRODUCTION_GROUP, SUBCONTRACT_GROUP, DASHBOARD_MENU_RULES, TOP_ITEMS_MENUS } = require('./middleware/apiMenuRules');
 const dashboardGuard = [authMiddleware, requireMenuByPath(DASHBOARD_MENU_RULES, '/api/dashboard')];
 
 app.use('/api/auth', authLimiter, require('./routes/auth'));   // Login API (rate limited)
@@ -265,6 +265,7 @@ app.use('/api/production-summary', authMiddleware, requireMenu(['pro-sum', PRODU
 app.use('/api/production-forecast', authMiddleware, requireMenu(['pro-forecast', PRODUCTION_GROUP]), require('./routes/productionForecast'));
 app.use('/api/material-forecast', authMiddleware, requireRole('admin', 'vmd'), requireMenu(['material-forecast', PRODUCTION_GROUP]), require('./routes/materialForecast')); // Material Readiness (read-only, admin + VMD)
 app.use('/api/material-search', authMiddleware, requireRole('admin', 'vmd'), requireMenu(['material-search', PRODUCTION_GROUP]), require('./routes/materialSearch')); // Search: item/order lookup (read-only, admin + VMD)
+app.use('/api/subcontract', authMiddleware, requireRole('admin', 'vmd'), requireMenu(['sub-aging', SUBCONTRACT_GROUP]), require('./routes/subcontract')); // Subcontract Aging Report (read-only, admin + VMD)
 app.use('/api/order-tracking', authMiddleware, requireRole('admin', 'vmd', 'sales'), requireMenu(['fbe-order-track', PRODUCTION_GROUP]), require('./routes/orderTracking'));
 app.use('/api/items', authMiddleware, requireMenu(TOP_ITEMS_MENUS), require('./routes/topOrdersGallery'));
 app.use('/api/search', authMiddleware, require('./routes/search')); // results filtered per user inside the route (hasMenu)

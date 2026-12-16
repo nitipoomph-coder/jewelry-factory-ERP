@@ -81,6 +81,7 @@ gemstone-lifecycle-management/
     │       │   │   │   ├── ProductionSummaryToolbar.tsx # Toolbar component
     │       │   │   │   └── ProductionDashboardSkeleton.tsx # Loading skeleton
     │       │   │   ├── materialReadiness/       # Material Readiness (Board, Timeline, Table, line drawer, standard packaging list, Parts tab with packaging stock, skeleton, photo, format helpers)
+    │       │   │   ├── subcontractAging/        # Subcontract Aging Report (age cells, Lines and Vendors tables, skeleton, format helpers; config/agingBuckets.ts, types/subcontract.ts)
     │       │   │   ├── productionForecast/
     │       │   │   │   ├── ProductionForecastChart.tsx  # ComposedChart for forecast
     │       │   │   │   ├── ProductionForecastDashboard.tsx # Dashboard wrapper
@@ -145,6 +146,7 @@ gemstone-lifecycle-management/
     │       │   │   ├── RequisitionDocPage.tsx   # 🏗️ Orders and Requisitions (SOA, SIA, SIB, SIP, SIS)
     │       │   │   └── SampleDocPage.tsx        # 🏗️ Sample Room (SSA, SIM)
     │       │   └── subcontract/
+    │       │       ├── AgingReportPage.tsx                 # Aging Report (admin + VMD): open external send lines by age (wrapper)
     │       │       └── VendorPerformanceDashboardPage.tsx  # 🟡 UI Preview only (no backend)
     │       │
     │       ├── services/
@@ -158,6 +160,7 @@ gemstone-lifecycle-management/
     │       │   ├── orderTrackingAPI.ts     # FBE order tracking
     │       │   ├── materialForecastAPI.ts  # Material Readiness (/api/material-forecast)
     │       │   ├── materialSearchAPI.ts    # Search page (/api/material-search)
+    │       │   ├── subcontractAPI.ts       # Subcontract Aging Report (/api/subcontract/aging)
     │       │   ├── productionSummaryAPI.ts # Production summary (year/month/week/day)
     │       │   ├── procurementAPI.ts       # Procurement document endpoints
     │       │   ├── requisitionAPI.ts       # Requisition document endpoints
@@ -236,6 +239,7 @@ gemstone-lifecycle-management/
         │   ├── materialForecast.js    # /api/material-forecast — Material Readiness (FD findings + PK packaging vs due date; /standard = standard packaging of a line; /packaging-stock = packaging below its minimum, /packaging-stock/orders = open orders whose standard holds one code, admin)
         │   ├── materialSearch.js      # /api/material-search — search box, item and order lookup with quantity, price, ship-to (admin)
         │   ├── materialSearchPartsPo.js # /api/material-search/part and /po — part and purchase order lookup (admin)
+        │   ├── subcontract.js         # /api/subcontract/aging — Subcontract Aging Report (open lines of external send documents, admin + VMD)
         │   ├── orderTracking.js       # /api/order-tracking — FBE Order Tracker (/suggest, /track)
         │   ├── fittingPhotos.js       # /api/photos/fitting/:code — part (finding) photo from CostDB.Fitting_Code (cached, read-only)
         │   ├── topOrdersGallery.js    # /api/items — Top Item Gallery + item yearly summaries + salespersons
