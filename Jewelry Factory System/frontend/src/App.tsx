@@ -27,6 +27,7 @@ import SecurityRadarPage from './pages/admin/SecurityRadarPage';
 import AuditLogsPage from './pages/admin/AuditLogsPage';
 import ActiveSessionsPage from './pages/admin/ActiveSessionsPage';
 import UserManagementPage from './pages/admin/UserManagementPage';
+import AutoJobsPage from './pages/admin/AutoJobsPage';
 import CCTVAuditPage from './pages/audit/CCTVAuditPage';
 import NoAccessPage from './pages/NoAccessPage';
 import {
@@ -179,6 +180,7 @@ export default function App() {
             <Route path="/admin/users" element={<UserManagementPage />} />
             <Route path="/admin/audit-logs" element={<AuditLogsPage />} />
             <Route path="/admin/sessions" element={<ActiveSessionsPage />} />
+            <Route path="/admin/auto-jobs" element={<AutoJobsPage />} />
             <Route path="/admin/cctv-report" element={<Navigate to="/audit/cctv-report" replace />} />
 
             <Route path="*" element={<PlaceholderPage />} />

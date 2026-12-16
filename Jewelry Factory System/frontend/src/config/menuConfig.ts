@@ -164,6 +164,7 @@ export const menuConfig: NavMenuGroup[] = [
       { id: 'admin-users', label: 'User Management', path: '/admin/users' },
       { id: 'admin-audit', label: 'Audit Logs', path: '/admin/audit-logs' },
       { id: 'admin-sessions', label: 'Active Sessions', path: '/admin/sessions' },
+      { id: 'admin-auto-jobs', label: 'Auto Jobs', path: '/admin/auto-jobs' },
       { id: 'audit-cctv-report', label: 'CCTV Report', code: 'CCTV', path: '/audit/cctv-report' },
     ],
   },

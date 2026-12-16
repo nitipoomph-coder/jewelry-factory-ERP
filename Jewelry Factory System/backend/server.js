@@ -257,6 +257,7 @@ const dashboardGuard = [authMiddleware, requireMenuByPath(DASHBOARD_MENU_RULES, 
 app.use('/api/auth', authLimiter, require('./routes/auth'));   // Login API (rate limited)
 app.use('/api/admin/audit', authMiddleware, requireRole('admin'), require('./routes/adminAudit')); // 🛡️ Zero-DB Admin Security & Audit
 app.use('/api/admin/users', authMiddleware, requireRole('admin'), require('./routes/adminUsers')); // 👥 Admin User Management
+app.use('/api/admin/auto-jobs', authMiddleware, requireRole('admin'), require('./routes/autoJobs')); // ⏰ Auto Jobs status + test mail (no DB)
 app.use('/api/orders', authMiddleware, requireMenu(['po-tracker', PRODUCTION_GROUP]), require('./routes/poTracker'));
 app.use('/api/dashboard', dashboardGuard, require('./routes/productionDashboard'));
 app.use('/api/dashboard', dashboardGuard, require('./routes/customerReportMatrix'));
@@ -273,6 +274,7 @@ app.use('/api/procurement', authMiddleware, requireRole('admin', 'vmd'), require
 app.use('/api/requisition', authMiddleware, requireRole('admin', 'vmd'), require('./routes/orderLinesIssues')); // Requisition routes (SOA, SIA, SIB, SIP, SIS)
 app.use('/api/sample', authMiddleware, requireRole('admin', 'vmd'), require('./routes/sampleDepartment'));            // Sample Room routes (SSA, SIM)
 app.use('/api/lock', authMiddleware, require('./routes/lock'));                // Document locking
+app.use('/api/system-notice', authMiddleware, require('./routes/systemNotice')); // "Data testing in progress" banner flag (any signed-in user, no DB)
 
 // Global error handler
 app.use((err, req, res, next) => {
@@ -285,6 +287,8 @@ app.use((err, req, res, next) => {
   try {
     await app.listen(PORT);
     console.log(`API Server running at http://localhost:${PORT}`);
+    // Auto Jobs (silver rate mail ...): opt-in, run on ONE machine only. See jobs/scheduler.js
+    if (process.env.AUTO_JOBS_ENABLED === 'true') require('./jobs/scheduler').start();
   } catch (err) {
     console.error('Failed to start server:', err);
     process.exit(1);

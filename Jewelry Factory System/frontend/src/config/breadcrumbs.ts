@@ -93,6 +93,11 @@ export const BREADCRUMBS = {
     { label: 'Vendor Performance Dashboard' },
   ],
 
+  AUTO_JOBS: [
+    { label: 'Security & Audit' },
+    { label: 'Auto Jobs' },
+  ],
+
   AGING_REPORT: [
     { label: 'Subcontract Management' },
     { label: 'Aging Report' },

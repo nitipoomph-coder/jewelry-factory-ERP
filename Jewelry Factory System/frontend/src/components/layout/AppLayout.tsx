@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import GlobalTopbar from './GlobalTopbar';
+import SystemNoticeBanner from './SystemNoticeBanner';
 import { TopbarActionProvider } from '../../contexts/TopbarActionContext';
 import { PageExportProvider } from '../../contexts/PageExportContext';
 import { BreadcrumbProvider } from '../../contexts/BreadcrumbContext';
@@ -58,6 +59,7 @@ export default function AppLayout() {
                 isSidebarOpen={sidebarOpen}
                 onToggleSidebar={() => setSidebar(!sidebarOpen)}
               />
+              <SystemNoticeBanner />
               <div className="flex flex-1 min-h-0 w-full overflow-hidden relative">
                 <Sidebar isOpen={sidebarOpen} onToggle={() => setSidebar(!sidebarOpen)} />
                 {sidebarOpen && (
