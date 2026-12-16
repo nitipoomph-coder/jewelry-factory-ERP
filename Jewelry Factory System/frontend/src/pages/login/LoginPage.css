@@ -323,6 +323,12 @@
   -webkit-text-fill-color: var(--graphite) !important;
 }
 
+/* Edge/IE add their own reveal (eye) and clear (x) buttons to inputs; hide them so only our toggle shows */
+.login-input::-ms-reveal,
+.login-input::-ms-clear {
+  display: none;
+}
+
 .login-password-toggle {
   position: absolute;
   z-index: 2;
