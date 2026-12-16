@@ -2,7 +2,7 @@
  * Line chart as a PNG image for emails (mail clients cannot run chart scripts).
  *
  * Look follows the Kitco "30 Day Silver" chart: one red line, light grid on both axes, price labels
- * on the left and right, a "USD per ounce" axis title, rotated day labels and a small legend.
+ * on the left and right, a "USD per ounce" axis title, rotated (vertical) x labels and a small legend.
  * Built by hand as an SVG and rasterised with resvg at 2x so it stays sharp on high-density screens.
  * Dates sit on a true calendar axis, so weekends and holidays show as gaps in the data, not as
  * stretched lines. No dots, no high/low marks.
@@ -84,8 +84,8 @@ function lastWeekdays(lastDay, count) {
  *           width?: number, plotHeight?: number }} options
  *   days: one value per calendar day, any length.
  *   'days': the Mon-Fri dates inside the last `spanDays` calendar days up to lastDay, one slot per weekday
- *           (no weekend slots, like the Kitco chart); labelled every 2nd weekday, rotated.
- *   'weekdays': the last 5 Mon-Fri dates up to lastDay, one slot per weekday, weekday name + date labels.
+ *           (no weekend slots, like the Kitco chart); labelled every 2nd weekday.
+ *   'weekdays': the last 5 Mon-Fri dates up to lastDay, one slot per weekday, weekday name + date labels (all x labels are drawn vertical).
  *   'months': the last `spanDays` calendar days up to lastDay on a calendar axis, labelled by month.
  *   width: image width in px (default 430); plotHeight: height of the plot area in px (default 144)
  * @returns {Buffer} PNG, 2x pixel density
@@ -121,7 +121,9 @@ function renderSilverChart({ days, lastDay, spanDays = 30, mode, width = WIDTH, 
   const plotTop = PAD.top;
   const plotBottom = PAD.top + plotHeight;
   const plotRight = width - PAD.right;
-  const labelRoom = mode === 'days' ? 38 : 30; // rotated day labels need more room than month / weekday labels
+  // Every x label is written upright-rotated (-90 deg), so the room below the plot follows the longest label.
+  const labelText = (l) => [l.text, l.sub || (l.year ? String(l.year) : '')].filter(Boolean).join(' ');
+  const labelRoom = Math.ceil(Math.max(...labels.map((l) => labelText(l).length)) * 5.9) + 12;
   const height = plotBottom + labelRoom + 26; // + legend row
   const x = (offset) => PAD.left + (span > 1 ? (offset / (span - 1)) * plotW : plotW);
   const y = (value) => plotTop + (1 - (value - low) / (high - low)) * plotHeight;
@@ -137,9 +139,7 @@ function renderSilverChart({ days, lastDay, spanDays = 30, mode, width = WIDTH, 
   const vertical = labels.map((l) => {
     const lx = x(l.offset).toFixed(1);
     const grid = `<line x1="${lx}" y1="${plotTop}" x2="${lx}" y2="${plotBottom}" stroke="${GRID}" stroke-width="1"/>`;
-    if (mode === 'days') return grid + text(lx, plotBottom + 6, 'end', l.text, ` transform="rotate(-90 ${lx} ${plotBottom + 6})" dy="0.35em"`);
-    const second = l.sub || (l.year ? String(l.year) : '');
-    return grid + text(lx, plotBottom + 14, 'middle', l.text) + (second ? text(lx, plotBottom + 26, 'middle', second) : '');
+    return grid + text(lx, plotBottom + 6, 'end', labelText(l), ` transform="rotate(-90 ${lx} ${plotBottom + 6})" dy="0.35em"`);
   }).join('');
 
   const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(offsetOf(p.day)).toFixed(1)} ${y(p.value).toFixed(1)}`).join(' ');

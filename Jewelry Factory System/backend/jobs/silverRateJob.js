@@ -133,11 +133,9 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
   const rightCharts = charts.filter((c) => c.column === 'right');
   const wide = rightCharts.length > 0;
   const chartRows = (c, { top, divider }) => {
-    const latest = `Latest ${formatDay(c.lastDay)}: ${money(c.last)}`;
     const alt = `${c.title}: London Fix ${money(c.first)} to ${money(c.last)}, latest data ${formatDay(c.lastDay)}`;
     return [
       `<tr><td style="padding:${top}px 20px 0 20px;${divider ? LINE : ''}font-size:16px;font-weight:bold;color:#d8231a;">${c.title}</td></tr>`,
-      `<tr><td style="padding:2px 20px 0 20px;font-size:13px;font-weight:bold;color:#1a1a1a;">${latest}</td></tr>`,
       `<tr><td style="padding:10px 20px 14px 20px;"><img src="cid:${c.cid}" width="${c.width}" alt="${alt}" style="display:block;width:100%;max-width:${c.width}px;height:auto;border:0;"></td></tr>`,
     ].join('\n');
   };
@@ -188,7 +186,6 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
     `<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;color:#ffffff;">${preheader}</div>`,
     `<!--[if mso]><table role="presentation" width="${cardWidth}" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->`,
     `<div style="max-width:${cardWidth}px;">`,
-    test ? `<p style="${FONT}font-size:14px;margin:0 0 12px 0;">This is a TEST email.</p>` : '',
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;${FONT}color:#1a1a1a;">`,
     `<tr><td style="padding:0 0 12px 0;font-size:30px;line-height:36px;font-weight:bold;">Live Charts / Silver</td></tr>`,
     '</table>',
@@ -209,8 +206,6 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
   const labelWidth = Math.max(...units.map(([label]) => label.length));
   const valueWidth = Math.max(...units.map(([, value]) => value.length));
   const text = [
-    test ? 'This is a TEST email.' : null,
-    test ? '' : null,
     'Live Charts / Silver',
     'Live Silver Price',
     stamp,
