@@ -40,20 +40,43 @@
 .clawd--beat .clawd-f0 { animation: clawdBeatOff var(--clawd-period) steps(1, end) infinite; }
 .clawd--beat .clawd-f1 { animation: clawdBeatOn var(--clawd-period) steps(1, end) infinite; }
 
-/* The speech bubble tail points at the mascot (left on wide screens, up when the bubble sits below it) */
-.clawd-bubble { position: relative; }
-.clawd-bubble::before {
-  content: '';
-  position: absolute;
-  width: 10px;
-  height: 10px;
-  background: var(--color-ui-raised);
-  border-left: 1px solid var(--color-border-light);
-  border-bottom: 1px solid var(--color-border-light);
-  left: -6px;
-  top: 28px;
-  transform: rotate(45deg);
+/* Page layout: Routines list on the left, the selected routine and its history on the right. The right side fills the screen height
+   (the history takes what is left and scrolls inside itself). Under the 1120px container breakpoint the list becomes a row on top. */
+.autojobs-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  column-gap: 16px;
+  flex: 1 1 auto;
+  min-height: 660px;
 }
-@media (max-width: 560px) {
-  .clawd-bubble::before { left: 28px; top: -6px; transform: rotate(135deg); }
+
+.autojobs-list__item:hover { transition: none; }
+
+@container app-main (max-width: 1120px) {
+  .autojobs-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    row-gap: 12px;
+    min-height: 0;
+  }
+  .autojobs-list { flex-direction: row; overflow-x: auto; }
+  .autojobs-list > li { flex: 0 0 240px; }
+  .autojobs-history { flex: none; }
+  .autojobs-history-scroll { max-height: 360px; }
 }
+
+/* Mail preview: a native modal dialog (focus stays inside, Escape closes it) */
+.autojobs-preview {
+  width: min(1040px, 96vw);
+  height: min(92vh, 900px);
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-ui-surface);
+  color: var(--color-text-primary);
+}
+.autojobs-preview[open] { display: flex; flex-direction: column; }
+.autojobs-preview::backdrop { background: color-mix(in oklch, var(--color-ui-canvas) 55%, transparent); }

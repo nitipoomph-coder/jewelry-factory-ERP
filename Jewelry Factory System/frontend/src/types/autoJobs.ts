@@ -62,6 +62,14 @@ export interface AutoJobsStatus {
 export type AutoJobRunAction = 'mail' | 'save' | 'both';
 
 /** Current Kitco bar and today's database rows, side by side so the price can be checked by eye */
+/** The mail as it would be sent now (Preview button). `html` is a whole page with the chart images embedded. */
+export interface MailPreview {
+  subject: string;
+  html: string;
+  nowThai: string;
+  chartCount: number;
+}
+
 export interface SilverPeek {
   /** Thai date (YYYY-MM-DD) and the Thai time (HH:MM) the Kitco price was read for; nowThai is null when Kitco failed */
   dateThai: string;

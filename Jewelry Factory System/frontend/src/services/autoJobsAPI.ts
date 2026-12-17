@@ -1,5 +1,5 @@
 import { fetchWithAuth } from '../utils/fetchWithAuth';
-import type { AutoJobRunAction, AutoJobsStatus, SilverPeek } from '../types/autoJobs';
+import type { AutoJobRunAction, AutoJobsStatus, MailPreview, SilverPeek } from '../types/autoJobs';
 
 /**
  * Auto Jobs status and the manual run buttons. Admin only (see backend/routes/autoJobs.js).
@@ -47,6 +47,14 @@ export async function setSchedulerEnabled(enabled: boolean): Promise<boolean> {
   const json = await readJson<{ schedulerEnabled: boolean }>(res);
   if (!res.ok || !json.ok || !json.data) throw new Error(json.error || `Could not change the scheduler (${res.status})`);
   return json.data.schedulerEnabled;
+}
+
+/** The mail as it would be sent now, for the Preview button. Read only: nothing is sent or saved. */
+export async function fetchMailPreview(jobId: string): Promise<MailPreview> {
+  const res = await fetchWithAuth(`/api/admin/auto-jobs/${encodeURIComponent(jobId)}/preview`);
+  const json = await readJson<MailPreview>(res);
+  if (!res.ok || !json.ok || !json.data) throw new Error(json.error || `Preview failed (${res.status})`);
+  return json.data;
 }
 
 /** Current Kitco bar + today's database rows of the silver rate job (read only). */

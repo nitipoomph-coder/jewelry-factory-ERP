@@ -6,10 +6,11 @@ import { ErpButton, ErpSegmentedControl } from '../../ui/ErpButtons';
 import { BREADCRUMBS } from '../../../config/breadcrumbs';
 import { PREVIEW_SCENARIOS, RUNNING_ACTIVE_STEPS, buildPreviewStatus, type PreviewScenario } from '../../../config/autoJobPreview';
 import { useTopbarRefresh } from '../../../hooks/useTopbarRefresh';
-import { fetchAutoJobsStatus, fetchSilverPeek, runAutoJob, setSchedulerEnabled } from '../../../services/autoJobsAPI';
+import { fetchAutoJobsStatus, fetchMailPreview, fetchSilverPeek, runAutoJob, setSchedulerEnabled } from '../../../services/autoJobsAPI';
 import type { AutoJobRunAction, AutoJobsStatus } from '../../../types/autoJobs';
 import { AutoJobCard } from './AutoJobCard';
 import { AutoJobHistoryTable } from './AutoJobHistoryTable';
+import { AutoJobRoutineList } from './AutoJobRoutineList';
 import { AutoJobsMascotBand } from './AutoJobsMascotBand';
 import { AutoJobsSkeleton } from './AutoJobsSkeleton';
 
@@ -94,6 +95,8 @@ export function AutoJobsDashboard() {
   const preview = useMemo(() => buildPreviewStatus(scenario, sampleNow, activeStep), [scenario, sampleNow, activeStep]);
 
   const status = source === 'live' ? live : preview;
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedJob = status?.jobs.find(j => j.id === selectedId) ?? status?.jobs[0] ?? null;
   const jobLabels = useMemo(() => Object.fromEntries((status?.jobs ?? []).map(j => [j.id, j.label])), [status]);
 
   // Manual run buttons (silver rate job only); the status is reloaded after a run
@@ -106,6 +109,7 @@ export function AutoJobsDashboard() {
       }
     },
     peek: fetchSilverPeek,
+    preview: fetchMailPreview,
   }), []);
 
   // Scheduler On/Off: saved on the backend machine; show the answer at once, then reload the status
@@ -140,7 +144,7 @@ export function AutoJobsDashboard() {
         <PageHeader breadcrumb={BREADCRUMBS.AUTO_JOBS} contentLayout="dashboard" bottomContent={previewAllowed ? filters : undefined} />
       </div>
 
-      <div className="app-content-frame app-content-frame--dashboard app-page-content flex-1 min-h-0 overflow-auto px-2.5 pb-2.5 flex flex-col gap-4">
+      <div className="app-content-frame app-content-frame--dashboard app-page-content flex-1 min-h-0 overflow-auto px-2.5 pb-2.5 flex flex-col gap-3">
         {source === 'preview' && (
           <p role="status" className="m-0 text-[length:var(--erp-text-body)] text-[var(--color-text-primary)]">
             <strong style={{ color: 'var(--color-warning-600)' }}>Preview:</strong> sample data, not the live scheduler. Pick a state above to see how the page looks.
@@ -175,16 +179,17 @@ export function AutoJobsDashboard() {
 
             <AutoJobsMascotBand status={status} now={now} onSchedulerChange={source === 'live' ? changeScheduler : undefined} />
 
-            <div className={`flex flex-col gap-6 ${source === 'live' && loading ? 'opacity-50 pointer-events-none' : ''}`} aria-busy={source === 'live' && loading}>
-              {status.jobs.map(job => (
-                <AutoJobCard key={job.id} job={job} now={now} manual={source === 'live' && job.id === 'silverRate' ? manual : undefined} />
-              ))}
-              {status.jobs.length === 0 && (
-                <p className="m-0 text-[var(--color-text-tertiary)]">No jobs are set up. Add them in backend/config/autoJobs.json.</p>
-              )}
+            <div className="autojobs-layout">
+              <AutoJobRoutineList jobs={status.jobs} selectedId={selectedJob?.id ?? ''} onSelect={setSelectedId} />
+              <div className="flex flex-col gap-3 min-w-0 min-h-0">
+                <div className={source === 'live' && loading ? 'opacity-50 pointer-events-none' : ''} aria-busy={source === 'live' && loading}>
+                  {selectedJob
+                    ? <AutoJobCard key={selectedJob.id} job={selectedJob} now={now} manual={source === 'live' && selectedJob.id === 'silverRate' ? manual : undefined} />
+                    : <p className="m-0 text-[var(--color-text-tertiary)]">No jobs are set up. Add them in backend/config/autoJobs.json.</p>}
+                </div>
+                <AutoJobHistoryTable rows={status.history} jobLabels={jobLabels} />
+              </div>
             </div>
-
-            <AutoJobHistoryTable rows={status.history} jobLabels={jobLabels} />
           </>
         )}
       </div>

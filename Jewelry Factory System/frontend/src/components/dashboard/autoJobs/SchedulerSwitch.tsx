@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { ErpButton } from '../../ui/ErpButtons';
 
 interface SchedulerSwitchProps {
@@ -17,7 +17,13 @@ export function SchedulerSwitch({ enabled, onChange }: SchedulerSwitchProps) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const switchRef = useRef<HTMLButtonElement>(null);
+  const askRef = useRef<HTMLSpanElement>(null);
   const labelId = useId();
+
+  // Keyboard focus moves into the question when it opens
+  useEffect(() => {
+    if (target !== null) askRef.current?.querySelector('button')?.focus();
+  }, [target]);
 
   const cancel = () => {
     setTarget(null);
@@ -44,7 +50,7 @@ export function SchedulerSwitch({ enabled, onChange }: SchedulerSwitchProps) {
   };
 
   return (
-    <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1" onKeyDown={onKeyDown}>
+    <span className="relative inline-flex items-center gap-x-3" onKeyDown={onKeyDown}>
       <span className="inline-flex items-center gap-2">
         <span id={labelId}>Scheduler</span>
         <button
@@ -58,8 +64,8 @@ export function SchedulerSwitch({ enabled, onChange }: SchedulerSwitchProps) {
           onClick={() => { setError(null); setTarget(!enabled); }}
           className="relative shrink-0 rounded-full border cursor-pointer disabled:cursor-wait disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-ui-interactive)]"
           style={{
-            width: 36,
-            height: 20,
+            width: 44,
+            height: 24, // hit area of at least 24px
             padding: 0,
             background: enabled ? 'var(--color-ui-interactive)' : 'var(--color-ui-raised)',
             borderColor: enabled ? 'var(--color-ui-interactive)' : 'var(--color-border-strong)',
@@ -69,10 +75,10 @@ export function SchedulerSwitch({ enabled, onChange }: SchedulerSwitchProps) {
             aria-hidden="true"
             className="absolute rounded-full motion-safe:transition-[left] duration-150"
             style={{
-              top: 2,
-              left: enabled ? 18 : 2,
-              width: 14,
-              height: 14,
+              top: 3,
+              left: enabled ? 23 : 3,
+              width: 16,
+              height: 16,
               background: enabled ? 'var(--color-ui-on-interactive)' : 'var(--color-text-secondary)',
             }}
           />
@@ -80,18 +86,24 @@ export function SchedulerSwitch({ enabled, onChange }: SchedulerSwitchProps) {
         <strong style={{ color: enabled ? 'var(--color-success-600)' : 'var(--color-danger-600)' }}>{enabled ? 'On' : 'Off'}</strong>
       </span>
 
+      {/* The question floats under the switch, so opening it never pushes the page down */}
       {target !== null && (
-        <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--color-text-primary)]">
+        <span
+          ref={askRef}
+          role="group"
+          aria-label={target ? 'Turn the scheduler on' : 'Turn the scheduler off'}
+          className="absolute right-0 top-full z-20 mt-2 flex w-max max-w-[min(420px,90vw)] flex-wrap items-center gap-x-3 gap-y-2 border border-[var(--color-border-strong)] bg-[var(--color-ui-surface)] p-3 text-[var(--color-text-primary)]"
+        >
           <span>
             {target
-              ? 'Turn the scheduler on? It sends the mail at the set time on this backend. Keep it on for one machine only.'
-              : 'Turn the scheduler off? Nothing is sent automatically. A run that is working now will finish.'}
+              ? 'Turn on? It sends the mail at the set time from this machine only.'
+              : 'Turn off? Nothing is sent automatically. A run that is working now will finish.'}
           </span>
           <ErpButton variant="primary" size="sm" loading={saving} onClick={() => void confirm()}>{target ? 'Turn On' : 'Turn Off'}</ErpButton>
           <ErpButton variant="ghost" size="sm" disabled={saving} onClick={cancel}>Cancel</ErpButton>
         </span>
       )}
-      {error && <span role="alert" className="font-semibold" style={{ color: 'var(--color-danger-600)' }}>{error}</span>}
+      {error && <span role="alert" className="absolute right-0 top-full z-20 mt-2 w-max max-w-[min(420px,90vw)] border border-[var(--color-border-strong)] bg-[var(--color-ui-surface)] p-3 font-semibold" style={{ color: 'var(--color-danger-600)' }}>{error}</span>}
     </span>
   );
 }
