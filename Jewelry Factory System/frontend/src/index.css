@@ -38,6 +38,11 @@
   --color-warning-100: oklch(0.40 0.10 80);
   --color-warning-600: oklch(0.82 0.12 80);
 
+  /* Auto Jobs mascot (Clawd): body, belly shade and eyes. Light theme overrides the body below. */
+  --color-mascot-body: oklch(0.70 0.14 42);
+  --color-mascot-shade: oklch(0.58 0.13 40);
+  --color-mascot-eye: oklch(0.20 0.03 40);
+
   /* Success */
   --color-success-50: oklch(0.30 0.06 150);
   --color-success-100: oklch(0.40 0.10 150);
@@ -1276,6 +1281,8 @@ body * {
     --color-warning-50: oklch(0.96 0.04 80);
     --color-warning-500: oklch(0.52 0.15 80);
     --color-warning-600: oklch(0.47 0.13 80);
+    --color-mascot-body: oklch(0.64 0.15 42);
+    --color-mascot-shade: oklch(0.52 0.14 40);
 
     /* Success & Danger overrides for light mode backgrounds & text */
     --color-success-50: oklch(0.95 0.05 150);

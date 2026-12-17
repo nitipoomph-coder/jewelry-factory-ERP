@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import PageHeader from '../../layout/PageHeader';
 import { ErpButton, ErpSegmentedControl } from '../../ui/ErpButtons';
 import { BREADCRUMBS } from '../../../config/breadcrumbs';
 import { PREVIEW_SCENARIOS, RUNNING_ACTIVE_STEPS, buildPreviewStatus, type PreviewScenario } from '../../../config/autoJobPreview';
 import { useTopbarRefresh } from '../../../hooks/useTopbarRefresh';
-import { fetchAutoJobsStatus, sendAutoJobTest } from '../../../services/autoJobsAPI';
-import type { AutoJobsStatus } from '../../../types/autoJobs';
+import { fetchAutoJobsStatus, fetchSilverPeek, runAutoJob, setSchedulerEnabled } from '../../../services/autoJobsAPI';
+import type { AutoJobRunAction, AutoJobsStatus } from '../../../types/autoJobs';
 import { AutoJobCard } from './AutoJobCard';
 import { AutoJobHistoryTable } from './AutoJobHistoryTable';
+import { AutoJobsMascotBand } from './AutoJobsMascotBand';
 import { AutoJobsSkeleton } from './AutoJobsSkeleton';
-import { fmtThaiTime } from './autoJobFormat';
 
 type Source = 'live' | 'preview';
 const SOURCE_OPTIONS: { value: Source; label: string }[] = [
@@ -33,10 +34,12 @@ function useNowTick(): number {
 
 /**
  * Auto Jobs status page (admin only). Live = the scheduler's saved state from the backend (no database).
- * Preview = sample data for every state a job can be in.
+ * Preview = sample data for every state a job can be in; a developer opens it with ?preview=1 (no tabs or chips otherwise).
  */
 export function AutoJobsDashboard() {
-  const [source, setSource] = useState<Source>('live');
+  const previewAllowed = useSearchParams()[0].get('preview') === '1';
+  const [chosenSource, setSource] = useState<Source>('live');
+  const source: Source = previewAllowed ? chosenSource : 'live';
   const [scenario, setScenario] = useState<PreviewScenario>('sent');
   const [sampleNow, setSampleNow] = useState(() => Date.now());
   const [runningIndex, setRunningIndex] = useState(0);
@@ -93,10 +96,23 @@ export function AutoJobsDashboard() {
   const status = source === 'live' ? live : preview;
   const jobLabels = useMemo(() => Object.fromEntries((status?.jobs ?? []).map(j => [j.id, j.label])), [status]);
 
-  const handleTest = useCallback(async (jobId: string) => {
-    const message = await sendAutoJobTest(jobId);
+  // Manual run buttons (silver rate job only); the status is reloaded after a run
+  const manual = useMemo(() => ({
+    run: async (jobId: string, action: AutoJobRunAction) => {
+      try {
+        return await runAutoJob(jobId, action);
+      } finally {
+        setReloadTick(t => t + 1);
+      }
+    },
+    peek: fetchSilverPeek,
+  }), []);
+
+  // Scheduler On/Off: saved on the backend machine; show the answer at once, then reload the status
+  const changeScheduler = useCallback(async (enabled: boolean) => {
+    const effective = await setSchedulerEnabled(enabled);
+    setLive(prev => (prev ? { ...prev, schedulerEnabled: effective } : prev));
     setReloadTick(t => t + 1);
-    return message;
   }, []);
 
   const filters = (
@@ -121,7 +137,7 @@ export function AutoJobsDashboard() {
   return (
     <div className="erp-page-container flex flex-col h-full bg-[var(--color-ui-canvas)]">
       <div className="no-print">
-        <PageHeader breadcrumb={BREADCRUMBS.AUTO_JOBS} contentLayout="dashboard" bottomContent={filters} />
+        <PageHeader breadcrumb={BREADCRUMBS.AUTO_JOBS} contentLayout="dashboard" bottomContent={previewAllowed ? filters : undefined} />
       </div>
 
       <div className="app-content-frame app-content-frame--dashboard app-page-content flex-1 min-h-0 overflow-auto px-2.5 pb-2.5 flex flex-col gap-4">
@@ -153,19 +169,15 @@ export function AutoJobsDashboard() {
             {source === 'live' && !status.schedulerEnabled && (
               <p role="status" className="m-0 flex items-start gap-2 text-[length:var(--erp-text-body)] text-[var(--color-text-primary)]">
                 <AlertTriangle size={16} aria-hidden="true" className="shrink-0 mt-0.5" style={{ color: 'var(--color-warning-600)' }} />
-                <span><strong style={{ color: 'var(--color-warning-600)' }}>The scheduler is off on this backend:</strong> nothing is sent automatically. Set AUTO_JOBS_ENABLED=true in the backend .env and restart it (on one machine only).</span>
+                <span><strong style={{ color: 'var(--color-warning-600)' }}>The scheduler is off on this backend:</strong> nothing is sent automatically. Use the Scheduler switch below to turn it on (on one machine only).</span>
               </p>
             )}
 
-            <p className="m-0 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)]" style={{ minHeight: 20 }}>
-              <span>Scheduler <strong style={{ color: status.schedulerEnabled ? 'var(--color-success-600)' : 'var(--color-danger-600)' }}>{status.schedulerEnabled ? 'On' : 'Off'}</strong></span>
-              <span>Thailand time <strong className="text-[var(--color-text-primary)]">{fmtThaiTime(now)}</strong></span>
-              <span>Jobs <strong className="text-[var(--color-text-primary)]">{status.jobs.length}</strong></span>
-            </p>
+            <AutoJobsMascotBand status={status} now={now} onSchedulerChange={source === 'live' ? changeScheduler : undefined} />
 
             <div className={`flex flex-col gap-6 ${source === 'live' && loading ? 'opacity-50 pointer-events-none' : ''}`} aria-busy={source === 'live' && loading}>
               {status.jobs.map(job => (
-                <AutoJobCard key={job.id} job={job} now={now} onTest={source === 'live' ? handleTest : undefined} />
+                <AutoJobCard key={job.id} job={job} now={now} manual={source === 'live' && job.id === 'silverRate' ? manual : undefined} />
               ))}
               {status.jobs.length === 0 && (
                 <p className="m-0 text-[var(--color-text-tertiary)]">No jobs are set up. Add them in backend/config/autoJobs.json.</p>

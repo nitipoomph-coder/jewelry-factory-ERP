@@ -1,7 +1,9 @@
 /**
  * Auto Jobs scheduler (runs inside the backend process, Thailand time).
  *
- * Opt-in: only starts when AUTO_JOBS_ENABLED=true in .env (see server.js).
+ * The timer always runs (server.js starts it), but a tick does nothing while the scheduler switch is off.
+ * Switch = the choice saved from the Auto Jobs page (data/auto-jobs-scheduler.json), else AUTO_JOBS_ENABLED in .env
+ * (see schedulerSwitch.js). Turning it off never stops an attempt that is already running; it only stops new runs and retries.
  * Config: config/autoJobs.json (per job: enabled, time "HH:MM", retryEveryMinutes, giveUpAfterMinutes, to/cc/bcc).
  * State: data/auto-jobs-state.json = what the Auto Jobs page shows: per job today's status, step progress,
  *        price and per-address mail server answers, plus a short history. It survives restarts, so a
@@ -18,6 +20,7 @@ const fs = require('fs');
 const path = require('path');
 const { loadConfig } = require('./jobConfig');
 const { thaiClock, parseTime } = require('./thaiTime');
+const { isSchedulerEnabled } = require('./schedulerSwitch');
 
 const TICK_MS = 30 * 1000;
 const HISTORY_LIMIT = 200;
@@ -37,11 +40,12 @@ function freshSteps(job) {
   return Object.fromEntries((job.steps || []).map((s) => [s.key, { state: 'pending', at: null }]));
 }
 
-function createScheduler({ jobs, readConfig = loadConfig, statePath = DEFAULT_STATE_PATH, clock = () => new Date(), log = console }) {
+function createScheduler({ jobs, readConfig = loadConfig, statePath = DEFAULT_STATE_PATH, clock = () => new Date(), log = console, isEnabled = () => isSchedulerEnabled() }) {
   const running = new Set();
   const warned = new Set();
   let timer = null;
   let ticking = false;
+  let lastEnabled = null;
   const state = readState(statePath);
 
   function saveState() {
@@ -115,6 +119,14 @@ function createScheduler({ jobs, readConfig = loadConfig, statePath = DEFAULT_ST
     if (ticking) return;
     ticking = true;
     try {
+      // Switch off: start nothing new (no run, no retry, no give-up bookkeeping). An attempt already running is left alone.
+      const enabled = isEnabled();
+      if (enabled !== lastEnabled) {
+        if (lastEnabled !== null) log.log(`⏰ [AUTO JOBS] Scheduler switched ${enabled ? 'on' : 'off'}`);
+        lastEnabled = enabled;
+      }
+      if (!enabled) return;
+
       let cfg;
       try {
         cfg = readConfig();
@@ -126,6 +138,7 @@ function createScheduler({ jobs, readConfig = loadConfig, statePath = DEFAULT_ST
 
       const now = thaiClock(clock());
       for (const [id, jobCfg] of Object.entries(cfg.jobs)) {
+        if (!isEnabled()) break; // switched off while an earlier job of this tick was running
         const job = jobs[id];
         if (!job) { warnOnce(`unknown:${id}`, `❌ [AUTO JOBS] config has job "${id}" but no code for it`); continue; }
         if (!jobCfg || jobCfg.enabled === false || running.has(id)) continue;

@@ -12,7 +12,7 @@ import type {
  * Sample data for the Auto Jobs page preview (the live status API is a later step).
  * Each scenario is one state the silver rate job can be in on a day.
  */
-export type PreviewScenario = 'waiting' | 'running' | 'retrying' | 'sent' | 'gave_up' | 'weekend';
+export type PreviewScenario = 'waiting' | 'running' | 'retrying' | 'sent' | 'gave_up' | 'weekend' | 'missed' | 'off';
 
 export const PREVIEW_SCENARIOS: { value: PreviewScenario; label: string }[] = [
   { value: 'waiting', label: 'Waiting' },
@@ -21,6 +21,8 @@ export const PREVIEW_SCENARIOS: { value: PreviewScenario; label: string }[] = [
   { value: 'sent', label: 'Sent' },
   { value: 'gave_up', label: 'Failed' },
   { value: 'weekend', label: 'Weekend' },
+  { value: 'missed', label: 'Not run' },
+  { value: 'off', label: 'Scheduler off' },
 ];
 
 /** Steps the preview "Running" scenario walks through (index of the active step) */
@@ -117,6 +119,16 @@ function scenarioParts(scenario: PreviewScenario, now: number, activeStep: numbe
         status: 'skipped', states: ['skipped', 'skipped', 'skipped', 'skipped'], times: [null, null, null, null],
         attempts: 0, nextAt: next, price: null, message: 'Weekend, Kitco market closed', recipients: recipients('not_sent'),
       };
+    case 'missed':
+      return {
+        status: 'missed', states: ['active', 'pending', 'pending', 'pending'], times: [null, null, null, null],
+        attempts: 0, nextAt: next, price: null, message: 'The 08:00 run did not start (backend was off?)', recipients: recipients('not_sent'),
+      };
+    case 'off':
+      return {
+        status: 'disabled', states: ['pending', 'pending', 'pending', 'pending'], times: [null, null, null, null],
+        attempts: 0, nextAt: null, price: null, message: 'The scheduler is off on this backend', recipients: recipients('not_sent'),
+      };
   }
 }
 
@@ -160,5 +172,5 @@ export function buildPreviewStatus(scenario: PreviewScenario, now: number, activ
     message: p.message,
     recipients: p.recipients,
   };
-  return { schedulerEnabled: true, configError: null, jobs: [job], history: historyRows(now) };
+  return { schedulerEnabled: scenario !== 'off', configError: null, jobs: [job], history: historyRows(now) };
 }

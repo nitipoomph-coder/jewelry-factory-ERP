@@ -1,39 +1,26 @@
-import { useState } from 'react';
-import { Mail, Send } from 'lucide-react';
-import { ErpButton } from '../../ui/ErpButtons';
-import type { AutoJobView } from '../../../types/autoJobs';
+import { Mail } from 'lucide-react';
+import type { AutoJobRunAction, AutoJobView, SilverPeek } from '../../../types/autoJobs';
 import { FIELD_LABEL, RESULT_META, TODAY_STATUS_META, fmtCountdown, fmtThaiDateTime } from './autoJobFormat';
 import { PipelineSteps } from './PipelineSteps';
+import { POSE_BY_STATUS } from './mascotSpeech';
+import { SilverRateManualRun } from './SilverRateManualRun';
 
 interface AutoJobCardProps {
   job: AutoJobView;
   /** Current time (epoch ms), ticked by the page so countdowns move */
   now: number;
-  /** Sends one [TEST] mail to the job's recipients and returns the result message. Left out in the preview. */
-  onTest?: (jobId: string) => Promise<string>;
+  /** Manual buttons (really send / save now). Left out in the preview and for jobs without them. */
+  manual?: {
+    run: (jobId: string, action: AutoJobRunAction) => Promise<string>;
+    peek: (jobId: string) => Promise<SilverPeek>;
+  };
 }
 
 /** One job: status, step line, price and attempts, and what the mail server said for every address. */
-export function AutoJobCard({ job, now, onTest }: AutoJobCardProps) {
-  const [phase, setPhase] = useState<'idle' | 'confirm' | 'sending'>('idle');
-  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+export function AutoJobCard({ job, now, manual }: AutoJobCardProps) {
   const meta = TODAY_STATUS_META[job.status];
   const nextMs = job.nextAt ? Date.parse(job.nextAt) - now : null;
   const nextLabel = job.status === 'retrying' ? 'Next attempt' : 'Next run';
-  const canTest = Boolean(onTest) && job.status !== 'running' && job.status !== 'disabled' && job.recipients.some(r => r.field === 'to');
-
-  const runTest = async () => {
-    if (!onTest) return;
-    setPhase('sending');
-    setTestResult(null);
-    try {
-      setTestResult({ ok: true, text: await onTest(job.id) });
-    } catch (err) {
-      setTestResult({ ok: false, text: err instanceof Error ? err.message : 'Test mail failed' });
-    } finally {
-      setPhase('idle');
-    }
-  };
 
   return (
     <section aria-label={job.label} className="flex flex-col gap-3">
@@ -49,7 +36,7 @@ export function AutoJobCard({ job, now, onTest }: AutoJobCardProps) {
         </span>
       </div>
 
-      <PipelineSteps steps={job.steps} />
+      <PipelineSteps steps={job.steps} pose={POSE_BY_STATUS[job.status]} accent={meta.color} />
 
       <p className="m-0 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)]" style={{ minHeight: 20 }}>
         <span>Silver price <strong className="text-[var(--color-text-primary)]">{job.price == null ? '—' : `${job.price.toFixed(2)} USD/oz`}</strong></span>
@@ -90,28 +77,13 @@ export function AutoJobCard({ job, now, onTest }: AutoJobCardProps) {
           </tbody>
         </table>
       </div>
-      {onTest && (
-        <div className="flex flex-wrap items-center gap-3" style={{ minHeight: 32 }}>
-          {phase === 'idle' && (
-            <ErpButton variant="secondary" size="sm" icon={<Send size={14} aria-hidden="true" />} disabled={!canTest} onClick={() => { setTestResult(null); setPhase('confirm'); }}>
-              Send test mail
-            </ErpButton>
-          )}
-          {phase !== 'idle' && (
-            <>
-              <span className="text-[length:var(--erp-text-body)] text-[var(--color-text-primary)]">
-                Send a [TEST] mail now to <strong>{job.recipients.length}</strong> address(es) in the list above?
-              </span>
-              <ErpButton variant="primary" size="sm" loading={phase === 'sending'} onClick={runTest}>Send now</ErpButton>
-              <ErpButton variant="ghost" size="sm" disabled={phase === 'sending'} onClick={() => setPhase('idle')}>Cancel</ErpButton>
-            </>
-          )}
-          {testResult && (
-            <span role="status" className="text-[length:var(--erp-text-body)] font-semibold" style={{ color: testResult.ok ? 'var(--color-success-600)' : 'var(--color-danger-600)' }}>
-              {testResult.ok ? `Test sent: ${testResult.text}` : testResult.text}
-            </span>
-          )}
-        </div>
+      {manual && (
+        <SilverRateManualRun
+          disabled={job.status === 'running' || job.status === 'disabled'}
+          recipientCount={job.recipients.length}
+          onRun={action => manual.run(job.id, action)}
+          onPeek={() => manual.peek(job.id)}
+        />
       )}
       <p className="m-0 text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">
         “Accepted” means the company mail server took the message. It does not show that the person opened it or that it reached the mailbox.

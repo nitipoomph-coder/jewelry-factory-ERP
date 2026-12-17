@@ -3,14 +3,16 @@
  *
  * Reads the 08:00 (TH) silver price from Kitco and emails it to the recipients in
  * config/autoJobs.json -> jobs.silverRate (to / cc / bcc).
- * Also draws the 30 Day / 1 Year silver charts (London Fix, last entry of each day) from CostDB.dbo.Info_UpMatCurr.
- * Data boundary: Kitco read + database SELECT + email. Never writes to a database (decision 2026-12-16: mail only, no INSERT).
- * If the chart data cannot be read, the mail is still sent without the charts.
+ * Also draws the 1 Week / this month / 1 Year silver charts (London Fix, last entry of each day) from CostDB.dbo.Info_UpMatCurr.
+ * Data boundary: Kitco read + database SELECT + email. The ONLY database write is the optional "Save rate to database" step
+ * (services/silverRateDbService.js): off unless jobs.silverRate.dbWrite.enabled is true, ITSP only, real runs only (08:00 scheduler or the manual buttons, never test mail or dry-run).
+ * If the chart data cannot be read, the mail is still sent without the charts. If the database save fails, the mail is still sent.
  * Weekends (Thai date) are skipped because the market is closed.
  */
-const { getSilverAt0800Thai } = require('../services/silverPriceService');
+const { getSilverAt0800Thai, getSilverLatest, todayThai } = require('../services/silverPriceService');
 const { sendMail } = require('../services/mailService');
 const { getLondonFixHistory, shiftDay } = require('../services/silverHistoryService');
+const { recordSilverRate, readDbWriteConfig, readDayRows } = require('../services/silverRateDbService');
 const { renderSilverChart, lastWeekdays, WEEK_DAYS } = require('../services/chartImage');
 const { resolveRecipients } = require('./jobConfig');
 
@@ -19,16 +21,25 @@ const label = 'Silver Rate Mail';
 // Steps shown on the Auto Jobs page after the automatic "Scheduled time" step
 const steps = [
   { key: 'price', label: 'Read Kitco price' },
+  { key: 'save', label: 'Save rate to database' },
   { key: 'send', label: 'Send mail' },
   { key: 'accepted', label: 'Mail server accepted' },
 ];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-// "2026-12-11" -> "Dec 11, 2026 08:00 Thailand Time" (the job always reads the 08:00 bar)
-function formatThaiStamp(dateThai) {
+// "2026-12-11" -> "Dec 11, 2026 08:00 Thailand Time" (the scheduled run reads the 08:00 bar; a manual run passes the current time)
+function formatThaiStamp(dateThai, time = '08:00') {
   const [year, month, day] = dateThai.split('-');
-  return `${MONTHS[Number(month) - 1]} ${day}, ${year} 08:00 Thailand Time`;
+  return `${MONTHS[Number(month) - 1]} ${day}, ${year} ${time} Thailand Time`;
+}
+
+// "2026-12-16", "16:31" -> "16/12/2026 04:31 PM" (headline above the mail card)
+function formatHeading(dateThai, time = '08:00') {
+  const [year, month, day] = dateThai.split('-');
+  const [hour, minute] = time.split(':').map(Number);
+  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${day}/${month}/${year} ${String(hour12).padStart(2, '0')}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
 }
 
 function money(value) {
@@ -76,14 +87,18 @@ function isWeekend(dateThai) {
 
 // Mail card widths (px): the price column, the chart column, and the one-column fallback without charts
 const LEFT_WIDTH = 342;
-const RIGHT_WIDTH = 436;
+const RIGHT_WIDTH = 640; // wide enough for the month chart to show every day number 1-31 on one row
 const SINGLE_WIDTH = 480;
 
+// Blue for the chart titles; the chart line uses the same value (LINE in services/chartImage.js)
+const BLUE = '#1b4f9c';
+
 // column: where the chart sits in the card. width: image width = column width minus its 20px side padding.
-// '1 Week Silver' is the last 5 Mon-Fri dates with data (no weekend slots).
+// '1 Week Silver' is the last 7 Mon-Fri dates with data (no weekend slots).
+// 'month' = the calendar month of the latest data day, day 1 to its last day (title like 'Dec 2026 Silver').
 const CHART_SPECS = [
   { cid: 'silver-1week@cll', file: 'silver-1-week.png', title: '1 Week Silver', mode: 'weekdays', column: 'left', width: LEFT_WIDTH - 40, plotHeight: 110 },
-  { cid: 'silver-30day@cll', file: 'silver-30-day.png', title: '30 Day Silver', spanDays: 30, mode: 'days', column: 'right', width: RIGHT_WIDTH - 40, plotHeight: 144 },
+  { cid: 'silver-month@cll', file: 'silver-month.png', mode: 'month', column: 'right', width: RIGHT_WIDTH - 40, plotHeight: 144 },
   { cid: 'silver-1year@cll', file: 'silver-1-year.png', title: '1 Year Silver', spanDays: 365, mode: 'months', column: 'right', width: RIGHT_WIDTH - 40, plotHeight: 144 },
 ];
 
@@ -91,15 +106,18 @@ const CHART_SPECS = [
 async function buildCharts(dateThai) {
   const history = await getLondonFixHistory(dateThai);
   if (!history) return [];
+  const monthStart = `${history.lastDay.slice(0, 8)}01`;
+  const monthTitle = `${MONTHS[Number(history.lastDay.slice(5, 7)) - 1]} ${history.lastDay.slice(0, 4)} Silver`;
   return CHART_SPECS.map((spec) => {
     const inWindow = spec.mode === 'weekdays'
       ? new Set(lastWeekdays(history.lastDay, WEEK_DAYS))
       : null;
-    const startDay = inWindow ? null : shiftDay(history.lastDay, -(spec.spanDays - 1));
+    const startDay = inWindow ? null : spec.mode === 'month' ? monthStart : shiftDay(history.lastDay, -(spec.spanDays - 1));
     const values = history.days.filter((d) => (inWindow ? inWindow.has(d.day) : d.day >= startDay)).map((d) => d.value);
-    if (!values.length) return null; // e.g. no data in the last 5 weekdays: skip that chart only
+    if (!values.length) return null; // e.g. no data in the last 7 weekdays: skip that chart only
     return {
       ...spec,
+      title: spec.title || monthTitle,
       png: renderSilverChart({ days: history.days, lastDay: history.lastDay, spanDays: spec.spanDays, mode: spec.mode, width: spec.width, plotHeight: spec.plotHeight }),
       lastDay: history.lastDay,
       first: values[0],
@@ -113,10 +131,11 @@ const MUTED = 'color:#5b6270;';
 const LINE = 'border-top:1px solid #e6e8ec;';
 
 function buildEmail(price, { test = false, charts = [] } = {}) {
-  const stamp = formatThaiStamp(price.dateThai);
+  const stamp = formatThaiStamp(price.dateThai, price.timeThai);
+  const heading = formatHeading(price.dateThai, price.timeThai);
   const units = unitRows(price.open);
   const change = changeView(price);
-  const subject = `${test ? '[TEST] ' : ''}Live Silver Price ${stamp.replace(' Thailand Time', ' (TH)')} - ${money(price.open)} USD/Oz`;
+  const subject = `${test ? '[TEST] ' : ''}FW: Silver Rate : ${stamp.replace(' Thailand Time', ' (TH)')} - ${money(price.open)} USD/Oz`;
 
   const changeHtml = change
     ? `<tr><td style="padding:10px 0 0 0;font-size:16px;font-weight:bold;white-space:nowrap;color:${change.color};">${change.text}</td></tr>`
@@ -135,7 +154,7 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
   const chartRows = (c, { top, divider }) => {
     const alt = `${c.title}: London Fix ${money(c.first)} to ${money(c.last)}, latest data ${formatDay(c.lastDay)}`;
     return [
-      `<tr><td style="padding:${top}px 20px 0 20px;${divider ? LINE : ''}font-size:16px;font-weight:bold;color:#d8231a;">${c.title}</td></tr>`,
+      `<tr><td style="padding:${top}px 20px 0 20px;${divider ? LINE : ''}font-size:16px;font-weight:bold;color:${BLUE};">${c.title}</td></tr>`,
       `<tr><td style="padding:10px 20px 14px 20px;"><img src="cid:${c.cid}" width="${c.width}" alt="${alt}" style="display:block;width:100%;max-width:${c.width}px;height:auto;border:0;"></td></tr>`,
     ].join('\n');
   };
@@ -167,7 +186,6 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
     unitHtml,
     '</table></td></tr>',
     leftChartHtml,
-    `<tr><td style="padding:12px 20px 20px 20px;${LINE}font-size:12px;${MUTED}">Source: Kitco &middot; Sent automatically,<br>please do not reply</td></tr>`,
     '</table>',
   ].join('\n');
   const rightColumn = wide
@@ -187,7 +205,7 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
     `<!--[if mso]><table role="presentation" width="${cardWidth}" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->`,
     `<div style="max-width:${cardWidth}px;">`,
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;${FONT}color:#1a1a1a;">`,
-    `<tr><td style="padding:0 0 12px 0;font-size:30px;line-height:36px;font-weight:bold;">Live Charts / Silver</td></tr>`,
+    `<tr><td style="padding:0 0 12px 0;font-size:30px;line-height:36px;font-weight:bold;">${heading}</td></tr>`,
     '</table>',
     // Rounded corners show in most clients; Outlook desktop keeps square corners
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#ffffff;border:1px solid #dcdfe4;border-collapse:separate;border-spacing:0;border-radius:8px;">`,
@@ -198,6 +216,8 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
     wide ? column(RIGHT_WIDTH, rightColumn) : '',
     '<!--[if mso]></td></tr></table><![endif]-->',
     '</td></tr>',
+    // Footer: one full-width row under both columns, one line
+    `<tr><td style="padding:12px 20px 16px 20px;${LINE}font-size:12px;${MUTED}${FONT}">Source: Kitco &middot; Sent automatically, please do not reply</td></tr>`,
     '</table>',
     '</div>',
     '<!--[if mso]></td></tr></table><![endif]-->',
@@ -206,7 +226,7 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
   const labelWidth = Math.max(...units.map(([label]) => label.length));
   const valueWidth = Math.max(...units.map(([, value]) => value.length));
   const text = [
-    'Live Charts / Silver',
+    heading,
     'Live Silver Price',
     stamp,
     '',
@@ -225,21 +245,66 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
 
 /**
  * @param {{ jobConfig: object, allowedDomains: string[], dateThai: string, report?: (stepKey: string, state: 'active'|'done'|'failed') => void,
- *           test?: boolean, dryRun?: boolean, overrides?: { to?: any, cc?: any, bcc?: any } }} ctx
+ *           test?: boolean, dryRun?: boolean, overrides?: { to?: any, cc?: any, bcc?: any },
+ *           mode?: 'schedule'|'mail'|'save'|'both' }} ctx
+ *   mode: 'schedule' (default) = the 08:00 price, save (if enabled) + mail. The other modes are the manual buttons on the Auto Jobs
+ *   page: they use the Kitco price of the CURRENT hour and the current Thai time; 'mail' sends only, 'save' saves only
+ *   (it needs dbWrite.enabled), 'both' does both. A manual save ignores a row that the day already has (adds one more row, like staff re-keying when the rate moves);
+ *   the 08:00 run still skips when the day already has a row.
  * @returns {Promise<{ status: 'ok'|'skipped'|'dry-run', message: string, price?: object, email?: object,
  *           recipientLists: { to: string[], cc: string[], bcc: string[] }, recipientResults?: object[], data?: object }>}
  *   Throws when the run failed and may be retried.
  */
-async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, test = false, dryRun = false, overrides = {} }) {
-  const recipientLists = resolveRecipients({ ...jobConfig, ...overrides }, allowedDomains);
+async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, test = false, dryRun = false, overrides = {}, mode = 'schedule' }) {
+  const manual = mode !== 'schedule';
+  const wantSave = mode !== 'mail';
+  const wantMail = mode !== 'save';
+  const saveOnly = !wantMail && wantSave;
+  const force = manual; // only the manual buttons may add a second row for the day
+  // Only a run that sends mail needs recipients; the "Save to database" button does not
+  const recipientLists = wantMail ? resolveRecipients({ ...jobConfig, ...overrides }, allowedDomains) : { to: [], cc: [], bcc: [] };
 
   if (isWeekend(dateThai)) {
     return { status: 'skipped', message: `Weekend (${dateThai}), Kitco market closed`, recipientLists };
   }
 
   report('price', 'active');
-  const price = await getSilverAt0800Thai(dateThai); // a throw here leaves "price" as the failed step
+  const price = manual ? await getSilverLatest() : await getSilverAt0800Thai(dateThai); // a throw here leaves "price" as the failed step
+  if (manual) dateThai = price.dateThai;
   report('price', 'done');
+
+  // Optional database save (real runs only: scheduler or manual button). A problem here never stops the mail.
+  // It runs before the charts so the charts already include today's row.
+  let saveNote = '';
+  let saveResult = null;
+  if (!test && !dryRun && wantSave) {
+    let wanted = false;
+    try { wanted = readDbWriteConfig(jobConfig).enabled; } catch (err) { saveNote = ` | database save skipped: ${err.message}`; }
+    if (!wanted) {
+      report('save', 'skipped');
+      if (saveOnly) {
+        return { status: 'skipped', message: 'Database save is off (dbWrite.enabled is not true in config/autoJobs.json)', price, recipientLists };
+      }
+    } else {
+      report('save', 'active');
+      try {
+        const saved = await recordSilverRate({ dateThai, londonFix: price.open, jobConfig, force });
+        saveResult = saved;
+        saveNote = ` | database ${saved.message}`;
+        report('save', saved.status === 'saved' ? 'done' : 'skipped');
+      } catch (err) {
+        console.warn(`⚠️ [AUTO JOBS] silver rate database save failed: ${err.message}`);
+        saveNote = ` | database save failed: ${err.message}`;
+        report('save', 'failed');
+        if (saveOnly) throw new Error(`Database save failed: ${err.message}`);
+      }
+    }
+  }
+
+  // Save only (manual button): no charts, no mail
+  if (!wantMail) {
+    return { status: saveResult && saveResult.status === 'saved' ? 'ok' : 'skipped', message: `Silver ${money(price.open)} USD/Oz${saveNote}`, price, save: saveResult, recipientLists };
+  }
 
   // Charts are extra: a database or image problem must not stop the price mail
   let charts = [];
@@ -274,12 +339,41 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   const warning = result.rejected.length ? ` | rejected: ${result.rejected.join(', ')}` : '';
   return {
     status: 'ok',
-    message: `Silver ${money(price.open)} USD/Oz sent to ${result.accepted.length} address(es)${warning}${chartNote}`,
+    message: `Silver ${money(price.open)} USD/Oz sent to ${result.accepted.length} address(es)${warning}${saveNote}${chartNote}`,
     price,
     recipientLists,
     recipientResults,
+    save: saveResult,
     data: { price: price.open },
   };
 }
 
-module.exports = { id, label, steps, run, buildEmail };
+/**
+ * What the Auto Jobs page shows next to the manual buttons: the latest Kitco price (`price`, the one a manual run uses) with the
+ * current hour bar's open/high/low/close, and today's rows in the
+ * database, so the two can be compared by eye. Read only. A Kitco or database problem is reported, never thrown.
+ */
+async function peek() {
+  const result = { nowThai: null, kitco: null, kitcoError: null, rows: [], rowsError: null };
+  const dateThai = todayThai();
+  result.dateThai = dateThai;
+  try {
+    const price = await getSilverLatest();
+    result.nowThai = price.timeThai;
+    result.kitco = {
+      barStampUtc: price.barStampUtc, price: price.open, open: price.barOpen, high: price.high, low: price.low, close: price.close, partial: price.partial,
+      previousDateThai: price.previousDateThai, previousOpen: price.previousOpen, change: price.change, changePercent: price.changePercent,
+    };
+  } catch (err) {
+    result.kitcoError = err.message;
+  }
+  try {
+    result.rows = await readDayRows(dateThai);
+  } catch (err) {
+    result.rowsError = 'Could not read the database';
+    console.warn(`⚠️ [AUTO JOBS] peek rows: ${err.message}`);
+  }
+  return result;
+}
+
+module.exports = { id, label, steps, run, buildEmail, peek };

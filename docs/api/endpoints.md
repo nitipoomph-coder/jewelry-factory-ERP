@@ -47,9 +47,12 @@ Dashboard/report endpoint details moved to docs/sales/dashboard.md. Sales menu/n
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/api/admin/auto-jobs/status` | Per job: today's status (waiting / running / retrying / sent / skipped / failed / disabled / not run), step progress with times, silver price sent, attempts, next run, the mail server answer per To/CC/BCC address; plus the last 100 history rows and `configError`. Read live from `backend/data/auto-jobs-state.json` and `config/autoJobs.json`. No SMTP settings in the payload |
-| POST | `/api/admin/auto-jobs/:id/test` | Sends ONE `[TEST]` mail of the job to the recipients in `config/autoJobs.json`. No state or history is written. One per minute per job (429 otherwise) |
+| POST | `/api/admin/auto-jobs/scheduler` | Scheduler On/Off switch, body `{ "enabled": true \| false }` (400 when not a boolean). Saves the choice in `backend/data/auto-jobs-scheduler.json` on this machine (gitignored, no database); the scheduler reads it on its next tick, no restart. Turning it off never stops an attempt that is already running. Returns `{ schedulerEnabled }`. Logged with the admin's username. `status.schedulerEnabled` = saved choice, else `AUTO_JOBS_ENABLED` |
+| POST | `/api/admin/auto-jobs/:id/run` | Manual run, body `{ "action": "mail" \| "save" \| "both" }`. REALLY sends the mail and/or saves the rate (CLAUDE.md exception 4: ITSP and CLLDBS only, needs `dbWrite.enabled`) using the latest Kitco price and the current Thai time. The manual save ignores a row the day already has (adds one more); the 08:00 run still skips. One per 20 seconds per job (429 otherwise). Writes nothing to the state file or history. Logged with the admin's username |
+| GET | `/api/admin/auto-jobs/:id/peek` | Current Kitco hourly bar (open/high/low/close, partial flag, change vs the previous trading day 08:00) and today's rows of `Info_UpMatCurr` (SELECT only), for the Run now panel |
+| POST | `/api/admin/auto-jobs/:id/test` | Sends ONE `[TEST]` mail of the job to the recipients in `config/autoJobs.json`. No state or history is written. One per minute per job (429 otherwise). No page uses it now (the web button was removed) |
 
-Page: Security & Audit > Auto Jobs (`/admin/auto-jobs`; Live reads the API above, Preview shows sample states). Scheduler: `backend/jobs/` (opt-in with `AUTO_JOBS_ENABLED=true`, one machine only).
+Page: Security & Audit > Auto Jobs (`/admin/auto-jobs`; reads the API above; sample states only with `?preview=1`). Scheduler: `backend/jobs/` (the timer always runs; the Scheduler switch on the page, else `AUTO_JOBS_ENABLED=true` as the default, decides if it does anything; on one machine only).
 
 ### System Notice (Protected, any signed-in user, no database)
 
@@ -141,7 +144,7 @@ SMTP_PORT=25
 SMTP_USER=<sending mailbox, e.g. itprogram3@clljewelry.com>
 SMTP_PASS=<password of the sending mailbox — never logged>
 MAIL_FROM=<From address, defaults to SMTP_USER>
-AUTO_JOBS_ENABLED=true           # start the Auto Jobs scheduler (default off; turn on for ONE machine only)
+AUTO_JOBS_ENABLED=true           # DEFAULT of the Auto Jobs Scheduler switch when no choice is saved (default off; on for ONE machine only)
 SYSTEM_TEST_NOTICE=true          # show the "Testing in progress" banner to every signed-in user except admin (restart after changing)
 SYSTEM_TEST_NOTICE_TEXT=<optional banner message>
 # Recipients (To/CC/BCC), run time and retry rules are NOT in .env: see backend/config/autoJobs.json

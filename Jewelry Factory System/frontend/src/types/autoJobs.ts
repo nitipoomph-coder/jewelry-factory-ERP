@@ -57,3 +57,31 @@ export interface AutoJobsStatus {
   jobs: AutoJobView[];
   history: AutoJobHistoryItem[];
 }
+
+/** Manual run buttons (silver rate job): what the button does */
+export type AutoJobRunAction = 'mail' | 'save' | 'both';
+
+/** Current Kitco bar and today's database rows, side by side so the price can be checked by eye */
+export interface SilverPeek {
+  /** Thai date (YYYY-MM-DD) and the Thai time (HH:MM) the Kitco price was read for; nowThai is null when Kitco failed */
+  dateThai: string;
+  nowThai: string | null;
+  kitco: {
+    /** Latest Kitco price (what a manual run uses); open/high/low/close below are the current hour bar */
+    price: number;
+    barStampUtc: string;
+    open: number;
+    high: number;
+    low: number;
+    close: number;
+    /** The hour is not finished yet, so the numbers can still move */
+    partial: boolean;
+    previousDateThai: string | null;
+    previousOpen: number | null;
+    change: number | null;
+    changePercent: number | null;
+  } | null;
+  kitcoError: string | null;
+  rows: { time: string; londonFix: number; silverRate: string; matSilverPrc: number; currUsd: number; user: string }[];
+  rowsError: string | null;
+}

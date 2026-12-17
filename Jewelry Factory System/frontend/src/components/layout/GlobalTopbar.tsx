@@ -1,4 +1,4 @@
-import { Palette, Printer, FileSpreadsheet, FileText, ChevronLeft, ChevronRight, PanelLeft, ChevronDown, Check, Layers, Boxes } from 'lucide-react';
+import { Palette, Printer, FileSpreadsheet, ChevronLeft, ChevronRight, PanelLeft, ChevronDown, Check, Layers, Boxes } from 'lucide-react';
 import { useTheme } from '../../contexts/useTheme';
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -297,15 +297,6 @@ export default function GlobalTopbar({ isSidebarOpen, onToggleSidebar }: GlobalT
               >
                 <FileSpreadsheet size={16} strokeWidth={1.75} className="text-[var(--color-success-600)] shrink-0" />
                 <span>Export to Excel</span>
-              </button>
-              <button
-                type="button"
-                disabled
-                className="flex w-full cursor-not-allowed items-center gap-3 border-none rounded-lg px-3 py-2 text-[length:var(--erp-text-body)] opacity-40 bg-transparent text-[var(--color-text-primary)] font-semibold select-none"
-                title="Currently unavailable"
-              >
-                <FileText size={16} strokeWidth={1.75} className="text-[var(--color-brand-600)] shrink-0" />
-                <span>Export to CSV</span>
               </button>
               <div className="my-1.5 h-px w-full bg-[var(--color-border-light)]" />
               <button

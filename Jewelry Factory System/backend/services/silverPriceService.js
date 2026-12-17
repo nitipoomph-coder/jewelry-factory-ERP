@@ -134,4 +134,46 @@ async function getSilverAt0800Thai(dateThai = todayThai()) {
   };
 }
 
-module.exports = { getSilverAt0800Thai, todayThai, isIsoDate };
+const LATEST_MAX_AGE_MS = 75 * 60 * 1000; // an hourly bar is 1 hour long; older than this means the market is closed
+
+/**
+ * Silver price NOW (manual runs from the Auto Jobs page): the LATEST price, which is the close of the newest hourly
+ * Kitco bar (the bar is still forming, so its close is the last traded price), stamped with the current Thailand time.
+ * The job treats `open` as "the price", so here `open` carries the latest price and the bar's real open is `barOpen`.
+ * The change is against the previous trading day's 08:00 price, like the scheduled mail.
+ * Fails when the latest bar is older than 75 minutes (weekend or market closed).
+ * @param {Date} [now]
+ * @returns {Promise<object>} same shape as getSilverAt0800Thai, plus timeThai ('HH:MM'), barStampUtc and barOpen
+ */
+async function getSilverLatest(now = new Date()) {
+  const dateThai = todayThai(now);
+  const timeThai = new Date(now.getTime() + THAI_UTC_OFFSET_HOURS * 3600 * 1000).toISOString().slice(11, 16);
+  const bars = await fetchHourlyBars(shiftDate(dateThai, -PREVIOUS_LOOKBACK_DAYS), shiftDate(dateThai, 1));
+  const valid = bars.filter((b) => b && Date.parse(b.stamp) <= now.getTime() && isValidPrice(b.open) && isValidPrice(b.close));
+  const bar = valid.sort((a, b) => Date.parse(b.stamp) - Date.parse(a.stamp))[0];
+  if (!bar || now.getTime() - Date.parse(bar.stamp) > LATEST_MAX_AGE_MS) {
+    throw new Error('Kitco has no current price (market closed or weekend)');
+  }
+  const previousBar = bars
+    .filter((b) => b && new Date(b.stamp).getUTCHours() === 1 && isValidPrice(b.open)
+      && new Date(Date.parse(b.stamp) + THAI_UTC_OFFSET_HOURS * 3600 * 1000).toISOString().slice(0, 10) < dateThai)
+    .sort((a, b) => Date.parse(b.stamp) - Date.parse(a.stamp))[0] || null;
+  let previousDateThai = null;
+  let previousOpen = null;
+  let change = null;
+  let changePercent = null;
+  if (previousBar) {
+    previousDateThai = new Date(Date.parse(previousBar.stamp)).toISOString().slice(0, 10);
+    previousOpen = previousBar.open;
+    const cents = toCents(bar.close) - toCents(previousBar.open);
+    change = cents / 100;
+    changePercent = Math.round((cents / toCents(previousBar.open)) * 10000) / 100;
+  }
+  return {
+    dateThai, timeThai, stampUtc: bar.stamp, barStampUtc: bar.stamp, previousDateThai, previousOpen, change, changePercent,
+    open: bar.close, barOpen: bar.open, high: bar.high, low: bar.low, close: bar.close, partial: bar.partial === true,
+    unit: 'USD/oz', source: 'kitco', sourceUrl: KITCO_PAGE_URL,
+  };
+}
+
+module.exports = { getSilverLatest, getSilverAt0800Thai, todayThai, isIsoDate, shiftDate, fetchHourlyBars };

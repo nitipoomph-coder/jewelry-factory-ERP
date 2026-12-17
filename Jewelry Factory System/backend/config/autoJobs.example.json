@@ -8,7 +8,13 @@
       "giveUpAfterMinutes": 120,
       "to": ["name@clljewelry.com"],
       "cc": [],
-      "bcc": []
+      "bcc": [],
+      "dbWrite": {
+        "enabled": false,
+        "allowedHosts": ["ITSP"],
+        "offsetAboveFix": 0.42,
+        "modifyUser": "B1002"
+      }
     }
   }
 }

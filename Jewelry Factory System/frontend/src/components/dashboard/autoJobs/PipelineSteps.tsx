@@ -2,6 +2,8 @@ import { Check, Clock, Loader2, Minus, X } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import type { AutoJobStep, AutoJobStepState } from '../../../types/autoJobs';
 import { fmtThaiTime } from './autoJobFormat';
+import { ClawdMascot } from './ClawdMascot';
+import type { ClawdPose } from './clawdPoses';
 import './autoJobs.css';
 
 const NODE_COLOR: Record<AutoJobStepState, string> = {
@@ -30,8 +32,30 @@ function StepIcon({ step, index }: { step: AutoJobStep; index: number }) {
   }
 }
 
+const MARKER_HEIGHT = 36; // room for the mini mascot above the nodes, kept in every state so nothing jumps
+const NODE_TOP = MARKER_HEIGHT + 4; // marker + gap-1
+
+/** The step Clawd stands on: the working one, else the one that failed, else the last finished one, else the first. */
+function currentStepIndex(steps: AutoJobStep[]): number {
+  const active = steps.findIndex(s => s.state === 'active');
+  if (active >= 0) return active;
+  const failed = steps.findIndex(s => s.state === 'failed');
+  if (failed >= 0) return failed;
+  let lastDone = -1;
+  steps.forEach((s, i) => { if (s.state === 'done') lastDone = i; });
+  return Math.max(lastDone, 0);
+}
+
+interface PipelineStepsProps {
+  steps: AutoJobStep[];
+  /** Pose and color of the mini Clawd standing on the current step */
+  pose: ClawdPose;
+  accent: string;
+}
+
 /** Left to right: scheduled time, read price, send mail, server accepted. The step that is working pulses. */
-export function PipelineSteps({ steps }: { steps: AutoJobStep[] }) {
+export function PipelineSteps({ steps, pose, accent }: PipelineStepsProps) {
+  const here = currentStepIndex(steps);
   return (
     <ol className="m-0 p-0 list-none flex items-start" aria-label="Job steps">
       {steps.map((step, i) => {
@@ -46,11 +70,14 @@ export function PipelineSteps({ steps }: { steps: AutoJobStep[] }) {
         };
         return (
           <li key={step.key} className="relative flex-1 min-w-0 flex flex-col items-center gap-1 px-1 text-center" aria-label={`${step.label}: ${STATE_WORD[step.state]}`}>
+            <span aria-hidden="true" className="flex items-end justify-center" style={{ height: MARKER_HEIGHT }}>
+              {i === here && <ClawdMascot pose={pose} size={3} accent={accent} />}
+            </span>
             {next && (
               <span
                 aria-hidden="true"
-                className={`absolute top-[13px] left-1/2 w-full ${lineFlow ? 'autojob-line--flow' : ''}`}
-                style={{ height: 2, ...lineStyle }}
+                className={`absolute left-1/2 w-full ${lineFlow ? 'autojob-line--flow' : ''}`}
+                style={{ top: NODE_TOP + 13, height: 2, ...lineStyle }}
               />
             )}
             <span

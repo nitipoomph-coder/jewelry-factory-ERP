@@ -1,22 +1,35 @@
 /**
  * Route:        GET  /api/admin/auto-jobs/status
+ *               POST /api/admin/auto-jobs/scheduler  body { enabled: true | false }
  *               POST /api/admin/auto-jobs/:id/test
+ *               POST /api/admin/auto-jobs/:id/run   body { action: 'mail' | 'save' | 'both' }
+ *               GET  /api/admin/auto-jobs/:id/peek
  * Page/Menu:    Security & Audit > Auto Jobs (menu id `admin-auto-jobs`) — admin only
  * Description:  Status of the Auto Jobs (silver rate mail ...): today's state, step progress, mail server
  *               answers per address and the run history, read from data/auto-jobs-state.json and
  *               config/autoJobs.json. The test endpoint sends ONE [TEST] mail of a job to the recipients
- *               in the config (at most once a minute per job).
- * Data boundary: no database access. Nothing secret is returned (no SMTP settings).
+ *               in the config (at most once a minute per job). The run endpoint is the manual button: it really sends
+ *               and/or saves with the latest Kitco price (see jobs/silverRateJob.js, mode), at most
+ *               once every 20 seconds per job; the save needs jobs.<id>.dbWrite.enabled and an allowed DB_HOST.
+ *               The peek endpoint returns the current Kitco bar and today's database rows (SELECT only) for comparison.
+ *               The scheduler endpoint is the On/Off switch on the page: it saves the choice in data/auto-jobs-scheduler.json
+ *               (this machine only, see jobs/schedulerSwitch.js). It never stops an attempt that is already running.
+ * Data boundary: the only database write is the controlled silver rate save (CLAUDE.md exception 4, ITSP only), reached only
+ *               through the run endpoint (admin) or the scheduler. Nothing secret is returned (no SMTP settings).
  */
 const express = require('express');
 const router = express.Router();
 const { loadConfig } = require('../jobs/jobConfig');
 const jobs = require('../jobs/registry');
 const { readState, isStarted } = require('../jobs/scheduler');
+const { isSchedulerEnabled, writeSwitch } = require('../jobs/schedulerSwitch');
 const { buildStatus } = require('../jobs/statusView');
 const { todayThai } = require('../services/silverPriceService');
 
 const TEST_COOLDOWN_MS = 60 * 1000;
+const RUN_COOLDOWN_MS = 20 * 1000;
+const RUN_ACTIONS = new Set(['mail', 'save', 'both']);
+const lastRun = new Map();
 const lastTest = new Map();
 const testing = new Set();
 
@@ -35,12 +48,27 @@ router.get('/status', (req, res) => {
       configError,
       state: readState(),
       jobs,
-      schedulerEnabled: process.env.AUTO_JOBS_ENABLED === 'true' && isStarted(),
+      schedulerEnabled: isSchedulerEnabled() && isStarted(),
     });
     res.json({ ok: true, data });
   } catch (err) {
     console.error('❌ [AUTO JOBS] status:', err.message);
     res.status(500).json({ ok: false, error: 'Failed to read the Auto Jobs status' });
+  }
+});
+
+// Scheduler On/Off switch: saves the choice on this machine (no database); the scheduler reads it on its next tick
+router.post('/scheduler', (req, res) => {
+  try {
+    const enabled = req.body && req.body.enabled;
+    if (typeof enabled !== 'boolean') return res.status(400).json({ ok: false, error: 'enabled must be true or false' });
+    const by = req.user && req.user.username ? req.user.username : 'admin';
+    const saved = writeSwitch(enabled, by);
+    console.log(`⏰ [AUTO JOBS] scheduler switched ${enabled ? 'on' : 'off'} by ${by}`);
+    res.json({ ok: true, data: { schedulerEnabled: saved.enabled && isStarted() } });
+  } catch (err) {
+    console.error('❌ [AUTO JOBS] scheduler switch:', err.message);
+    res.status(500).json({ ok: false, error: 'Failed to save the scheduler switch' });
   }
 });
 
@@ -72,6 +100,52 @@ router.post('/:id/test', async (req, res) => {
   } catch (err) {
     console.error('❌ [AUTO JOBS] test:', err.message);
     res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// Manual run: really sends and/or saves, now, with the latest Kitco price
+router.post('/:id/run', async (req, res) => {
+  const { id } = req.params;
+  const action = req.body && req.body.action;
+  try {
+    const job = Object.prototype.hasOwnProperty.call(jobs, id) ? jobs[id] : null;
+    if (!job) return res.status(404).json({ ok: false, error: 'Unknown job' });
+    if (!RUN_ACTIONS.has(action)) return res.status(400).json({ ok: false, error: 'action must be mail, save or both' });
+
+    const wait = (lastRun.get(id) || 0) + RUN_COOLDOWN_MS - Date.now();
+    if (testing.has(id) || wait > 0) {
+      return res.status(429).json({ ok: false, error: `Please wait ${Math.max(1, Math.ceil(wait / 1000))} seconds before the next run` });
+    }
+
+    const config = loadConfig();
+    const jobConfig = config.jobs[id];
+    if (!jobConfig) return res.status(404).json({ ok: false, error: 'This job is not in config/autoJobs.json' });
+
+    testing.add(id);
+    lastRun.set(id, Date.now());
+    try {
+      const result = await job.run({ jobConfig, allowedDomains: config.allowedDomains, dateThai: todayThai(), mode: action });
+      console.log(`▶️ [AUTO JOBS] manual ${action} for ${id} by ${req.user && req.user.username ? req.user.username : 'admin'}: ${result.message}`);
+      res.json({ ok: true, data: { status: result.status, message: result.message } });
+    } finally {
+      testing.delete(id);
+    }
+  } catch (err) {
+    console.error('❌ [AUTO JOBS] manual run:', err.message);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// Current Kitco price and today's database rows, side by side on the page (read only)
+router.get('/:id/peek', async (req, res) => {
+  const { id } = req.params;
+  try {
+    const job = Object.prototype.hasOwnProperty.call(jobs, id) ? jobs[id] : null;
+    if (!job || typeof job.peek !== 'function') return res.status(404).json({ ok: false, error: 'Unknown job' });
+    res.json({ ok: true, data: await job.peek() });
+  } catch (err) {
+    console.error('❌ [AUTO JOBS] peek:', err.message);
+    res.status(500).json({ ok: false, error: 'Failed to read the current price' });
   }
 });
 
