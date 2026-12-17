@@ -12,7 +12,7 @@
  * Data boundary: this is a controlled exception to the read-only database rule (see CLAUDE.md). It writes ONLY when
  *   - the job config has dbWrite.enabled = true, and
  *   - the DB_HOST of this backend is listed in dbWrite.allowedHosts (ITSP test server),
- *   - the call is a real scheduled run (never a test mail or dry-run).
+ *   - the call is a real run: the 08:00 scheduler or an admin's manual button (never a test mail or dry-run).
  * It never adds rows to Mat_CllRange (the legacy form does that when the form opens), never touches any other table,
  * and skips the whole save when the day already has a row, the SilverRate row is missing, or no Curr_Usd can be found.
  */
@@ -146,66 +146,6 @@ async function saveSilverRateRow(row, cfg) {
 }
 
 /**
- * Backfill helpers (scripts/backfill-silver-rows.js): many past days at once, one transaction.
- * The rows get Modify_Datetime = 08:00 of their own day (the job itself uses the server time) and Mat_CllRange is NOT touched,
- * because old rows must not move the "current" row (Fixprc).
- * SELECT only: planHistoricalRows. saveHistoricalRows writes and has the same host guard as the daily save.
- */
-async function planHistoricalRows({ days, cfg, currUsd }) {
-  const pool = await getPool();
-  const have = new Set((await pool.request().query('SELECT RTRIM(InfoId) AS id FROM CostDB.dbo.Info_UpMatCurr')).recordset.map((r) => r.id));
-  const costOf = new Map((await pool.request().query('SELECT RTRIM(RangePrice) AS rate, Cost, Code FROM CostDB.dbo.Mat_CllRange ORDER BY Code DESC'))
-    .recordset.map((r) => [r.rate, Number(r.Cost)]));
-  const rows = [];
-  const skipped = [];
-  for (const { dateThai, londonFix } of days) {
-    const price = Math.round(Number(londonFix) * 100) / 100;
-    const infoId = infoIdOf(dateThai);
-    if (!Number.isFinite(price) || price <= 0) { skipped.push({ dateThai, reason: 'price not usable' }); continue; }
-    if (have.has(infoId)) { skipped.push({ dateThai, reason: 'row already exists' }); continue; }
-    const silverRate = roundSilverRate(price, cfg.offset);
-    if (!costOf.has(silverRate)) { skipped.push({ dateThai, reason: `Mat_CllRange has no row for ${silverRate}` }); continue; }
-    rows.push({
-      dateThai, InfoId: infoId, Mat_SilverPrc: costOf.get(silverRate), Londonfix: Number(fixed(price)),
-      Curr_Usd: Number(fixed(currUsd)), SilverRate: silverRate, Modify_User: cfg.modifyUser,
-    });
-  }
-  return { rows, skipped };
-}
-
-async function saveHistoricalRows(rows, cfg) {
-  assertWriteAllowed(cfg);
-  const pool = await getPool();
-  const tx = new sql.Transaction(pool);
-  await tx.begin();
-  try {
-    let saved = 0;
-    for (const row of rows) {
-      const guard = await new sql.Request(tx)
-        .input('infoId', sql.NVarChar(10), row.InfoId)
-        .query('SELECT COUNT(*) AS n FROM CostDB.dbo.Info_UpMatCurr WITH (UPDLOCK, HOLDLOCK) WHERE RTRIM(InfoId) = @infoId');
-      if (guard.recordset[0].n > 0) continue;
-      await new sql.Request(tx)
-        .input('infoId', sql.NVarChar(10), row.InfoId)
-        .input('matPrc', sql.Decimal(12, 2), row.Mat_SilverPrc)
-        .input('lf', sql.Decimal(12, 2), row.Londonfix)
-        .input('usd', sql.Decimal(12, 2), row.Curr_Usd)
-        .input('rate', sql.NVarChar(50), row.SilverRate)
-        .input('user', sql.NVarChar(20), row.Modify_User)
-        .input('stamp', sql.NVarChar(19), `${row.dateThai} 08:00:00`)
-        .query(`INSERT INTO CostDB.dbo.Info_UpMatCurr (InfoId, Mat_SilverPrc, Londonfix, Curr_Usd, SilverRate, Modify_User, Modify_Datetime)
-                VALUES (@infoId, @matPrc, @lf, @usd, @rate, @user, CONVERT(datetime, @stamp, 120))`);
-      saved += 1;
-    }
-    await tx.commit();
-    return { saved };
-  } catch (err) {
-    try { await tx.rollback(); } catch { /* already rolled back */ }
-    throw err;
-  }
-}
-
-/**
  * One call for the job: plan, then save. Never throws for "nothing to do" cases.
  * @returns {Promise<{ status: 'saved'|'exists'|'skipped', message: string, row?: object }>}
  */
@@ -219,7 +159,24 @@ async function recordSilverRate({ dateThai, londonFix, jobConfig }) {
   return { status: 'saved', message: `saved ${plan.row.InfoId} (SilverRate ${plan.row.SilverRate})`, row: plan.row };
 }
 
+/**
+ * The day's rows in Info_UpMatCurr, oldest first (SELECT only). Used by the Auto Jobs page to compare with the Kitco price.
+ * @returns {Promise<{ time: string, londonFix: number, silverRate: string, matSilverPrc: number, currUsd: number, user: string }[]>}
+ */
+async function readDayRows(dateThai) {
+  const pool = await getPool();
+  const result = await pool.request()
+    .input('infoId', sql.NVarChar(10), infoIdOf(dateThai))
+    .query(`SELECT CONVERT(char(8), Modify_Datetime, 108) AS time, Londonfix, RTRIM(SilverRate) AS silverRate, Mat_SilverPrc, Curr_Usd, RTRIM(Modify_User) AS userName
+              FROM CostDB.dbo.Info_UpMatCurr WITH (NOLOCK)
+             WHERE RTRIM(InfoId) = @infoId
+             ORDER BY Modify_Datetime, Idenrify`);
+  return result.recordset.map((r) => ({
+    time: r.time, londonFix: Number(r.Londonfix), silverRate: r.silverRate, matSilverPrc: Number(r.Mat_SilverPrc), currUsd: Number(r.Curr_Usd), user: r.userName,
+  }));
+}
+
 module.exports = {
+  readDayRows,
   infoIdOf, roundSilverRate, readDbWriteConfig, assertWriteAllowed, planSilverRateRow, saveSilverRateRow, recordSilverRate,
-  planHistoricalRows, saveHistoricalRows,
 };

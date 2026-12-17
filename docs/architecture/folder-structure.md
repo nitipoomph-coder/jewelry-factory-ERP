@@ -83,7 +83,7 @@ gemstone-lifecycle-management/
     │       │   │   │   └── ProductionDashboardSkeleton.tsx # Loading skeleton
     │       │   │   ├── materialReadiness/       # Material Readiness (Board, Timeline, Table, line drawer, standard packaging list, Parts tab with packaging stock, skeleton, photo, format helpers)
     │       │   │   ├── subcontractAging/        # Subcontract Aging Report (age cells, Lines and Vendors tables, skeleton, format helpers; config/agingBuckets.ts, types/subcontract.ts)
-    │       │   │   ├── autoJobs/                # Auto Jobs status page (Live from the API, or Preview with sample states): AutoJobsDashboard, AutoJobCard (test mail button), PipelineSteps (animated step line), AutoJobHistoryTable, AutoJobsSkeleton, autoJobFormat, autoJobs.css; config/autoJobPreview.ts, types/autoJobs.ts, services/autoJobsAPI.ts
+    │       │   │   ├── autoJobs/                # Auto Jobs status page (live from the API; sample states only with ?preview=1): AutoJobsDashboard, AutoJobCard, AutoJobsMascotBand (Clawd + one-sentence status), SchedulerSwitch (Scheduler On/Off switch with confirm), ClawdMascot / clawdPoses (pixel mascot, 8 poses), mascotSpeech (status to pose and sentence), PipelineSteps (animated step line with a mini Clawd on the current step), SilverRateManualRun (Run now buttons + Kitco/database check), AutoJobHistoryTable, AutoJobsSkeleton, autoJobFormat, autoJobs.css; config/autoJobPreview.ts, types/autoJobs.ts, services/autoJobsAPI.ts
     │       │   │   ├── productionForecast/
     │       │   │   │   ├── ProductionForecastChart.tsx  # ComposedChart for forecast
     │       │   │   │   ├── ProductionForecastDashboard.tsx # Dashboard wrapper
@@ -116,7 +116,7 @@ gemstone-lifecycle-management/
     │       │
     │       ├── pages/
     │       │   ├── admin/
-    │       │   │   └── AutoJobsPage.tsx       # Auto Jobs status (/admin/auto-jobs, admin only; Live + Preview)
+    │       │   │   └── AutoJobsPage.tsx       # Auto Jobs status (/admin/auto-jobs, admin only; sample states with ?preview=1)
     │       │   ├── audit/
     │       │   │   └── CCTVAuditPage.tsx      # 🛡️ CCTV IT Audit Report (/audit/cctv-report)
     │       │   ├── login/                     # Authentication page feature folder
@@ -254,7 +254,7 @@ gemstone-lifecycle-management/
         │   ├── orderLinesIssues.js    # /api/requisition — Requisition documents (SOA/SIA/SIB/SIP/SIS, admin)
         │   ├── sampleDepartment.js    # /api/sample — Sample Room documents (SSA/SIM, admin)
         │   ├── lock.js                # /api/lock — Document edit locks (in-memory)
-        │   ├── autoJobs.js            # /api/admin/auto-jobs — Auto Jobs status + test mail (admin; no DB)
+        │   ├── autoJobs.js            # /api/admin/auto-jobs — Auto Jobs status, scheduler switch, manual run, test mail (admin)
         │   └── systemNotice.js        # /api/system-notice — "Testing in progress" banner flag (all roles; admin always inactive)
         │
         ├── services/                  # Shared backend logic (only Auto Jobs files listed here)
@@ -262,19 +262,19 @@ gemstone-lifecycle-management/
         │   ├── silverPriceService.js  # Silver USD/oz at 08:00 Thailand from Kitco hourly archive (01:00 UTC bar), read-only
         │   ├── silverHistoryService.js # SELECT-only London Fix history (CostDB.dbo.Info_UpMatCurr, last row of each day) for the mail charts
         │   ├── chartImage.js          # Line chart → SVG → PNG (@resvg/resvg-js) for mail images
-        │   └── silverRateDbService.js # Silver rate save: INSERT Info_UpMatCurr + UPDATE Mat_CllRange in one transaction (ITSP only, off by default, CLAUDE.md exception 4)
+        │   └── silverRateDbService.js # Silver rate save: INSERT Info_UpMatCurr + UPDATE Mat_CllRange in one transaction (ITSP and CLLDBS only, off by default, CLAUDE.md exception 4)
         │
-        ├── jobs/                      # ⏰ Auto Jobs (opt-in with AUTO_JOBS_ENABLED=true, one machine only)
+        ├── jobs/                      # ⏰ Auto Jobs (Scheduler switch on the page, default from AUTO_JOBS_ENABLED; one machine only)
         │   ├── scheduler.js           # Ticks every 30 s (Thai time): run at time, retry, catch up, give up; state in data/auto-jobs-state.json
+        │   ├── schedulerSwitch.js     # Scheduler On/Off choice saved in data/auto-jobs-scheduler.json (else AUTO_JOBS_ENABLED)
         │   ├── jobConfig.js           # Loads config/autoJobs.json, validates To/CC/BCC (company domains only)
         │   ├── registry.js            # List of all jobs (add a job here + a block in config/autoJobs.json)
         │   ├── statusView.js          # Builds the Auto Jobs page payload from config + saved state
         │   ├── thaiTime.js            # Thailand time helpers (UTC+7)
-        │   └── silverRateJob.js       # Silver rate mail 08:00 (Kitco → email; weekends skipped; declares its steps and reports progress; mail + three London Fix charts (1 Week / 30 Day / 1 Year, SELECT only), never writes to a DB)
+        │   └── silverRateJob.js       # Silver rate mail 08:00 (Kitco → email; weekends skipped; declares its steps and reports progress; mail + three London Fix charts (1 Week / this month / 1 Year, SELECT only), never writes to a DB)
         │
         ├── scripts/
-        │   ├── backfill-silver-rows.js # Fills past weekdays into Info_UpMatCurr from Kitco 08:00 prices for a test DB (--from --to --usd); --write really inserts (ITSP only)
-        │   ├── test-silver-db.js      # Shows the row the silver rate save would write (--lf --usd); --write really saves (ITSP only)
+        │   ├── test-silver-db.js      # Shows the row the silver rate save would write (--lf --usd); --write really saves (ITSP and CLLDBS only)
         │   └── test-silver-mail.js    # Manual test of silverRateJob: [TEST] mail to config recipients or --to/--cc/--bcc (--dry-run prints, sends nothing; still reads Kitco and SELECTs the chart data)
         │
         └── sql/                        # 🗄️ SP baselines, views, and planned index scripts

@@ -1,18 +1,20 @@
 /**
  * Line chart as a PNG image for emails (mail clients cannot run chart scripts).
  *
- * Look follows the Kitco "30 Day Silver" chart: one red line, light grid on both axes, price labels
+ * Look follows the Kitco "30 Day Silver" chart: one blue line, light grid on both axes, price labels
  * on the left and right, a "USD per ounce" axis title, rotated (vertical) x labels and a small legend.
  * Built by hand as an SVG and rasterised with resvg at 2x so it stays sharp on high-density screens.
  * Dates sit on a true calendar axis, so weekends and holidays show as gaps in the data, not as
- * stretched lines. No dots, no high/low marks.
+ * stretched lines. Each recorded value is written next to its point (see chooseValueLabels): every point on the
+ * short charts, only the standout peaks and dips on the 1 Year chart. A label is never placed on top of
+ * another label or on the line.
  */
 const { Resvg } = require('@resvg/resvg-js');
 
 const WIDTH = 430;
 const PAD = { left: 58, right: 44, top: 12 };
 const PLOT_HEIGHT = 144;
-const LINE = '#d8231a';
+const LINE = '#1b4f9c'; // same blue as the headline and chart titles in the mail (jobs/silverRateJob.js)
 const INK = '#1a1a1a';
 const MUTED = '#5b6270';
 const GRID = '#dcdfe4';
@@ -56,6 +58,16 @@ function monthLabels(startDay, lastDay) {
   return labels;
 }
 
+// x labels for the calendar month chart: every day number 1..last day of the month, written horizontally on one row
+// (the chart must be about 600px wide so two-digit numbers do not touch).
+// Only days 1, 5, 10 ... 25 and the last day get a grid line, so 31 lines do not crowd the plot.
+function monthDayLabels(daysInMonth) {
+  return Array.from({ length: daysInMonth }, (_, i) => {
+    const d = i + 1;
+    return { offset: i, text: String(d), grid: d === 1 || d === daysInMonth || (d % 5 === 0 && d <= 25), flat: true };
+  });
+}
+
 // Monday-to-Friday dates from `fromDay` to `toDay` (both included), oldest first
 function weekdaysBetween(fromDay, toDay) {
   const result = [];
@@ -90,18 +102,170 @@ function lastWeekdays(lastDay, count) {
   return result;
 }
 
+// ---- value labels: the recorded London Fix written next to its point ----
+const VALUE_SIZE = 9;
+const VALUE_W = 25; // width of "42.68" at 9px, with a little spare
+const VALUE_H = 9;
+const VALUE_GAP = 4; // distance between a point and its label
+const VALUE_MARGIN = 1.5; // minimum free space around a label
+const VALUE_NAVY = '#12356a';
+const PEAK_WINDOW_PX = 14; // a standout peak/dip is the highest/lowest point within this many px either side
+const MAX_PEAK_LABELS = 18;
+const VALUE_HEADROOM_PX = 15; // free space kept above the highest and below the lowest point
+// Label positions to try, best first. A rising line leaves room above-left and below-right, a falling line the opposite.
+const SLOT_ORDER = {
+  peak: ['aboveC', 'aboveL', 'aboveR', 'belowC', 'belowL', 'belowR'],
+  valley: ['belowC', 'belowR', 'belowL', 'aboveC', 'aboveR', 'aboveL'],
+  rise: ['aboveL', 'belowR', 'aboveC', 'belowC', 'aboveR', 'belowL'],
+  fall: ['aboveR', 'belowL', 'aboveC', 'belowC', 'aboveL', 'belowR'],
+};
+
+// How far a peak stands above the lowest ground that separates it from a higher point (sign -1 = dips).
+function prominence(values, i, sign) {
+  const v = values[i] * sign;
+  let leftBase = v;
+  for (let j = i - 1; j >= 0; j--) {
+    const w = values[j] * sign;
+    if (w > v) break;
+    if (w < leftBase) leftBase = w;
+  }
+  let rightBase = v;
+  for (let j = i + 1; j < values.length; j++) {
+    const w = values[j] * sign;
+    if (w > v) break;
+    if (w < rightBase) rightBase = w;
+  }
+  return v - Math.max(leftBase, rightBase);
+}
+
+// Last resort for the short charts when a steep line leaves no room next to a point: the label sits a bit further away.
+const FAR_SLOTS = ['aboveR2', 'aboveL2', 'belowR2', 'belowL2', 'aboveC2', 'belowC2', 'aboveR3', 'aboveL3', 'belowR3', 'belowL3', 'aboveC3', 'belowC3'];
+const VALUE_FAR_GAP = { 2: 12, 3: 21 };
+
+function slotRect(p, slot) {
+  const above = slot.startsWith('above');
+  const level = slot.length > 6 ? slot.charAt(6) : '';
+  const gap = level ? VALUE_FAR_GAP[level] : VALUE_GAP;
+  const y1 = above ? p.py - gap : p.py + gap + VALUE_H;
+  const side = slot.charAt(5);
+  let x0;
+  let anchor;
+  let tx;
+  if (side === 'C') { x0 = p.px - VALUE_W / 2; anchor = 'middle'; tx = p.px; }
+  else if (side === 'L') { x0 = p.px + 1 - VALUE_W; anchor = 'end'; tx = p.px; } // label sits left of the point
+  else { x0 = p.px - 1; anchor = 'start'; tx = p.px; } // label sits right of the point
+  return { x0, x1: x0 + VALUE_W, y0: y1 - VALUE_H, y1, anchor, tx, ty: y1 - 1 };
+}
+
+const rectsTouch = (a, b) => a.x0 < b.x1 + VALUE_MARGIN && a.x1 > b.x0 - VALUE_MARGIN && a.y0 < b.y1 + VALUE_MARGIN && a.y1 > b.y0 - VALUE_MARGIN;
+
+// True when the line (straight segments between the points, left to right) passes through the rectangle.
+function lineCrosses(rect, pts) {
+  for (let k = 0; k < pts.length - 1; k++) {
+    const a = pts[k];
+    const b = pts[k + 1];
+    if (b.px < rect.x0 - 1 || a.px > rect.x1 + 1) continue;
+    const from = Math.max(a.px, rect.x0 - 1);
+    const to = Math.min(b.px, rect.x1 + 1);
+    for (let px = from; px <= to + 0.001; px += 1) {
+      const t = b.px === a.px ? 0 : (px - a.px) / (b.px - a.px);
+      const py = a.py + (b.py - a.py) * t;
+      if (py >= rect.y0 - 1 && py <= rect.y1 + 1) return true;
+    }
+  }
+  return false;
+}
+
 /**
- * @param {{ days: {day:string,value:number}[], lastDay: string, spanDays?: number, mode: 'days'|'months'|'weekdays',
- *           width?: number, plotHeight?: number }} options
+ * Picks which points get a value label and where it goes, so nothing overlaps.
+ * @param {{px:number, py:number, value:number}[]} pts points in pixel coordinates, left to right
+ * @param {{left:number, right:number, top:number, bottom:number}} box area a label may use
+ * @param {'all'|'peaks'} mode 'all': try every point (peaks and dips first). 'peaks': only standout peaks/dips
+ *        (most prominent first, at most MAX_PEAK_LABELS) plus the latest point.
+ * @returns {{ labels: {index:number, text:string, anchor:string, x:number, y:number}[], skipped: number }}
+ */
+function chooseValueLabels(pts, box, mode) {
+  const n = pts.length;
+  const values = pts.map((p) => p.value);
+  const info = pts.map((p, i) => {
+    const v = values[i];
+    const prev = i > 0 ? values[i - 1] : null;
+    const next = i < n - 1 ? values[i + 1] : null;
+    let isMax = true;
+    let isMin = true;
+    for (let j = 0; j < n; j++) {
+      if (Math.abs(pts[j].px - p.px) > PEAK_WINDOW_PX) continue;
+      if (values[j] > v) isMax = false;
+      if (values[j] < v) isMin = false;
+    }
+    const peak = isMax ? prominence(values, i, 1) : -1;
+    const dip = isMin ? prominence(values, i, -1) : -1;
+    const score = Math.max(peak, dip);
+    let kind;
+    if (mode === 'peaks') kind = peak >= dip ? 'peak' : 'valley';
+    else if ((prev === null || v >= prev) && (next === null || v >= next)) kind = 'peak';
+    else if ((prev === null || v <= prev) && (next === null || v <= next)) kind = 'valley';
+    else kind = prev < v ? 'rise' : 'fall';
+    return { kind, score };
+  });
+
+  const byScore = pts.map((_, i) => i).sort((a, b) => info[b].score - info[a].score || a - b);
+  const place = (order) => {
+    const placed = [];
+    const labels = [];
+    let skipped = 0;
+    for (const i of order) {
+      if (mode === 'peaks' && labels.length >= MAX_PEAK_LABELS) break;
+      const p = pts[i];
+      let chosen = null;
+      for (const slot of mode === 'all' ? SLOT_ORDER[info[i].kind].concat(FAR_SLOTS) : SLOT_ORDER[info[i].kind]) {
+        const r = slotRect(p, slot);
+        if (r.x0 < box.left || r.x1 > box.right || r.y0 < box.top || r.y1 > box.bottom) continue;
+        if (placed.some((q) => rectsTouch(r, q))) continue;
+        if (lineCrosses(r, pts)) continue;
+        chosen = r;
+        break;
+      }
+      if (!chosen) { skipped += 1; continue; }
+      placed.push(chosen);
+      labels.push({ index: i, text: p.value.toFixed(2), anchor: chosen.anchor, x: chosen.tx, y: chosen.ty });
+    }
+    return { labels, skipped };
+  };
+
+  if (mode === 'peaks') {
+    // Standout peaks/dips, most prominent first; the latest value is always wanted.
+    const order = byScore.filter((i) => info[i].score > 0 && i !== n - 1);
+    order.unshift(n - 1);
+    return place(order);
+  }
+  // Every point: try a few orders (peaks first, left to right, right to left, steepest first) and keep the one that places most labels.
+  const steep = pts.map((_, i) => i).sort((a, b) => Math.abs(pts[b].py - (pts[b - 1] || pts[b]).py) - Math.abs(pts[a].py - (pts[a - 1] || pts[a]).py) || a - b);
+  const orders = [byScore, pts.map((_, i) => i), pts.map((_, i) => n - 1 - i), steep];
+  let best = null;
+  for (const order of orders) {
+    const result = place(order);
+    if (!best || result.skipped < best.skipped) best = result;
+    if (!best.skipped) break;
+  }
+  return best;
+}
+
+/**
+ * @param {{ days: {day:string,value:number}[], lastDay: string, spanDays?: number, mode: 'days'|'months'|'weekdays'|'month',
+ *           width?: number, plotHeight?: number, valueLabels?: boolean }} options
  *   days: one value per calendar day, any length.
  *   'days': the Mon-Fri dates inside the last `spanDays` calendar days up to lastDay, one slot per weekday
  *           (no weekend slots, like the Kitco chart); labelled every 2nd weekday.
  *   'weekdays': the last 5 Mon-Fri dates up to lastDay, one slot per weekday, date labels like '15Sep' (all x labels are drawn vertical).
+ *   'month': the calendar month that contains lastDay, day 1 to its last day (every day number labelled, horizontal on one row); the line stops at lastDay.
  *   'months': the last `spanDays` calendar days up to lastDay on a calendar axis, labelled by month.
  *   width: image width in px (default 430); plotHeight: height of the plot area in px (default 144)
- * @returns {Buffer} PNG, 2x pixel density
+ *   valueLabels (default true): write the recorded value next to its point. 'weekdays' and 'month' label every point,
+ *   the other modes only the standout peaks and dips plus the latest value. Labels never overlap each other or the line.
+ * @returns {Buffer} PNG, 2x pixel density. Its `skippedLabels` property counts points that wanted a label but found no free spot.
  */
-function renderSilverChart({ days, lastDay, spanDays = 30, mode, width = WIDTH, plotHeight = PLOT_HEIGHT }) {
+function renderSilverChart({ days, lastDay, spanDays = 30, mode, width = WIDTH, plotHeight = PLOT_HEIGHT, valueLabels = true }) {
   let startDay;
   let span;
   let offsetOf;
@@ -116,6 +280,11 @@ function renderSilverChart({ days, lastDay, spanDays = 30, mode, width = WIDTH, 
     offsetOf = (day) => (slotOf.has(day) ? slotOf.get(day) : -1);
     const items = slots.map((day, i) => ({ day, offset: i }));
     labels = dayLabels(mode === 'weekdays' ? items : items.filter((_, i) => (slots.length - 1 - i) % 2 === 0));
+  } else if (mode === 'month') {
+    startDay = `${lastDay.slice(0, 8)}01`;
+    span = new Date(Date.UTC(Number(lastDay.slice(0, 4)), Number(lastDay.slice(5, 7)), 0)).getUTCDate(); // day 0 of next month = last day of this one
+    offsetOf = (day) => dayOffset(startDay, day);
+    labels = monthDayLabels(span);
   } else {
     span = spanDays;
     startDay = isoDay(utc(lastDay) - (span - 1) * DAY_MS);
@@ -126,19 +295,23 @@ function renderSilverChart({ days, lastDay, spanDays = 30, mode, width = WIDTH, 
   if (!points.length) throw new Error('renderSilverChart: no points in the window');
 
   const values = points.map((p) => p.value);
-  const { ticks, low, high } = niceTicks(Math.min(...values), Math.max(...values));
+  // With value labels, keep ~15px of free space above the highest and below the lowest point so their labels fit inside the frame.
+  const vMin = Math.min(...values);
+  const vMax = Math.max(...values);
+  const headroom = valueLabels && vMax > vMin ? (VALUE_HEADROOM_PX / (plotHeight - 2 * VALUE_HEADROOM_PX)) * (vMax - vMin) : 0;
+  const { ticks, low, high } = niceTicks(vMin - headroom, vMax + headroom);
   const plotW = width - PAD.left - PAD.right;
   const plotTop = PAD.top;
   const plotBottom = PAD.top + plotHeight;
   const plotRight = width - PAD.right;
-  // Every x label is written upright-rotated (-90 deg), so the room below the plot follows the longest label.
+  // Every x label is written rotated (-90 deg), so the room below the plot follows the longest label. Month day numbers are horizontal.
   const labelText = (l) => l.text;
-  const labelRoom = Math.ceil(Math.max(...labels.map((l) => labelText(l).length)) * 5.9) + 12;
+  const labelRoom = mode === 'month' ? 24 : Math.ceil(Math.max(...labels.map((l) => labelText(l).length)) * 5.9) + 12;
   const height = plotBottom + labelRoom + 26; // + legend row
   const x = (offset) => PAD.left + (span > 1 ? (offset / (span - 1)) * plotW : plotW);
   const y = (value) => plotTop + (1 - (value - low) / (high - low)) * plotHeight;
 
-  const text = (px, py, anchor, label, extra = '') => `<text x="${px}" y="${py}" text-anchor="${anchor}" font-size="10.5" fill="${MUTED}"${extra}>${label}</text>`;
+  const text = (px, py, anchor, label, extra = '', size = 10.5) => `<text x="${px}" y="${py}" text-anchor="${anchor}" font-size="${size}" fill="${MUTED}"${extra}>${label}</text>`;
 
   const horizontal = ticks.map((t) => {
     const ty = y(t).toFixed(1);
@@ -148,11 +321,22 @@ function renderSilverChart({ days, lastDay, spanDays = 30, mode, width = WIDTH, 
   }).join('');
   const vertical = labels.map((l) => {
     const lx = x(l.offset).toFixed(1);
-    const grid = `<line x1="${lx}" y1="${plotTop}" x2="${lx}" y2="${plotBottom}" stroke="${GRID}" stroke-width="1"/>`;
+    const grid = l.grid === false ? '' : `<line x1="${lx}" y1="${plotTop}" x2="${lx}" y2="${plotBottom}" stroke="${GRID}" stroke-width="1"/>`;
+    if (l.flat) return grid + text(lx, plotBottom + 14, 'middle', labelText(l), '', 10);
     return grid + text(lx, plotBottom + 6, 'end', labelText(l), ` transform="rotate(-90 ${lx} ${plotBottom + 6})" dy="0.35em"`);
   }).join('');
 
   const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(offsetOf(p.day)).toFixed(1)} ${y(p.value).toFixed(1)}`).join(' ');
+
+  // Value labels: the line's points in pixels, then the label positions that do not overlap.
+  const pixelPoints = points.map((p) => ({ px: x(offsetOf(p.day)), py: y(p.value), value: p.value }));
+  const labelAll = mode === 'weekdays' || mode === 'month';
+  const { labels: valueTexts, skipped } = valueLabels && points.length > 1
+    ? chooseValueLabels(pixelPoints, { left: PAD.left - 3, right: plotRight + 3, top: 2, bottom: plotBottom - 1 }, labelAll ? 'all' : 'peaks')
+    : { labels: [], skipped: 0 };
+  const dotted = labelAll ? pixelPoints : valueTexts.map((l) => pixelPoints[l.index]);
+  const dots = dotted.map((p) => `<circle cx="${p.px.toFixed(1)}" cy="${p.py.toFixed(1)}" r="2.2" fill="${LINE}" stroke="#ffffff" stroke-width="1"/>`).join('');
+  const valueSvg = valueTexts.map((l) => `<text x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" text-anchor="${l.anchor}" font-size="${VALUE_SIZE}" font-weight="bold" fill="${VALUE_NAVY}" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke">${l.text}</text>`).join('');
   const axisTitle = `<text x="13" y="${(plotTop + plotHeight / 2).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="bold" fill="${INK}" transform="rotate(-90 13 ${(plotTop + plotHeight / 2).toFixed(1)})">USD per ounce</text>`;
   const legendY = height - 9;
   const legendX = width / 2 - 34;
@@ -163,12 +347,14 @@ function renderSilverChart({ days, lastDay, spanDays = 30, mode, width = WIDTH, 
     + `<rect width="${width}" height="${height}" fill="#ffffff"/>${horizontal}${vertical}`
     + `<rect x="${PAD.left}" y="${plotTop}" width="${plotW}" height="${plotHeight}" fill="none" stroke="${FRAME}" stroke-width="1"/>`
     + (points.length > 1 ? `<path d="${path}" fill="none" stroke="${LINE}" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"/>` : `<circle cx="${x(offsetOf(points[0].day)).toFixed(1)}" cy="${y(points[0].value).toFixed(1)}" r="2" fill="${LINE}"/>`)
-    + `${axisTitle}${legend}</svg>`;
+    + `${dots}${valueSvg}${axisTitle}${legend}</svg>`;
 
-  return new Resvg(svg, {
+  const png = new Resvg(svg, {
     fitTo: { mode: 'width', value: width * 2 },
     font: { loadSystemFonts: true, defaultFontFamily: 'Arial' },
   }).render().asPng();
+  png.skippedLabels = skipped;
+  return png;
 }
 
 module.exports = { renderSilverChart, lastWeekdays, weekdaysBetween, WEEK_DAYS };

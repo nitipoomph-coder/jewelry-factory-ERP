@@ -287,8 +287,9 @@ app.use((err, req, res, next) => {
   try {
     await app.listen(PORT);
     console.log(`API Server running at http://localhost:${PORT}`);
-    // Auto Jobs (silver rate mail ...): opt-in, run on ONE machine only. See jobs/scheduler.js
-    if (process.env.AUTO_JOBS_ENABLED === 'true') require('./jobs/scheduler').start();
+    // Auto Jobs (silver rate mail ...): the timer always runs; the On/Off switch (saved choice, else AUTO_JOBS_ENABLED) decides
+    // whether a tick does anything. Keep it on for ONE machine only. See jobs/scheduler.js and jobs/schedulerSwitch.js
+    require('./jobs/scheduler').start();
   } catch (err) {
     console.error('Failed to start server:', err);
     process.exit(1);

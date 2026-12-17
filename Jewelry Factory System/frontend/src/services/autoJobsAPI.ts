@@ -1,8 +1,8 @@
 import { fetchWithAuth } from '../utils/fetchWithAuth';
-import type { AutoJobsStatus } from '../types/autoJobs';
+import type { AutoJobRunAction, AutoJobsStatus, SilverPeek } from '../types/autoJobs';
 
 /**
- * Auto Jobs status and test mail. Admin only (see backend/routes/autoJobs.js). No database behind it.
+ * Auto Jobs status and the manual run buttons. Admin only (see backend/routes/autoJobs.js).
  */
 async function readJson<T>(res: Response): Promise<{ ok?: boolean; data?: T; error?: string }> {
   try {
@@ -19,10 +19,40 @@ export async function fetchAutoJobsStatus(signal?: AbortSignal): Promise<AutoJob
   return json.data;
 }
 
-/** Sends ONE [TEST] mail of the job to its configured recipients. Returns the job's result message. */
-export async function sendAutoJobTest(jobId: string): Promise<string> {
-  const res = await fetchWithAuth(`/api/admin/auto-jobs/${encodeURIComponent(jobId)}/test`, { method: 'POST' });
+/**
+ * Manual run (really sends and/or saves, now, with the latest Kitco price). Returns the job's result message.
+ * 'save' writes to the database (test server only, needs dbWrite.enabled in the backend config).
+ */
+export async function runAutoJob(jobId: string, action: AutoJobRunAction): Promise<string> {
+  const res = await fetchWithAuth(`/api/admin/auto-jobs/${encodeURIComponent(jobId)}/run`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action }),
+  });
   const json = await readJson<{ status: string; message: string }>(res);
-  if (!res.ok || !json.ok || !json.data) throw new Error(json.error || `Test mail failed (${res.status})`);
+  if (!res.ok || !json.ok || !json.data) throw new Error(json.error || `Run failed (${res.status})`);
   return json.data.message;
+}
+
+/**
+ * Scheduler On/Off switch (saved on the backend machine, no database). Returns the state now in effect.
+ * Turning it off never stops an attempt that is already running; it only stops new runs and retries.
+ */
+export async function setSchedulerEnabled(enabled: boolean): Promise<boolean> {
+  const res = await fetchWithAuth('/api/admin/auto-jobs/scheduler', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  const json = await readJson<{ schedulerEnabled: boolean }>(res);
+  if (!res.ok || !json.ok || !json.data) throw new Error(json.error || `Could not change the scheduler (${res.status})`);
+  return json.data.schedulerEnabled;
+}
+
+/** Current Kitco bar + today's database rows of the silver rate job (read only). */
+export async function fetchSilverPeek(jobId: string): Promise<SilverPeek> {
+  const res = await fetchWithAuth(`/api/admin/auto-jobs/${encodeURIComponent(jobId)}/peek`);
+  const json = await readJson<SilverPeek>(res);
+  if (!res.ok || !json.ok || !json.data) throw new Error(json.error || `Price check failed (${res.status})`);
+  return json.data;
 }
