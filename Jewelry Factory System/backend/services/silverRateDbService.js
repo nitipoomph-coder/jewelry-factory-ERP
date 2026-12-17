@@ -3,7 +3,7 @@
  *
  * Writes the same row the staff key in the legacy VB.NET form (Frm_InfoUpCurrMat) every morning:
  *   1. INSERT one row into CostDB.dbo.Info_UpMatCurr
- *        InfoId = yyMMdd, Londonfix = Kitco 08:00 Thai price, SilverRate = Londonfix + offset rounded UP to a 0.50 step,
+ *        InfoId = yyMMdd, Londonfix = Kitco price at the job's priceTime (08:00 Thai by default), SilverRate = Londonfix + offset rounded UP to a 0.50 step,
  *        Mat_SilverPrc = Cost of the Mat_CllRange row whose RangePrice equals SilverRate,
  *        Curr_Usd = carried forward from the latest row that has one, Modify_User = configured user, Modify_Datetime = server time.
  *   2. UPDATE CostDB.dbo.Mat_CllRange like the legacy form: every row Fixprc=0 / Londonfix='', then the SilverRate row Fixprc=1 / Londonfix=<price>.

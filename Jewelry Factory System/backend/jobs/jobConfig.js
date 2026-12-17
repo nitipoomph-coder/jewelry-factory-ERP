@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { toAddressList } = require('../services/mailService');
+const { parseWholeHour } = require('../services/silverPriceService');
 
 const CONFIG_PATH = path.join(__dirname, '..', 'config', 'autoJobs.json');
 const ADDRESS_PATTERN = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
@@ -33,6 +34,22 @@ function loadConfig() {
   return config;
 }
 
+const DEFAULT_PRICE_TIME = '08:00';
+
+/**
+ * The Thai hour whose Kitco price the scheduled run uses: jobs.<id>.priceTime, 'HH:00', default 08:00.
+ * Throws a clear message when it is not a whole hour or when it is later than the send time (the price would not exist yet).
+ */
+function readPriceTime(jobConfig) {
+  const priceTime = jobConfig && jobConfig.priceTime !== undefined ? String(jobConfig.priceTime) : DEFAULT_PRICE_TIME;
+  if (parseWholeHour(priceTime) === null) throw new Error(`priceTime must be a whole hour like "10:00", got "${priceTime}"`);
+  const sendTime = /^(\d{1,2}):(\d{2})$/.exec(String(jobConfig && jobConfig.time));
+  if (sendTime && Number(sendTime[1]) * 60 + Number(sendTime[2]) < Number(priceTime.slice(0, 2)) * 60) {
+    throw new Error(`priceTime ${priceTime} is later than the send time ${jobConfig.time}: set "time" to ${priceTime} or later`);
+  }
+  return priceTime;
+}
+
 // Returns { to, cc, bcc } as clean lower-case address lists, or throws with a clear message.
 function resolveRecipients({ to, cc, bcc }, allowedDomains) {
   const lists = {
@@ -52,4 +69,4 @@ function resolveRecipients({ to, cc, bcc }, allowedDomains) {
   return lists;
 }
 
-module.exports = { loadConfig, resolveRecipients, CONFIG_PATH };
+module.exports = { loadConfig, resolveRecipients, readPriceTime, CONFIG_PATH };

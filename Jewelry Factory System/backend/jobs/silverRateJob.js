@@ -1,7 +1,7 @@
 /**
- * Job: Silver rate mail (08:00 Thailand time).
+ * Job: Silver rate mail (08:00 Thailand time by default; jobs.silverRate.time = send time, priceTime = the Thai hour of the price).
  *
- * Reads the 08:00 (TH) silver price from Kitco and emails it to the recipients in
+ * Reads the silver price at priceTime (default 08:00 TH) from Kitco and emails it to the recipients in
  * config/autoJobs.json -> jobs.silverRate (to / cc / bcc).
  * Also draws the 1 Week / this month / 1 Year silver charts (London Fix, last entry of each day) from CostDB.dbo.Info_UpMatCurr.
  * Data boundary: Kitco read + database SELECT + email. The ONLY database write is the optional "Save rate to database" step
@@ -9,12 +9,12 @@
  * If the chart data cannot be read, the mail is still sent without the charts. If the database save fails, the mail is still sent.
  * Weekends (Thai date) are skipped because the market is closed.
  */
-const { getSilverAt0800Thai, getSilverLatest, todayThai } = require('../services/silverPriceService');
+const { getSilverAtThai, getSilverLatest, todayThai } = require('../services/silverPriceService');
 const { sendMail } = require('../services/mailService');
 const { getLondonFixHistory, shiftDay } = require('../services/silverHistoryService');
 const { recordSilverRate, readDbWriteConfig, readDayRows } = require('../services/silverRateDbService');
 const { renderSilverChart, lastWeekdays, WEEK_DAYS } = require('../services/chartImage');
-const { resolveRecipients } = require('./jobConfig');
+const { resolveRecipients, readPriceTime } = require('./jobConfig');
 
 const id = 'silverRate';
 const label = 'Silver Rate Mail';
@@ -28,7 +28,7 @@ const steps = [
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-// "2026-12-11" -> "Dec 11, 2026 08:00 Thailand Time" (the scheduled run reads the 08:00 bar; a manual run passes the current time)
+// "2026-12-11" -> "Dec 11, 2026 08:00 Thailand Time" (the scheduled run reads the priceTime bar, 08:00 by default; a manual run passes the current time)
 function formatThaiStamp(dateThai, time = '08:00') {
   const [year, month, day] = dateThai.split('-');
   return `${MONTHS[Number(month) - 1]} ${day}, ${year} ${time} Thailand Time`;
@@ -247,7 +247,7 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
  * @param {{ jobConfig: object, allowedDomains: string[], dateThai: string, report?: (stepKey: string, state: 'active'|'done'|'failed') => void,
  *           test?: boolean, dryRun?: boolean, overrides?: { to?: any, cc?: any, bcc?: any },
  *           mode?: 'schedule'|'mail'|'save'|'both' }} ctx
- *   mode: 'schedule' (default) = the 08:00 price, save (if enabled) + mail. The other modes are the manual buttons on the Auto Jobs
+ *   mode: 'schedule' (default) = the priceTime price (08:00 by default), save (if enabled) + mail. The other modes are the manual buttons on the Auto Jobs
  *   page: they use the Kitco price of the CURRENT hour and the current Thai time; 'mail' sends only, 'save' saves only
  *   (it needs dbWrite.enabled), 'both' does both. A manual save ignores a row that the day already has (adds one more row, like staff re-keying when the rate moves);
  *   the 08:00 run still skips when the day already has a row.
@@ -269,7 +269,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   }
 
   report('price', 'active');
-  const price = manual ? await getSilverLatest() : await getSilverAt0800Thai(dateThai); // a throw here leaves "price" as the failed step
+  const price = manual ? await getSilverLatest() : await getSilverAtThai(dateThai, readPriceTime(jobConfig)); // a throw here leaves "price" as the failed step
   if (manual) dateThai = price.dateThai;
   report('price', 'done');
 
