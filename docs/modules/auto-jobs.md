@@ -57,12 +57,12 @@ Security & Audit > Auto Jobs (`/admin/auto-jobs`, admin only). Runs inside the b
 ## How a run works
 
 1. The scheduler checks every 30 seconds (Thai time, UTC+7).
-2. At `time` (08:00) it runs the job: read Kitco → save rate to the database (only when enabled) → build mail → send.
+2. At `time` (08:00 by default) it runs the job: read Kitco → save rate to the database (only when enabled) → build mail → send.
 3. On failure it retries every 5 minutes and gives up after 120 minutes.
 4. If the backend crashes after the mail was sent, the mail is **never sent again** for that day.
 5. Progress, price, per-address server answers and history are saved in `backend/data/auto-jobs-state.json` (not in git).
 
-The Kitco value is the hourly bar open at 01:00 UTC (= 08:00 Thai).
+The Kitco value is the open of the hourly bar of `priceTime` (`"HH:00"` Thai time, default `"08:00"` = the bar that starts at 01:00 UTC). Set `priceTime` to use another hour, for example `"time": "10:00", "priceTime": "10:00"`. The mail text, the +/- change (against the previous trading day at the same hour) and the rate saved to the database all use that hour. `priceTime` must be a whole hour and not later than `time`, otherwise the run fails with a clear message. The manual buttons ignore `priceTime` (they use the latest price). The scheduler reads the config at start, so restart the backend after changing it.
 
 ## Scheduler switch
 
@@ -127,7 +127,7 @@ Config (`config/autoJobs.json` → `jobs.silverRate.dbWrite`): `enabled` (true/f
 | Column in `CostDB.dbo.Info_UpMatCurr` | Value the job writes |
 |---|---|
 | `InfoId` | `yyMMdd` of the Thai date |
-| `Londonfix` | Kitco 08:00 Thai price (the legacy form labels it "Kitco Morning Fix - London") |
+| `Londonfix` | Kitco price at `priceTime` (08:00 Thai by default) (the legacy form labels it "Kitco Morning Fix - London") |
 | `SilverRate` | Londonfix + `offsetAboveFix`, rounded UP to the next 0.50 step (whole-cent maths, 41.08 + 0.42 = 41.50) |
 | `Mat_SilverPrc` | `Cost` of the `Mat_CllRange` row whose `RangePrice` equals `SilverRate` |
 | `Curr_Usd` | Carried forward from the latest row that has a value above 0 (staff type the Bangkok Bank TT buying rate by hand; there is no automatic source) |
