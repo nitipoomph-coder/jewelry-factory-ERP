@@ -376,4 +376,26 @@ async function peek() {
   return result;
 }
 
-module.exports = { id, label, steps, run, buildEmail, peek };
+/**
+ * The mail as it would be sent right now (latest Kitco price, charts from the database), for the Preview button on the Auto Jobs page.
+ * Read only: nothing is sent, saved or written to the history, and no recipients are needed. The chart images are embedded in the page
+ * (data URIs instead of cid attachments) so a browser can show them. Throws when there is no current Kitco price (weekend, market closed).
+ */
+async function preview() {
+  const price = await getSilverLatest();
+  let charts = [];
+  try {
+    charts = await buildCharts(price.dateThai);
+  } catch (err) {
+    console.warn(`⚠️ [AUTO JOBS] preview charts skipped: ${err.message}`);
+  }
+  const email = buildEmail(price, { charts });
+  let body = email.html;
+  for (const file of email.attachments) {
+    body = body.split(`cid:${file.cid}`).join(`data:image/png;base64,${Buffer.from(file.content).toString('base64')}`);
+  }
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${email.subject}</title><style>body{margin:0;padding:16px;background:#ffffff;}</style></head><body>${body}</body></html>`;
+  return { subject: email.subject, html, nowThai: price.timeThai, chartCount: charts.length };
+}
+
+module.exports = { id, label, steps, run, buildEmail, peek, preview };

@@ -66,7 +66,7 @@ The Kitco value is the hourly bar open at 01:00 UTC (= 08:00 Thai).
 
 ## Scheduler switch
 
-The top band of the page has a Scheduler On/Off switch (admin only). A click asks for a confirmation, shows a busy state while saving and an error text if saving fails.
+The top band of the page has a Scheduler On/Off switch (admin only). A click asks for a confirmation in a small floating panel under the switch (it never moves the page; focus goes to its first button, Escape closes it), shows a busy state while saving and an error text if saving fails.
 
 - **Where the choice lives:** `backend/data/auto-jobs-scheduler.json` on the backend machine (gitignored, no database). It is per machine, so the switch only affects the backend you are connected to.
 - **Effective value:** the saved choice if there is one, otherwise `AUTO_JOBS_ENABLED` from `.env`. The timer always runs; every tick first checks the value, so a change works at once with no restart. `GET /api/admin/auto-jobs/status` reports the effective value as `schedulerEnabled`.
@@ -105,10 +105,12 @@ The Auto Jobs page has no test-mail button any more (it was removed; use **Send 
 | `backend/services/silverHistoryService.js` | SELECT-only read of the London Fix history for the charts (last row of each day) |
 | `backend/services/chartImage.js` | Draws a line chart as an SVG and turns it into a PNG (`@resvg/resvg-js`) |
 | `backend/services/silverRateDbService.js` | Plans and saves the silver rate row (INSERT `Info_UpMatCurr` + UPDATE `Mat_CllRange`, one transaction, ITSP and CLLDBS only) |
-| `backend/routes/autoJobs.js` | `GET /api/admin/auto-jobs/status`, `POST /api/admin/auto-jobs/scheduler`, `POST /api/admin/auto-jobs/:id/test`, `POST /api/admin/auto-jobs/:id/run`, `GET /api/admin/auto-jobs/:id/peek` (admin only) |
+| `backend/routes/autoJobs.js` | `GET /api/admin/auto-jobs/status`, `POST /api/admin/auto-jobs/scheduler`, `POST /api/admin/auto-jobs/:id/test`, `POST /api/admin/auto-jobs/:id/run`, `GET /api/admin/auto-jobs/:id/peek`, `GET /api/admin/auto-jobs/:id/preview` (admin only) |
 | `backend/routes/systemNotice.js` | Test-banner flag for the frontend |
 | `frontend/src/components/dashboard/autoJobs/SilverRateManualRun.tsx` | The "Run now" panel: Kitco price now, today's database rows, and the three buttons (mini Clawd reacts while a run works and for 6 s after) |
-| `frontend/src/components/dashboard/autoJobs/AutoJobsMascotBand.tsx` | Top of the page: Clawd in the pose of the most urgent job and one sentence (replaces the old summary line) |
+| `frontend/src/components/dashboard/autoJobs/MailPreviewDialog.tsx` | Modal dialog of the Preview mail button: subject line and the mail in a sandboxed frame |
+| `frontend/src/components/dashboard/autoJobs/AutoJobsMascotBand.tsx` | Top of the page, one flat row: Clawd in the pose of the most urgent job, one sentence, and the Scheduler switch, Thailand time and job count at the right |
+| `frontend/src/components/dashboard/autoJobs/AutoJobRoutineList.tsx` | "Routines" list on the left: one row per job in `config/autoJobs.json` (mini Clawd, name, daily time, status). A new job shows up by itself; the row picks which job the right side shows |
 | `frontend/src/components/dashboard/autoJobs/clawdPoses.ts`, `ClawdMascot.tsx` | Clawd as a 16 x 11 pixel grid, 8 poses with two frames each (blink or beat); accent marks take the status color; hidden from screen readers; still when reduced motion is on |
 | `frontend/src/components/dashboard/autoJobs/mascotSpeech.ts` | Status to pose map, which job leads, and Clawd's sentence for each status |
 | `backend/scripts/test-silver-mail.js` | Command-line test of the silver mail |
@@ -168,7 +170,11 @@ The page is led by Clawd, a pixel mascot, so the state can be read at a glance. 
 | Skipped (weekend) | Shrugs | Nothing to send today. |
 | Not run | Puzzled, alert mark | I did not run at 08:00. The backend may have been off then. |
 
-A small Clawd also stands on the current step of each job's step line and beside the "Run now" heading (working while a manual run is going, happy or X eyes for 6 seconds after). Colors come from the `--color-mascot-*` tokens in `index.css` (body, shade, eyes; the light theme has its own body color); the accent marks take the status color. The animation is a two-frame swap in CSS and stops when the user asks for reduced motion. The SVG is hidden from screen readers because the status is always written next to it. To add or change a pose edit `clawdPoses.ts` (`buildFrame` draws a frame from eyes, arms, lift and accent cells) and `mascotSpeech.ts`. Preview mode has a state for every pose (including "Not run" and "Scheduler off").
+### Page layout
+
+One screen at 1440x900 without scrolling the page: the summary band on top (one flat row, no speech bubble), then the Routines list on the left (260 px) and the selected routine on the right: header, one-row step line, price and attempts line, message line, a one-line recipient summary (the table opens with "Show list"), the Run now panel (Kitco price on two lines, the three latest rows of today's `Info_UpMatCurr`, newest first, the rest scroll inside the table), and the run history, which takes the height that is left and scrolls inside itself with a sticky header (at least 160 px). If the screen is too short the whole page scrolls instead. Under the 1120 px container breakpoint the list becomes a row on top and the history is capped at 360 px. The layout classes are in `autoJobs.css` (`.autojobs-layout`).
+
+A small Clawd also stands in each row of the Routines list (pose of that job) and beside the "Run now" heading (working while a manual run is going, happy or X eyes for 6 seconds after). Colors come from the `--color-mascot-*` tokens in `index.css` (body, shade, eyes; the light theme has its own body color); the accent marks take the status color. The animation is a two-frame swap in CSS and stops when the user asks for reduced motion. The SVG is hidden from screen readers because the status is always written next to it. To add or change a pose edit `clawdPoses.ts` (`buildFrame` draws a frame from eyes, arms, lift and accent cells) and `mascotSpeech.ts`. Preview mode has a state for every pose (including "Not run" and "Scheduler off").
 
 ### Run now (manual buttons)
 
@@ -182,7 +188,9 @@ The silver job card has a "Run now" panel (admin only, Live view only). It works
 
 A manual save ignores today's row because the legacy form allows several rows per day (staff re-key the rate when it changes, so `InfoId` repeats on real data) and the owner wants to save a later, higher rate on the same day (decided 2026-12-17). Every other check still applies (`dbWrite.enabled`, `DB_HOST` in `allowedHosts`, a `Mat_CllRange` row for the rate, a `Curr_Usd` to carry forward). The newest save wins: the `Mat_CllRange` mark moves to its rate, over a rate keyed by hand. On CLLDBS the legacy system reads it at once and the app cannot undo it (delete the row and re-mark `Mat_CllRange` by hand in SSMS). The 08:00 run is unchanged: it skips when the day already has a row, so a retry cannot add a duplicate.
 
-Every button asks for a confirmation first. A manual run does not touch the scheduler's state or history, so it never blocks the 08:00 run. On weekends or when the latest Kitco bar is older than 75 minutes the run fails with "Kitco has no current price".
+The **Preview mail** button (top right of the panel) opens the mail as it would be sent now, with the latest Kitco price and the charts, in a modal dialog (`MailPreviewDialog.tsx`, sandboxed frame, Escape closes). It sends and saves nothing and needs no recipients. It is a browser view, so Outlook may draw small details differently.
+
+Every button asks for a confirmation first (focus moves into the question, Escape cancels, focus returns to the button). The confirm button carries the name of the action; the two saving actions use the danger style and start with a bold "Adds a new row to Info_UpMatCurr.", plus the number of rows today already has. When the buttons are disabled the reason is written next to them. A manual run does not touch the scheduler's state or history, so it never blocks the 08:00 run. On weekends or when the latest Kitco bar is older than 75 minutes the run fails with "Kitco has no current price".
 
 ### Chart x labels
 

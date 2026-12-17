@@ -3,11 +3,24 @@ import type { AutoJobTodayStatus, HistoryStatus, RecipientField, RecipientResult
 const TIME_FORMAT = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 const DATE_TIME_FORMAT = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 
+const DATE_TIME_SECONDS_FORMAT = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+const DAY_FORMAT = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: '2-digit', month: 'short' });
+
 /** HH:MM:SS in Thailand time */
 export const fmtThaiTime = (iso: string | number): string => TIME_FORMAT.format(new Date(iso));
 
 /** "16 Dec, 08:00" in Thailand time */
 export const fmtThaiDateTime = (iso: string | number): string => DATE_TIME_FORMAT.format(new Date(iso));
+
+/** "16 Dec, 08:00:12" in Thailand time (history rows) */
+export const fmtThaiDateTimeSeconds = (iso: string | number): string => DATE_TIME_SECONDS_FORMAT.format(new Date(iso));
+
+/** "16 Dec" from a Thai date such as 2026-12-16 (same look as the date part of the time column) */
+export function fmtThaiDay(dateThai: string): string {
+  const [y, m, d] = dateThai.split('-').map(Number);
+  if (!y || !m || !d) return dateThai;
+  return DAY_FORMAT.format(new Date(Date.UTC(y, m - 1, d)));
+}
 
 /** HH:MM:SS countdown (never negative) */
 export function fmtCountdown(ms: number): string {

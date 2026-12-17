@@ -4,6 +4,7 @@
  *               POST /api/admin/auto-jobs/:id/test
  *               POST /api/admin/auto-jobs/:id/run   body { action: 'mail' | 'save' | 'both' }
  *               GET  /api/admin/auto-jobs/:id/peek
+ *               GET  /api/admin/auto-jobs/:id/preview
  * Page/Menu:    Security & Audit > Auto Jobs (menu id `admin-auto-jobs`) — admin only
  * Description:  Status of the Auto Jobs (silver rate mail ...): today's state, step progress, mail server
  *               answers per address and the run history, read from data/auto-jobs-state.json and
@@ -12,6 +13,7 @@
  *               and/or saves with the latest Kitco price (see jobs/silverRateJob.js, mode), at most
  *               once every 20 seconds per job; the save needs jobs.<id>.dbWrite.enabled and an allowed DB_HOST.
  *               The peek endpoint returns the current Kitco bar and today's database rows (SELECT only) for comparison.
+ *               The preview endpoint returns the mail as it would be sent now (subject + HTML with the charts embedded); it sends and saves nothing.
  *               The scheduler endpoint is the On/Off switch on the page: it saves the choice in data/auto-jobs-scheduler.json
  *               (this machine only, see jobs/schedulerSwitch.js). It never stops an attempt that is already running.
  * Data boundary: the only database write is the controlled silver rate save (CLAUDE.md exception 4, ITSP only), reached only
@@ -31,6 +33,7 @@ const RUN_COOLDOWN_MS = 20 * 1000;
 const RUN_ACTIONS = new Set(['mail', 'save', 'both']);
 const lastRun = new Map();
 const lastTest = new Map();
+const previewing = new Set();
 const testing = new Set();
 
 // Status (live read of the state file and the config)
@@ -146,6 +149,25 @@ router.get('/:id/peek', async (req, res) => {
   } catch (err) {
     console.error('❌ [AUTO JOBS] peek:', err.message);
     res.status(500).json({ ok: false, error: 'Failed to read the current price' });
+  }
+});
+
+// Preview of the mail as it would be sent now (read only: Kitco + chart SELECTs, nothing sent or saved)
+router.get('/:id/preview', async (req, res) => {
+  const { id } = req.params;
+  try {
+    const job = Object.prototype.hasOwnProperty.call(jobs, id) ? jobs[id] : null;
+    if (!job || typeof job.preview !== 'function') return res.status(404).json({ ok: false, error: 'This job has no preview' });
+    if (previewing.has(id)) return res.status(429).json({ ok: false, error: 'A preview is already being built, please wait' });
+    previewing.add(id);
+    try {
+      res.json({ ok: true, data: await job.preview() });
+    } finally {
+      previewing.delete(id);
+    }
+  } catch (err) {
+    console.error('❌ [AUTO JOBS] preview:', err.message);
+    res.status(500).json({ ok: false, error: err.message });
   }
 });
 

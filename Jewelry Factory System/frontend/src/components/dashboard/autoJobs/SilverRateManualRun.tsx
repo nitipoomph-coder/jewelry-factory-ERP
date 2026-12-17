@@ -1,20 +1,25 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Database, Mail, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { Database, Eye, Mail, RefreshCw } from 'lucide-react';
 import { ErpButton } from '../../ui/ErpButtons';
-import type { AutoJobRunAction, SilverPeek } from '../../../types/autoJobs';
+import type { AutoJobRunAction, MailPreview, SilverPeek } from '../../../types/autoJobs';
 import { ClawdMascot } from './ClawdMascot';
+import { MailPreviewDialog } from './MailPreviewDialog';
 import type { ClawdPose } from './clawdPoses';
 import { runMoodLabel } from './mascotSpeech';
 
 interface SilverRateManualRunProps {
   /** Disables the buttons (the job is running now, or is switched off) */
   disabled: boolean;
+  /** Why the buttons are disabled; written next to them so nobody has to guess */
+  disabledReason?: string;
   /** Number of recipients the mail goes to (shown in the confirmation) */
   recipientCount: number;
   /** Really sends and/or saves now; returns the job's result message */
   onRun: (action: AutoJobRunAction) => Promise<string>;
   /** Reads the current Kitco bar and today's database rows */
   onPeek: () => Promise<SilverPeek>;
+  /** Builds the mail as it would be sent now, without sending or saving anything */
+  onPreview: () => Promise<MailPreview>;
 }
 
 const ACTIONS: { action: AutoJobRunAction; label: string }[] = [
@@ -34,19 +39,24 @@ const MOOD_POSE: Record<'idle' | 'working' | 'ok' | 'fail', { pose: ClawdPose; a
 
 const price = (n: number) => n.toFixed(2);
 const signed = (n: number) => `${n > 0 ? '+' : ''}${n.toFixed(2)}`;
+/** SilverRate arrives as text from the database; show it with two decimals like the other columns */
+const rate = (v: string) => (Number.isFinite(Number(v)) && v.trim() !== '' ? Number(v).toFixed(2) : v);
 
-function confirmText(action: AutoJobRunAction, kitcoOpen: number | null, recipientCount: number): string {
+/** The question before a real run: what it does in one short sentence, and a bold warning when it adds a database row. */
+function confirmText(action: AutoJobRunAction, kitcoOpen: number | null, recipientCount: number, todayRows: number): { danger: string | null; text: string } {
   const at = kitcoOpen == null ? 'the latest Kitco price' : `the latest Kitco price (${price(kitcoOpen)})`;
-  if (action === 'mail') return `Send the real mail now to ${recipientCount} address(es) with ${at}? Nothing is saved to the database.`;
-  if (action === 'save') return `Save a row to the database now with ${at}? This adds a row to Info_UpMatCurr even if today already has one, and moves the Mat_CllRange mark to the new rate. No mail is sent.`;
-  return `Save a row to the database (even if today already has one) and send the real mail to ${recipientCount} address(es) now, with ${at}?`;
+  const addresses = `${recipientCount} address${recipientCount === 1 ? '' : 'es'}`;
+  const rows = todayRows > 0 ? `Today already has ${todayRows} row${todayRows === 1 ? '' : 's'}. ` : '';
+  if (action === 'mail') return { danger: null, text: `Send the real mail to ${addresses} with ${at}. Nothing is saved.` };
+  if (action === 'save') return { danger: 'Adds a new row to Info_UpMatCurr.', text: `${rows}Uses ${at}, moves the Mat_CllRange mark. No mail is sent.` };
+  return { danger: 'Adds a new row to Info_UpMatCurr.', text: `${rows}Uses ${at}, moves the Mat_CllRange mark, then sends the real mail to ${addresses}.` };
 }
 
 /**
  * Silver rate job: run it by hand at any time of day. Uses the latest Kitco price and the current Thai time
  * (the scheduled 08:00 run is unchanged). Shows the Kitco numbers and today's database rows so they can be compared by eye.
  */
-export function SilverRateManualRun({ disabled, recipientCount, onRun, onPeek }: SilverRateManualRunProps) {
+export function SilverRateManualRun({ disabled, disabledReason, recipientCount, onRun, onPeek, onPreview }: SilverRateManualRunProps) {
   const [peek, setPeek] = useState<SilverPeek | null>(null);
   const [peekError, setPeekError] = useState<string | null>(null);
   const [peeking, setPeeking] = useState(true);
@@ -54,7 +64,13 @@ export function SilverRateManualRun({ disabled, recipientCount, onRun, onPeek }:
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [moodOn, setMoodOn] = useState(false);
+  const [preview, setPreview] = useState<MailPreview | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const moodTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const confirmRef = useRef<HTMLDivElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const focusBack = useRef<AutoJobRunAction | null>(null);
+  const confirmId = useId();
 
   useEffect(() => () => { if (moodTimer.current) clearTimeout(moodTimer.current); }, []);
 
@@ -74,6 +90,21 @@ export function SilverRateManualRun({ disabled, recipientCount, onRun, onPeek }:
     void Promise.resolve().then(loadPeek); // start after the effect body, so state is set outside it
   }, [loadPeek]);
 
+  // Keyboard focus follows the question: into it when it opens, back to the button that opened it when it closes
+  useEffect(() => {
+    if (pending) {
+      confirmRef.current?.focus();
+    } else if (focusBack.current) {
+      actionsRef.current?.querySelector<HTMLButtonElement>(`[data-action="${focusBack.current}"]`)?.focus();
+      focusBack.current = null;
+    }
+  }, [pending]);
+
+  const closeQuestion = () => {
+    focusBack.current = pending;
+    setPending(null);
+  };
+
   const run = async () => {
     if (!pending) return;
     setRunning(true);
@@ -86,68 +117,90 @@ export function SilverRateManualRun({ disabled, recipientCount, onRun, onPeek }:
       setResult({ ok: false, text: err instanceof Error ? err.message : 'Run failed' });
     } finally {
       setRunning(false);
-      setPending(null);
+      closeQuestion();
       setMoodOn(true);
       moodTimer.current = setTimeout(() => setMoodOn(false), MOOD_MS);
       void loadPeek();
     }
   };
 
+  const openPreview = async () => {
+    setPreviewing(true);
+    setResult(null);
+    try {
+      setPreview(await onPreview());
+    } catch (err) {
+      setResult({ ok: false, text: err instanceof Error ? err.message : 'Preview failed' });
+    } finally {
+      setPreviewing(false);
+    }
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && pending && !running) closeQuestion();
+  };
+
   const kitco = peek?.kitco ?? null;
   const mood = running ? 'working' : moodOn && result ? (result.ok ? 'ok' : 'fail') : 'idle';
+  const dim = peeking ? 'opacity-50' : ''; // only the price and the table dim while reading, never the buttons or the result
+  const question = pending ? confirmText(pending, kitco ? kitco.price : null, recipientCount, peek?.rows.length ?? 0) : null;
+  const whyOff = disabled ? disabledReason : running ? 'A run is working now.' : peeking ? 'Reading the price…' : '';
 
   return (
-    <div className={`flex flex-col gap-2 ${peeking ? 'opacity-50' : ''}`} aria-busy={peeking}>
+    <div className="flex flex-col gap-2" onKeyDown={onKeyDown}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
           <ClawdMascot pose={MOOD_POSE[mood].pose} size={3} accent={MOOD_POSE[mood].accent} />
-          <h3 className="m-0 text-[length:var(--erp-text-section)] font-bold text-[var(--color-text-primary)]">Run now</h3>
+          <h3 className="m-0 text-[length:var(--erp-text-section)] font-bold text-[var(--color-text-primary)]" title="Works at any time of day: uses the latest Kitco price (same as the Kitco website) and the current Thai time. The 08:00 run is not changed.">Run now</h3>
           <span className="text-[length:var(--erp-text-body)] text-[var(--color-text-tertiary)]">{runMoodLabel(mood)}</span>
         </div>
-        <ErpButton variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden="true" />} disabled={peeking || running} onClick={() => void loadPeek()}>
-          Check price
-        </ErpButton>
+        <div className="flex items-center gap-2">
+          <ErpButton variant="ghost" size="sm" icon={<Eye size={14} aria-hidden="true" />} loading={previewing} disabled={running} onClick={() => void openPreview()}>
+            Preview mail
+          </ErpButton>
+          <ErpButton variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden="true" />} disabled={peeking || running} onClick={() => void loadPeek()}>
+            Check price
+          </ErpButton>
+        </div>
       </div>
-      <p className="m-0 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)]">
-        Works at any time of day: uses the latest Kitco price (same as the Kitco website) and the current Thai time. The 08:00 run is not changed.
-      </p>
-
-      <p className="m-0 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)]" style={{ minHeight: 20 }} role="status">
+      <p className={`m-0 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)] ${dim}`} style={{ minHeight: 40 }} aria-busy={peeking}>
         {peekError && <span style={{ color: 'var(--color-danger-600)' }}>{peekError}</span>}
         {!peekError && peek?.kitcoError && <span style={{ color: 'var(--color-warning-600)' }}>Kitco: {peek.kitcoError}</span>}
         {!peekError && kitco && (
           <>
-            Kitco now ({peek?.nowThai}) <strong className="text-[var(--color-text-primary)]">{price(kitco.price)}</strong> USD/oz
-            <span className="text-[var(--color-text-tertiary)]">
-              {' '}· this hour's bar {kitco.barStampUtc.slice(11, 16)}Z: open {kitco.open}, high {kitco.high}, low {kitco.low}, close {kitco.close}
-              {kitco.partial ? ' (hour not finished, can still move)' : ''}
+            <span className="block">
+              Kitco now ({peek?.nowThai}) <strong className="text-[var(--color-text-primary)]">{price(kitco.price)}</strong> USD/oz
               {kitco.change != null && kitco.changePercent != null ? ` · ${signed(kitco.change)} (${signed(kitco.changePercent)}%) vs ${kitco.previousDateThai} 08:00` : ''}
+            </span>
+            <span className="block text-[var(--color-text-tertiary)]">
+              This hour's bar {kitco.barStampUtc.slice(11, 16)}Z: open {kitco.open}, high {kitco.high}, low {kitco.low}, close {kitco.close}
+              {kitco.partial ? ' (hour not finished, can still move)' : ''}
             </span>
           </>
         )}
       </p>
 
-      <div className="overflow-auto">
+      <div className={`overflow-auto ${dim}`} style={{ minHeight: 112, maxHeight: 144 }} aria-busy={peeking}>
         <table className="w-full border-collapse text-[length:var(--erp-text-body)]" style={{ minWidth: 520 }}>
           <caption className="sr-only">Today's rows in Info_UpMatCurr</caption>
           <thead>
             <tr className="bg-[var(--color-table-header)] text-left text-[length:var(--erp-text-control)] text-[var(--color-text-primary)]">
-              <th scope="col" className="px-3 py-2 font-bold">Database today{peek ? ` (${peek.dateThai})` : ''}</th>
-              <th scope="col" className="px-3 py-2 font-bold text-right">Londonfix</th>
-              <th scope="col" className="px-3 py-2 font-bold text-right">SilverRate</th>
-              <th scope="col" className="px-3 py-2 font-bold text-right">Mat_SilverPrc</th>
-              <th scope="col" className="px-3 py-2 font-bold text-right">Curr_Usd</th>
-              <th scope="col" className="px-3 py-2 font-bold">User</th>
+              <th scope="col" className="px-3 py-2 font-bold sticky top-0 z-[1] bg-[var(--color-table-header)]">Database today{peek ? ` (${peek.dateThai})` : ''}{peek && peek.rows.length > 0 ? ` · ${peek.rows.length} row${peek.rows.length === 1 ? '' : 's'}` : ''}</th>
+              <th scope="col" className="px-3 py-2 font-bold sticky top-0 z-[1] bg-[var(--color-table-header)] text-right">Londonfix</th>
+              <th scope="col" className="px-3 py-2 font-bold sticky top-0 z-[1] bg-[var(--color-table-header)] text-right">SilverRate</th>
+              <th scope="col" className="px-3 py-2 font-bold sticky top-0 z-[1] bg-[var(--color-table-header)] text-right">Mat_SilverPrc</th>
+              <th scope="col" className="px-3 py-2 font-bold sticky top-0 z-[1] bg-[var(--color-table-header)] text-right">Curr_Usd</th>
+              <th scope="col" className="px-3 py-2 font-bold sticky top-0 z-[1] bg-[var(--color-table-header)]">User</th>
             </tr>
           </thead>
           <tbody>
-            {peek?.rows.map((row, i) => (
+            {peek?.rows.slice().reverse().map((row, i) => (
               <tr key={`${row.time}:${i}`} className={`border-b border-[var(--color-border-light)] ${i % 2 ? 'bg-[var(--color-table-row-alt)]' : ''}`}>
-                <td className="px-3 py-2">{row.time}</td>
-                <td className="px-3 py-2 text-right">{price(row.londonFix)}</td>
-                <td className="px-3 py-2 text-right">{row.silverRate}</td>
-                <td className="px-3 py-2 text-right">{price(row.matSilverPrc)}</td>
-                <td className="px-3 py-2 text-right">{price(row.currUsd)}</td>
+                <td className="px-3 py-2 tabular-nums">{row.time}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{price(row.londonFix)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{rate(row.silverRate)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{price(row.matSilverPrc)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{price(row.currUsd)}</td>
                 <td className="px-3 py-2 text-[var(--color-text-secondary)]">{row.user}</td>
               </tr>
             ))}
@@ -161,32 +214,43 @@ export function SilverRateManualRun({ disabled, recipientCount, onRun, onPeek }:
         </table>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3" style={{ minHeight: 32 }}>
-        {!pending && ACTIONS.map(({ action, label }) => (
-          <ErpButton
-            key={action}
-            variant="secondary"
-            size="sm"
-            icon={action === 'mail' ? <Mail size={14} aria-hidden="true" /> : <Database size={14} aria-hidden="true" />}
-            disabled={disabled || running || peeking}
-            onClick={() => { setResult(null); setPending(action); }}
-          >
-            {label}
-          </ErpButton>
-        ))}
-        {pending && (
-          <>
-            <span className="text-[length:var(--erp-text-body)] text-[var(--color-text-primary)]">{confirmText(pending, kitco ? kitco.price : null, recipientCount)}</span>
-            <ErpButton variant="primary" size="sm" loading={running} onClick={() => void run()}>Run now</ErpButton>
-            <ErpButton variant="ghost" size="sm" disabled={running} onClick={() => setPending(null)}>Cancel</ErpButton>
-          </>
+      {/* Two lines are reserved, so opening the question never moves the page */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1" style={{ minHeight: 48 }}>
+        {!pending && (
+          <div ref={actionsRef} className="flex flex-wrap items-center gap-3">
+            {ACTIONS.map(({ action, label }) => (
+              <ErpButton
+                key={action}
+                variant="secondary"
+                size="sm"
+                data-action={action}
+                icon={action === 'mail' ? <Mail size={14} aria-hidden="true" /> : <Database size={14} aria-hidden="true" />}
+                disabled={disabled || running || peeking}
+                onClick={() => { setResult(null); setPending(action); }}
+              >
+                {label}
+              </ErpButton>
+            ))}
+            {whyOff && <span className="text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">{whyOff}</span>}
+          </div>
         )}
-        {result && (
-          <span role="status" className="text-[length:var(--erp-text-body)] font-semibold" style={{ color: result.ok ? 'var(--color-success-600)' : 'var(--color-danger-600)' }}>
-            {result.text}
-          </span>
+        {pending && question && (
+          <div ref={confirmRef} tabIndex={-1} role="group" aria-label="Confirm" aria-describedby={confirmId} className="flex flex-wrap items-center gap-x-3 gap-y-1 outline-none">
+            <span id={confirmId} className="text-[length:var(--erp-text-body)] text-[var(--color-text-primary)]">
+              {question.danger && <strong style={{ color: 'var(--color-danger-600)' }}>{question.danger} </strong>}
+              {question.text}
+            </span>
+            <ErpButton variant={pending === 'mail' ? 'primary' : 'danger'} size="sm" loading={running} onClick={() => void run()}>
+              {ACTIONS.find(a => a.action === pending)?.label}
+            </ErpButton>
+            <ErpButton variant="ghost" size="sm" disabled={running} onClick={closeQuestion}>Cancel</ErpButton>
+          </div>
         )}
+        <span role="status" aria-live="polite" className="text-[length:var(--erp-text-body)] font-semibold" style={{ color: result?.ok ? 'var(--color-success-600)' : 'var(--color-danger-600)' }}>
+          {result?.text}
+        </span>
       </div>
+      {preview && <MailPreviewDialog preview={preview} onClose={() => setPreview(null)} />}
     </div>
   );
 }
