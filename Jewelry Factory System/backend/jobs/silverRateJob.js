@@ -94,7 +94,7 @@ const SINGLE_WIDTH = 480;
 const BLUE = '#1b4f9c';
 
 // column: where the chart sits in the card. width: image width = column width minus its 20px side padding.
-// '1 Week Silver' is the last 5 Mon-Fri dates with data (no weekend slots).
+// '1 Week Silver' is the last 7 Mon-Fri dates with data (no weekend slots).
 // 'month' = the calendar month of the latest data day, day 1 to its last day (title like 'Dec 2026 Silver').
 const CHART_SPECS = [
   { cid: 'silver-1week@cll', file: 'silver-1-week.png', title: '1 Week Silver', mode: 'weekdays', column: 'left', width: LEFT_WIDTH - 40, plotHeight: 110 },
@@ -114,7 +114,7 @@ async function buildCharts(dateThai) {
       : null;
     const startDay = inWindow ? null : spec.mode === 'month' ? monthStart : shiftDay(history.lastDay, -(spec.spanDays - 1));
     const values = history.days.filter((d) => (inWindow ? inWindow.has(d.day) : d.day >= startDay)).map((d) => d.value);
-    if (!values.length) return null; // e.g. no data in the last 5 weekdays: skip that chart only
+    if (!values.length) return null; // e.g. no data in the last 7 weekdays: skip that chart only
     return {
       ...spec,
       title: spec.title || monthTitle,
@@ -249,7 +249,8 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
  *           mode?: 'schedule'|'mail'|'save'|'both' }} ctx
  *   mode: 'schedule' (default) = the 08:00 price, save (if enabled) + mail. The other modes are the manual buttons on the Auto Jobs
  *   page: they use the Kitco price of the CURRENT hour and the current Thai time; 'mail' sends only, 'save' saves only
- *   (it needs dbWrite.enabled), 'both' does both.
+ *   (it needs dbWrite.enabled), 'both' does both. A manual save ignores a row that the day already has (adds one more row, like staff re-keying when the rate moves);
+ *   the 08:00 run still skips when the day already has a row.
  * @returns {Promise<{ status: 'ok'|'skipped'|'dry-run', message: string, price?: object, email?: object,
  *           recipientLists: { to: string[], cc: string[], bcc: string[] }, recipientResults?: object[], data?: object }>}
  *   Throws when the run failed and may be retried.
@@ -258,7 +259,10 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   const manual = mode !== 'schedule';
   const wantSave = mode !== 'mail';
   const wantMail = mode !== 'save';
-  const recipientLists = resolveRecipients({ ...jobConfig, ...overrides }, allowedDomains);
+  const saveOnly = !wantMail && wantSave;
+  const force = manual; // only the manual buttons may add a second row for the day
+  // Only a run that sends mail needs recipients; the "Save to database" button does not
+  const recipientLists = wantMail ? resolveRecipients({ ...jobConfig, ...overrides }, allowedDomains) : { to: [], cc: [], bcc: [] };
 
   if (isWeekend(dateThai)) {
     return { status: 'skipped', message: `Weekend (${dateThai}), Kitco market closed`, recipientLists };
@@ -278,13 +282,13 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
     try { wanted = readDbWriteConfig(jobConfig).enabled; } catch (err) { saveNote = ` | database save skipped: ${err.message}`; }
     if (!wanted) {
       report('save', 'skipped');
-      if (mode === 'save') {
+      if (saveOnly) {
         return { status: 'skipped', message: 'Database save is off (dbWrite.enabled is not true in config/autoJobs.json)', price, recipientLists };
       }
     } else {
       report('save', 'active');
       try {
-        const saved = await recordSilverRate({ dateThai, londonFix: price.open, jobConfig });
+        const saved = await recordSilverRate({ dateThai, londonFix: price.open, jobConfig, force });
         saveResult = saved;
         saveNote = ` | database ${saved.message}`;
         report('save', saved.status === 'saved' ? 'done' : 'skipped');
@@ -292,7 +296,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
         console.warn(`⚠️ [AUTO JOBS] silver rate database save failed: ${err.message}`);
         saveNote = ` | database save failed: ${err.message}`;
         report('save', 'failed');
-        if (mode === 'save') throw new Error(`Database save failed: ${err.message}`);
+        if (saveOnly) throw new Error(`Database save failed: ${err.message}`);
       }
     }
   }

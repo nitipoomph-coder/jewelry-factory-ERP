@@ -21,7 +21,7 @@ export async function fetchAutoJobsStatus(signal?: AbortSignal): Promise<AutoJob
 
 /**
  * Manual run (really sends and/or saves, now, with the latest Kitco price). Returns the job's result message.
- * 'save' writes to the database (test server only, needs dbWrite.enabled in the backend config).
+ * 'save' and 'both' write to the database (need dbWrite.enabled and DB_HOST in dbWrite.allowedHosts) and add a row even if today already has one.
  */
 export async function runAutoJob(jobId: string, action: AutoJobRunAction): Promise<string> {
   const res = await fetchWithAuth(`/api/admin/auto-jobs/${encodeURIComponent(jobId)}/run`, {

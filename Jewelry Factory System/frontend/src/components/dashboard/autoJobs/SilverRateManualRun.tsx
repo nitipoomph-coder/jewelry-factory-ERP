@@ -38,8 +38,8 @@ const signed = (n: number) => `${n > 0 ? '+' : ''}${n.toFixed(2)}`;
 function confirmText(action: AutoJobRunAction, kitcoOpen: number | null, recipientCount: number): string {
   const at = kitcoOpen == null ? 'the latest Kitco price' : `the latest Kitco price (${price(kitcoOpen)})`;
   if (action === 'mail') return `Send the real mail now to ${recipientCount} address(es) with ${at}? Nothing is saved to the database.`;
-  if (action === 'save') return `Save a row to the database now with ${at}? This writes Info_UpMatCurr and Mat_CllRange. No mail is sent.`;
-  return `Save a row to the database and send the real mail to ${recipientCount} address(es) now, with ${at}?`;
+  if (action === 'save') return `Save a row to the database now with ${at}? This adds a row to Info_UpMatCurr even if today already has one, and moves the Mat_CllRange mark to the new rate. No mail is sent.`;
+  return `Save a row to the database (even if today already has one) and send the real mail to ${recipientCount} address(es) now, with ${at}?`;
 }
 
 /**

@@ -6,7 +6,7 @@ Security & Audit > Auto Jobs (`/admin/auto-jobs`, admin only). Runs inside the b
 
 | Job | Status | What happens |
 |-----|--------|--------------|
-| `silverRate` | Live | Every day at 08:00 Thai time the backend reads the Silver price (USD/oz) from Kitco and emails it. Skips Saturday and Sunday (Kitco has no bars). The mail also carries three charts, **1 Week Silver** (last 5 Mon-Fri dates), **this month** (title like `Dec 2026 Silver`; x axis is day 1 to the last day of the month, the line stops at the latest data day) and **1 Year Silver** (calendar axis) (London Fix, last entry of each day, from `CostDB.dbo.Info_UpMatCurr`). The job can also save the rate to the database (see "Save rate to database" below); it is **off by default**. |
+| `silverRate` | Live | Every day at 08:00 Thai time the backend reads the Silver price (USD/oz) from Kitco and emails it. Skips Saturday and Sunday (Kitco has no bars). The mail also carries three charts, **1 Week Silver** (last 7 Mon-Fri dates, no weekend slots), **this month** (title like `Dec 2026 Silver`; x axis is day 1 to the last day of the month, the line stops at the latest data day) and **1 Year Silver** (calendar axis) (London Fix, last entry of each day, from `CostDB.dbo.Info_UpMatCurr`). The job can also save the rate to the database (see "Save rate to database" below); it is **off by default**. |
 | Approve Date summary | Not built | Needs the round times, recipient lists and the source table/SP (open decisions). |
 
 ## Where to change things (quick table)
@@ -177,8 +177,10 @@ The silver job card has a "Run now" panel (admin only, Live view only). It works
 | Button | What it does |
 |---|---|
 | Send mail | Sends the real mail (no `[TEST]`) to the config recipients. Saves nothing |
-| Save to database | Same save as the scheduled run (needs `dbWrite.enabled` and `DB_HOST` in `allowedHosts`, ITSP or CLLDBS; skips when today already has a row). No mail |
-| Save and send mail | Both, like the 08:00 run |
+| Save to database | Same save as the scheduled run (needs `dbWrite.enabled` and `DB_HOST` in `allowedHosts`, ITSP or CLLDBS) but it **ignores a row the day already has**: it adds one more row with the same `InfoId` and moves the `Mat_CllRange` mark to the new rate. No mail |
+| Save and send mail | Both (the save part also ignores today's row, as above) |
+
+A manual save ignores today's row because the legacy form allows several rows per day (staff re-key the rate when it changes, so `InfoId` repeats on real data) and the owner wants to save a later, higher rate on the same day (decided 2026-12-17). Every other check still applies (`dbWrite.enabled`, `DB_HOST` in `allowedHosts`, a `Mat_CllRange` row for the rate, a `Curr_Usd` to carry forward). The newest save wins: the `Mat_CllRange` mark moves to its rate, over a rate keyed by hand. On CLLDBS the legacy system reads it at once and the app cannot undo it (delete the row and re-mark `Mat_CllRange` by hand in SSMS). The 08:00 run is unchanged: it skips when the day already has a row, so a retry cannot add a duplicate.
 
 Every button asks for a confirmation first. A manual run does not touch the scheduler's state or history, so it never blocks the 08:00 run. On weekends or when the latest Kitco bar is older than 75 minutes the run fails with "Kitco has no current price".
 
@@ -188,10 +190,11 @@ The month chart labels every day number from 1 to the last day of the month, wri
 
 ### Chart value labels
 
-Each chart point shows the London Fix recorded for that day (the `Londonfix` column, not the `SilverRate` column), so readers can see the number without reading the axis. Labels are drawn by `chooseValueLabels` in `services/chartImage.js`: 9px bold navy text with a white halo, and a small dot on each point.
+Each chart point shows the London Fix recorded for that day (the `Londonfix` column, not the `SilverRate` column), so readers can see the number without reading the axis. Labels are drawn by `chooseValueLabels` in `services/chartImage.js`: 9px regular-weight dark orange text (`#c2410c`, so it differs from the blue line) with a white halo, and a small dot on each point.
 
-- 1 Week and the month chart label every point. Each label tries a slot above or below the point, then to the left or right, then further away, and a placement is taken only if it does not touch another label, the line, or the chart edge. Several placement orders are tried and the one that skips the fewest labels is kept (0 skipped in 40 random test months).
-- 1 Year has too many points for that, so it labels only standout points: peaks and dips picked by prominence (how far a point stands out from its neighbours within about 14px), at most 18 labels, plus the latest point.
+- 1 Week and the month chart label every point. Each label tries a slot above or below the point, then to the left or right, then further away, and a placement is taken only if it does not touch another label or the line. A label that would stick out past the left or right edge (first or last point) is moved inside the frame instead of being dropped. Several placement orders are tried and the one that skips the fewest labels is kept (0 skipped in 40 random test months).
+- 1 Year has too many points for that, so each calendar month gets one label: its highest London Fix (the first month on the left may be partial, so up to 13 labels). The label sits above the point. Dips and the latest value are not labelled on this chart (the latest price is the big number at the top of the mail).
+- On the month chart the line is thinner (0.75px instead of 1.75px) wherever a segment touches a Saturday or Sunday (the Friday to Monday stretch), so weekends read as a pause. Weekday gaps such as a holiday keep the normal width.
 - The value axis gets 15px of extra room above and below when labels are on, so labels at the top and bottom of the range are not cut off.
 - Why it is done this way: a label that sits on the line or on another label is unreadable in a mail, so a label that cannot be placed cleanly is dropped instead of drawn on top. `renderSilverChart(..., { valueLabels: false })` draws the old charts without labels, and the returned buffer has `skippedLabels` (the count of dropped labels).
 

@@ -61,7 +61,7 @@ function assertWriteAllowed(cfg) {
  * Works out the row to write. SELECT only.
  * @returns {Promise<{ ok: boolean, reason?: string, row?: object, exists?: boolean }>}
  */
-async function planSilverRateRow({ dateThai, londonFix, cfg, currUsd }) {
+async function planSilverRateRow({ dateThai, londonFix, cfg, currUsd, force = false }) {
   const price = Math.round(Number(londonFix) * 100) / 100;
   if (!Number.isFinite(price) || price <= 0) return { ok: false, reason: `Kitco price "${londonFix}" is not usable` };
 
@@ -69,10 +69,13 @@ async function planSilverRateRow({ dateThai, londonFix, cfg, currUsd }) {
   const infoId = infoIdOf(dateThai);
   const silverRate = roundSilverRate(price, cfg.offset);
 
-  const existing = await pool.request()
-    .input('infoId', sql.NVarChar(10), infoId)
-    .query('SELECT COUNT(*) AS n FROM CostDB.dbo.Info_UpMatCurr WHERE RTRIM(InfoId) = @infoId');
-  if (existing.recordset[0].n > 0) return { ok: false, exists: true, reason: `row ${infoId} already exists` };
+  // force = a manual save (Auto Jobs page buttons): the day may already have a row (staff re-key the rate during the day, so the same InfoId can repeat)
+  if (!force) {
+    const existing = await pool.request()
+      .input('infoId', sql.NVarChar(10), infoId)
+      .query('SELECT COUNT(*) AS n FROM CostDB.dbo.Info_UpMatCurr WHERE RTRIM(InfoId) = @infoId');
+    if (existing.recordset[0].n > 0) return { ok: false, exists: true, reason: `row ${infoId} already exists` };
+  }
 
   const range = await pool.request()
     .input('rate', sql.NVarChar(50), silverRate)
@@ -102,21 +105,23 @@ async function planSilverRateRow({ dateThai, londonFix, cfg, currUsd }) {
 
 /**
  * Writes the planned row and updates Mat_CllRange in one transaction.
- * Re-checks inside the transaction that the day still has no row (two backends at once cannot both insert).
+ * Re-checks inside the transaction that the day still has no row (two backends at once cannot both insert), unless force is true.
  * @returns {Promise<{ saved: boolean, reason?: string }>}
  */
-async function saveSilverRateRow(row, cfg) {
+async function saveSilverRateRow(row, cfg, { force = false } = {}) {
   assertWriteAllowed(cfg);
   const pool = await getPool();
   const tx = new sql.Transaction(pool);
   await tx.begin();
   try {
-    const guard = await new sql.Request(tx)
-      .input('infoId', sql.NVarChar(10), row.InfoId)
-      .query('SELECT COUNT(*) AS n FROM CostDB.dbo.Info_UpMatCurr WITH (UPDLOCK, HOLDLOCK) WHERE RTRIM(InfoId) = @infoId');
-    if (guard.recordset[0].n > 0) {
-      await tx.rollback();
-      return { saved: false, reason: `row ${row.InfoId} already exists` };
+    if (!force) {
+      const guard = await new sql.Request(tx)
+        .input('infoId', sql.NVarChar(10), row.InfoId)
+        .query('SELECT COUNT(*) AS n FROM CostDB.dbo.Info_UpMatCurr WITH (UPDLOCK, HOLDLOCK) WHERE RTRIM(InfoId) = @infoId');
+      if (guard.recordset[0].n > 0) {
+        await tx.rollback();
+        return { saved: false, reason: `row ${row.InfoId} already exists` };
+      }
     }
 
     await new sql.Request(tx)
@@ -147,14 +152,15 @@ async function saveSilverRateRow(row, cfg) {
 
 /**
  * One call for the job: plan, then save. Never throws for "nothing to do" cases.
+ * force: only a manual save from the Auto Jobs page passes true (skips the "day already has a row" check, everything else still applies).
  * @returns {Promise<{ status: 'saved'|'exists'|'skipped', message: string, row?: object }>}
  */
-async function recordSilverRate({ dateThai, londonFix, jobConfig }) {
+async function recordSilverRate({ dateThai, londonFix, jobConfig, force = false }) {
   const cfg = readDbWriteConfig(jobConfig);
   assertWriteAllowed(cfg);
-  const plan = await planSilverRateRow({ dateThai, londonFix, cfg });
+  const plan = await planSilverRateRow({ dateThai, londonFix, cfg, force });
   if (!plan.ok) return { status: plan.exists ? 'exists' : 'skipped', message: plan.reason };
-  const result = await saveSilverRateRow(plan.row, cfg);
+  const result = await saveSilverRateRow(plan.row, cfg, { force });
   if (!result.saved) return { status: 'exists', message: result.reason };
   return { status: 'saved', message: `saved ${plan.row.InfoId} (SilverRate ${plan.row.SilverRate})`, row: plan.row };
 }
