@@ -61,3 +61,18 @@ export const RESULT_META: Record<RecipientResult, StatusMeta> = {
   rejected: { label: 'Rejected by mail server', color: 'var(--color-danger-600)' },
   not_sent: { label: 'Not sent', color: 'var(--color-text-tertiary)' },
 };
+
+/** "Morning" or "Evening" for a round time (before 16:00 = morning) */
+export const roundName = (time: string): string => (Number(time.slice(0, 2)) < 16 ? 'Morning' : 'Evening');
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "17 Dec 12:00" from a Thai stamp 'YYYY-MM-DD HH:MM:SS' (window ends) */
+export function fmtStamp(stamp: string): string {
+  const [date, time = ''] = stamp.split(' ');
+  const [, m, d] = date.split('-').map(Number);
+  return `${d} ${MONTHS[m - 1] ?? ''} ${time.slice(0, 5)}`;
+}
+
+export const fmtMoney = (value: number): string => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const fmtWhole = (value: number): string => value.toLocaleString('en-US', { maximumFractionDigits: 0 });

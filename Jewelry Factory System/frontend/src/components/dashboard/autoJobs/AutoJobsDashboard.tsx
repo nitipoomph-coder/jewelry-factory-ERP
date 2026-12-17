@@ -6,8 +6,9 @@ import { ErpButton, ErpSegmentedControl } from '../../ui/ErpButtons';
 import { BREADCRUMBS } from '../../../config/breadcrumbs';
 import { PREVIEW_SCENARIOS, RUNNING_ACTIVE_STEPS, buildPreviewStatus, type PreviewScenario } from '../../../config/autoJobPreview';
 import { useTopbarRefresh } from '../../../hooks/useTopbarRefresh';
-import { fetchAutoJobsStatus, fetchMailPreview, fetchSilverPeek, runAutoJob, setSchedulerEnabled } from '../../../services/autoJobsAPI';
+import { fetchApprovePeek, fetchAutoJobsStatus, fetchMailPreview, fetchSilverPeek, runAutoJob, setSchedulerEnabled } from '../../../services/autoJobsAPI';
 import type { AutoJobRunAction, AutoJobsStatus } from '../../../types/autoJobs';
+import { ApproveDateCard } from './ApproveDateCard';
 import { AutoJobCard } from './AutoJobCard';
 import { AutoJobHistoryTable } from './AutoJobHistoryTable';
 import { AutoJobRoutineList } from './AutoJobRoutineList';
@@ -99,18 +100,20 @@ export function AutoJobsDashboard() {
   const selectedJob = status?.jobs.find(j => j.id === selectedId) ?? status?.jobs[0] ?? null;
   const jobLabels = useMemo(() => Object.fromEntries((status?.jobs ?? []).map(j => [j.id, j.label])), [status]);
 
-  // Manual run buttons (silver rate job only); the status is reloaded after a run
-  const manual = useMemo(() => ({
-    run: async (jobId: string, action: AutoJobRunAction) => {
+  // Manual run buttons (silver rate and approve date jobs); the status is reloaded after a run
+  const manual = useMemo(() => {
+    const run = async (jobId: string, action: AutoJobRunAction) => {
       try {
         return await runAutoJob(jobId, action);
       } finally {
         setReloadTick(t => t + 1);
       }
-    },
-    peek: fetchSilverPeek,
-    preview: fetchMailPreview,
-  }), []);
+    };
+    return {
+      silver: { run, peek: fetchSilverPeek, preview: fetchMailPreview },
+      approve: { run, peek: fetchApprovePeek, preview: fetchMailPreview },
+    };
+  }, []);
 
   // Scheduler On/Off: saved on the backend machine; show the answer at once, then reload the status
   const changeScheduler = useCallback(async (enabled: boolean) => {
@@ -183,9 +186,11 @@ export function AutoJobsDashboard() {
               <AutoJobRoutineList jobs={status.jobs} selectedId={selectedJob?.id ?? ''} onSelect={setSelectedId} />
               <div className="flex flex-col gap-3 min-w-0 min-h-0">
                 <div className={source === 'live' && loading ? 'opacity-50 pointer-events-none' : ''} aria-busy={source === 'live' && loading}>
-                  {selectedJob
-                    ? <AutoJobCard key={selectedJob.id} job={selectedJob} now={now} manual={source === 'live' && selectedJob.id === 'silverRate' ? manual : undefined} />
-                    : <p className="m-0 text-[var(--color-text-tertiary)]">No jobs are set up. Add them in backend/config/autoJobs.json.</p>}
+                  {selectedJob && selectedJob.id === 'approveDate'
+                    ? <ApproveDateCard key={selectedJob.id} job={selectedJob} now={now} manual={source === 'live' ? manual.approve : undefined} />
+                    : selectedJob
+                      ? <AutoJobCard key={selectedJob.id} job={selectedJob} now={now} manual={source === 'live' && selectedJob.id === 'silverRate' ? manual.silver : undefined} />
+                      : <p className="m-0 text-[var(--color-text-tertiary)]">No jobs are set up. Add them in backend/config/autoJobs.json.</p>}
                 </div>
                 <AutoJobHistoryTable rows={status.history} jobLabels={jobLabels} />
               </div>

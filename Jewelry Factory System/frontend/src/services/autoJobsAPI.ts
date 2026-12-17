@@ -1,5 +1,5 @@
 import { fetchWithAuth } from '../utils/fetchWithAuth';
-import type { AutoJobRunAction, AutoJobsStatus, MailPreview, SilverPeek } from '../types/autoJobs';
+import type { ApprovePeek, AutoJobRunAction, AutoJobsStatus, MailPreview, SilverPeek } from '../types/autoJobs';
 
 /**
  * Auto Jobs status and the manual run buttons. Admin only (see backend/routes/autoJobs.js).
@@ -62,5 +62,13 @@ export async function fetchSilverPeek(jobId: string): Promise<SilverPeek> {
   const res = await fetchWithAuth(`/api/admin/auto-jobs/${encodeURIComponent(jobId)}/peek`);
   const json = await readJson<SilverPeek>(res);
   if (!res.ok || !json.ok || !json.data) throw new Error(json.error || `Price check failed (${res.status})`);
+  return json.data;
+}
+
+/** Approve Date job: the orders of the open window (last round time until now), read only. */
+export async function fetchApprovePeek(jobId: string): Promise<ApprovePeek> {
+  const res = await fetchWithAuth(`/api/admin/auto-jobs/${encodeURIComponent(jobId)}/peek`);
+  const json = await readJson<ApprovePeek>(res);
+  if (!res.ok || !json.ok || !json.data) throw new Error(json.error || `Order check failed (${res.status})`);
   return json.data;
 }

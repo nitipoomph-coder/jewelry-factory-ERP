@@ -30,7 +30,7 @@ export function AutoJobRoutineList({ jobs, selectedId, onSelect }: AutoJobRoutin
                 <ClawdMascot pose={POSE_BY_STATUS[job.status]} size={2} accent={meta.color} />
                 <span className="min-w-0 flex-1 flex flex-col leading-tight">
                   <span className={`truncate text-[length:var(--erp-text-body)] ${selected ? 'font-bold' : 'font-semibold'}`}>{job.label}</span>
-                  <span className="truncate text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">Daily {job.time}</span>
+                  <span className="truncate text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">Daily {job.times.join(' · ')}</span>
                 </span>
                 <span className="inline-flex shrink-0 items-center gap-1.5 text-[length:var(--erp-text-control)] font-bold" style={{ color: meta.color }}>
                   <span aria-hidden="true" className="inline-block rounded-full" style={{ width: 8, height: 8, background: meta.color }} />

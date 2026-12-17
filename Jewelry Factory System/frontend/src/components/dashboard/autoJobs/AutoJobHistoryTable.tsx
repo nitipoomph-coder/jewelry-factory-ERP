@@ -3,7 +3,7 @@ import type { AutoJobHistoryItem } from '../../../types/autoJobs';
 import { HISTORY_STATUS_META, fmtThaiDateTimeSeconds, fmtThaiDay } from './autoJobFormat';
 import './autoJobs.css';
 
-const HEADERS = ['Time (Thailand)', 'Routine', 'For date', 'Result', 'Message'];
+const HEADERS = ['Time (Thailand)', 'Routine', 'For date', 'Round', 'Result', 'Message'];
 const LONG_MESSAGE = 110; // longer messages show two lines until "More" is pressed
 
 /**
@@ -22,7 +22,7 @@ export function AutoJobHistoryTable({ rows, jobLabels }: { rows: AutoJobHistoryI
     <section aria-label="Run history" className="autojobs-history flex flex-col gap-2 flex-1 min-h-[160px]">
       <h2 className="m-0 text-[length:var(--erp-text-section)] font-bold text-[var(--color-text-primary)]">Run history</h2>
       <div className="autojobs-history-scroll flex-1 min-h-0 overflow-auto">
-        <table className="w-full border-collapse text-[length:var(--erp-text-body)]" style={{ minWidth: 760 }}>
+        <table className="w-full border-collapse text-[length:var(--erp-text-body)]" style={{ minWidth: 820 }}>
           <caption className="sr-only">Latest runs and failed attempts, newest first</caption>
           <thead>
             <tr className="bg-[var(--color-table-header)] text-left text-[length:var(--erp-text-control)] text-[var(--color-text-primary)]">
@@ -41,6 +41,7 @@ export function AutoJobHistoryTable({ rows, jobLabels }: { rows: AutoJobHistoryI
                   <td className="px-3 py-2 whitespace-nowrap tabular-nums">{fmtThaiDateTimeSeconds(r.at)}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{jobLabels[r.jobId] ?? r.jobId}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{fmtThaiDay(r.dateThai)}</td>
+                  <td className="px-3 py-2 whitespace-nowrap tabular-nums text-[var(--color-text-secondary)]">{r.round ?? '—'}</td>
                   <td className="px-3 py-2 whitespace-nowrap font-semibold" style={{ color: meta.color }}>{meta.label}</td>
                   <td className="px-3 py-2">
                     <span className={long && !expanded ? 'line-clamp-2' : ''}>{r.message}</span>

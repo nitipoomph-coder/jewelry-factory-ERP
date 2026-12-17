@@ -16,6 +16,17 @@
         "offsetAboveFix": 0.42,
         "modifyUser": "B1002"
       }
+    },
+    "approveDate": {
+      "enabled": false,
+      "times": ["12:00", "18:00"],
+      "retryEveryMinutes": 5,
+      "giveUpAfterMinutes": 120,
+      "to": ["name@clljewelry.com"],
+      "cc": [],
+      "bcc": [],
+      "excludeFromTotals": ["BBT"],
+      "sendWhenEmpty": false
     }
   }
 }

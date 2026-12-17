@@ -5,5 +5,6 @@
  * To add a job: write jobs/<name>Job.js, list it here, add its block to config/autoJobs.json.
  */
 const silverRate = require('./silverRateJob');
+const approveDate = require('./approveDateJob');
 
-module.exports = { [silverRate.id]: silverRate };
+module.exports = { [silverRate.id]: silverRate, [approveDate.id]: approveDate };

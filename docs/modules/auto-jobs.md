@@ -1,20 +1,25 @@
 # Auto Jobs (Scheduled Mail)
 
-Security & Audit > Auto Jobs (`/admin/auto-jobs`, admin only). Runs inside the backend process. Database use: a SELECT for the mail charts, and an optional rate save (INSERT + UPDATE) that is **off by default and allowed on the ITSP test server and the CLLDBS production server only**.
+Security & Audit > Auto Jobs (`/admin/auto-jobs`, admin only). Runs inside the backend process. Database use: SELECT only for the mail charts and the Approve Date orders, and an optional rate save (INSERT + UPDATE) that is **off by default and allowed on the ITSP test server and the CLLDBS production server only**.
 
 ## What it does
 
 | Job | Status | What happens |
 |-----|--------|--------------|
 | `silverRate` | Live | Every day at 08:00 Thai time the backend reads the Silver price (USD/oz) from Kitco and emails it. Skips Saturday and Sunday (Kitco has no bars). The mail also carries three charts, **1 Week Silver** (last 7 Mon-Fri dates, no weekend slots), **this month** (title like `Dec 2026 Silver`; x axis is day 1 to the last day of the month, the line stops at the latest data day) and **1 Year Silver** (calendar axis) (London Fix, last entry of each day, from `CostDB.dbo.Info_UpMatCurr`). The job can also save the rate to the database (see "Save rate to database" below); it is **off by default**. |
-| Approve Date summary | Not built | Needs the round times, recipient lists and the source table/SP (open decisions). |
+| `approveDate` | Built, **off until you add its block** to `config/autoJobs.json` | Two rounds a day (`times`, e.g. 12:00 and 18:00 Thai). Each round emails the orders Production approved since the previous round: summary strip + one band per customer with its orders, 4 per row (Order No, Total Amt $). Read only (SELECT on `OrdHD`). See "Approve Date mail" below. |
 
 ## Where to change things (quick table)
 
 | I want to... | Edit this | Restart backend? |
 |--------------|-----------|------------------|
 | Change To / CC / BCC | `backend/config/autoJobs.json` → `jobs.silverRate.to / cc / bcc` | No (file is read on every run) |
-| Change the send time | `backend/config/autoJobs.json` → `jobs.silverRate.time` (`"HH:mm"`, Thai time) | No |
+| Change the send time | `backend/config/autoJobs.json` → `jobs.silverRate.time` (`"HH:mm"`, Thai time). Approve Date: `jobs.approveDate.times` (list, e.g. `["12:00", "18:00"]`) | No |
+| Change Approve Date To / CC / BCC | `backend/config/autoJobs.json` → `jobs.approveDate.to / cc / bcc` (its own lists, not the silver ones) | No |
+| Change which order prefixes are left out of the quantity and amounts | `jobs.approveDate.excludeFromTotals` (default `["BBT"]`) | No |
+| Send a mail even when a round has no orders | `jobs.approveDate.sendWhenEmpty: true` (default false = skip, no mail) | No |
+| Change the Approve Date mail layout / subject | `backend/jobs/approveDateJob.js` (`buildEmail`) | Yes |
+| Change which orders a round takes | `backend/services/approveOrdersService.js` (query) and `backend/jobs/approveWindow.js` (windows) | Yes |
 | Change retry / give-up time | `backend/config/autoJobs.json` → `retryEveryMinutes`, `giveUpAfterMinutes` | No |
 | Pause one job | `backend/config/autoJobs.json` → `"enabled": false` | No |
 | Allow another mail domain | `backend/config/autoJobs.json` → `allowedDomains` | No |
@@ -35,6 +40,22 @@ Security & Audit > Auto Jobs (`/admin/auto-jobs`, admin only). Runs inside the b
 
 `backend/config/autoJobs.json` is **not in git** (real addresses). A template is `backend/config/autoJobs.example.json`; copy it on a new machine.
 `backend/.env` is **never committed**. Keys are listed in `backend/.env.example`. Fill `SMTP_PASS` yourself.
+
+## Approve Date mail
+
+Job id `approveDate`, label "Approve Date Mail". Built to replace the legacy mail `SSA_PO_01_Order Approve Daily`.
+
+- **Config block** (same file, own recipients and times): `{ "enabled": true, "times": ["12:00", "18:00"], "to": [...], "cc": [...], "bcc": [...], "retryEveryMinutes": 5, "giveUpAfterMinutes": 120, "excludeFromTotals": ["BBT"], "sendWhenEmpty": false }`. The template is in `autoJobs.example.json` (it is `enabled: false` there). The real file is not in git: add the block by hand. Recipients are plain `@clljewelry.com` addresses.
+- **Two rounds:** `times` replaces `time`. Every round has its own state entry (`approveDate#1200`, `approveDate#1800`), its own retries and its own history row (the history table has a **Round** column). A job with one `time` (silver) is unchanged.
+- **Which orders (window):** an order belongs to the round whose window holds its `OrdHD.CreateDate` (the legacy approval writes one `CreateDate` time stamp per approval batch; `ProAppvDate` has no time). Round windows are chained: morning = from the last round time of the previous working day up to 12:00; evening = 12:00 up to 18:00. Sunday has no approvals (no mail; Monday starts at Saturday's last round time). Only orders with `ProAppvStatus = 'Y'`.
+  - **An order stamped after the last round time of the day goes to the next working day's first round.** On 10 Dec 2026 the approval batches were stamped 12:13 and 18:23, so rounds at exactly 12:00 / 18:00 would send them the next round. Set the times a little later (for example `["12:30", "18:30"]`) if the mail must carry them the same day.
+- **Mail:** subject `SSA_PO_01_Order Approve Daily <D Month YYYY>`; "Dear ALL"; heading `ออเดอร์ Approve Date <D Month YYYY> (รอบเช้า | รอบเย็น)`; summary strip of 5 cells (Total Order, Total Quantity, Total Amount $, Total Amount €, Total Silver Weight g); then one band per customer (code, orders, pcs, $) with all its orders under it, 4 per row, order number with its amount below. The list is short on purpose (about 9 rows instead of 35). Orders with an excluded prefix (BBT) stay listed with `*` but are not counted in the customer band. The whole mail is a white card with a thin border, centered (680 wide) on a light grey page; each customer band has its own border; units sit beside the value in the summary strip. Table layout and inline styles only, no images (Outlook desktop). Customers appear by **code only**.
+- **Totals:** `Total Order` counts every order. Quantity and amounts leave out the prefixes in `excludeFromTotals` (default BBT = goods returned by customers); this reproduces the legacy mail of 10 Dec 2026 (29 orders, 9,004 pcs, $134,987.55, 0.00 €; the 5 BBT orders hold 314 pcs and $3,343.86). `$` = `SumOrdExchAmnt` (the amount in USD), `€` = `SumOrdAmnt` of the orders with `CurrCode = 'EUR'`. A note under the list says how many orders were left out (marked `*`).
+- **Total Silver Weight (g):** sum of `OrdDT.ItemQty x OrdDT.SilverWeight` over the lines with `ItemMat = 'S'` (silver items; brass `B` lines are not counted), for the orders of the round, leaving out the same prefixes as the quantity (BBT). Read with a second SELECT on `OrdDT` (joined by `OrdID`, `WITH (NOLOCK)`), added up in Node. Checked against the legacy mails: 811.90 g (17 Dec 2026 morning) and 4,858.98 g (10 Dec 2026 evening), both exact.
+- **Empty round:** skipped, no mail (status Skipped). `sendWhenEmpty: true` sends an empty mail instead.
+- **Run now panel:** window from the last round time until now, the order list (with the customer group), Preview mail and **Send mail now** (asks first; it also takes orders the next scheduled round would take). Nothing is saved.
+- **Database:** SELECT only on `dbGeneration.dbo.OrdHD WITH (NOLOCK)`, parameterized, one query per round; totals and grouping are calculated in Node. No write, no stored procedure.
+- **Check without sending:** `node scripts/test-approve-date.js` (logic checks) and `node scripts/test-approve-date.js --db` (reads the open window, SELECT only).
 
 ## Recipient rules
 
@@ -57,7 +78,7 @@ Security & Audit > Auto Jobs (`/admin/auto-jobs`, admin only). Runs inside the b
 ## How a run works
 
 1. The scheduler checks every 30 seconds (Thai time, UTC+7).
-2. At `time` (08:00 by default) it runs the job: read Kitco → save rate to the database (only when enabled) → build mail → send.
+2. At `time` (08:00 by default; a job with `times` runs once per listed time, each its own round) it runs the job: read Kitco → save rate to the database (only when enabled) → build mail → send.
 3. On failure it retries every 5 minutes and gives up after 120 minutes.
 4. If the backend crashes after the mail was sent, the mail is **never sent again** for that day.
 5. Progress, price, per-address server answers and history are saved in `backend/data/auto-jobs-state.json` (not in git).
@@ -84,7 +105,7 @@ The Auto Jobs page has no test-mail button any more (it was removed; use **Send 
 
 1. Write `backend/jobs/<name>Job.js` following the shape of `silverRateJob.js`: `id`, `label`, `steps`, `run()`, and per-recipient results.
 2. List it in `backend/jobs/registry.js`.
-3. Add its block (`enabled`, `time`, `to`, `cc`, `bcc`, retry settings) to `backend/config/autoJobs.json` and to the example file.
+3. Add its block (`enabled`, `time` or `times` for several runs a day, `to`, `cc`, `bcc`, retry settings) to `backend/config/autoJobs.json` and to the example file.
 4. Show its steps in the page by declaring them in the job module (the page reads them from the status API).
 5. Update this file and `docs/api/endpoints.md`.
 
@@ -97,6 +118,12 @@ The Auto Jobs page has no test-mail button any more (it was removed; use **Send 
 | `frontend/src/components/dashboard/autoJobs/SchedulerSwitch.tsx` | The Scheduler On/Off switch in the top band (asks for a confirmation, shows busy and error) |
 | `backend/jobs/registry.js` | List of known jobs |
 | `backend/jobs/silverRateJob.js` | Silver rate job (steps, mail text, run) |
+| `backend/jobs/approveDateJob.js` | Approve Date job (rounds, mail layout, Preview, Run now data) |
+| `backend/jobs/approveWindow.js` | Pure round windows (chained, Sunday skipped) and round names |
+| `backend/services/approveOrdersService.js` | SELECT-only read of approved orders and the summary totals |
+| `backend/scripts/test-approve-date.js` | Checks of windows, totals, mail and the two-round scheduler; `--db` reads real orders |
+| `frontend/src/components/dashboard/autoJobs/ApproveDateCard.tsx`, `ApproveDateManualRun.tsx` | Approve Date page: one row per round, recipients, Run now panel |
+| `frontend/src/components/dashboard/autoJobs/JobRecipients.tsx` | Recipient summary and list shared by the job cards |
 | `backend/jobs/jobConfig.js` | Loads and checks `config/autoJobs.json` and recipients |
 | `backend/jobs/thaiTime.js` | Thai time helpers |
 | `backend/jobs/statusView.js` | Builds the status for the page |
@@ -109,10 +136,10 @@ The Auto Jobs page has no test-mail button any more (it was removed; use **Send 
 | `backend/routes/systemNotice.js` | Test-banner flag for the frontend |
 | `frontend/src/components/dashboard/autoJobs/SilverRateManualRun.tsx` | The "Run now" panel: Kitco price now, today's database rows, and the three buttons (mini Clawd reacts while a run works and for 6 s after) |
 | `frontend/src/components/dashboard/autoJobs/MailPreviewDialog.tsx` | Modal dialog of the Preview mail button: subject line and the mail in a sandboxed frame |
-| `frontend/src/components/dashboard/autoJobs/AutoJobsMascotBand.tsx` | Top of the page, one flat row: Clawd in the pose of the most urgent job, one sentence, and the Scheduler switch, Thailand time and job count at the right |
+| `frontend/src/components/dashboard/autoJobs/AutoJobsMascotBand.tsx` | Top of the page, one flat row: one Clawd per run of today (turned-on jobs only; each in the pose of its own status, with run time and job name), a bold sentence (a problem first, else "Today I send N mails and save N rates") with a second line (how many done, what is next), and the Scheduler switch, Thailand time and job count at the right |
 | `frontend/src/components/dashboard/autoJobs/AutoJobRoutineList.tsx` | "Routines" list on the left: one row per job in `config/autoJobs.json` (mini Clawd, name, daily time, status). A new job shows up by itself; the row picks which job the right side shows |
 | `frontend/src/components/dashboard/autoJobs/clawdPoses.ts`, `ClawdMascot.tsx` | Clawd as a 16 x 11 pixel grid, 8 poses with two frames each (blink or beat); accent marks take the status color; hidden from screen readers; still when reduced motion is on |
-| `frontend/src/components/dashboard/autoJobs/mascotSpeech.ts` | Status to pose map, which job leads, and Clawd's sentence for each status |
+| `frontend/src/components/dashboard/autoJobs/mascotSpeech.ts` | Status to pose map, the list of today's runs (`dayRuns`), and Clawd's sentences |
 | `backend/scripts/test-silver-mail.js` | Command-line test of the silver mail |
 | `backend/scripts/test-silver-db.js` | Shows the row the job would save (`--lf=`, `--usd=`); `--write` really saves it |
 | `frontend/src/pages/admin/AutoJobsPage.tsx` | The page (live; the Preview sample states open only with `?preview=1`) |
@@ -157,7 +184,7 @@ Test it with `node scripts/test-silver-db.js --lf=41.01 --usd=33.90` (shows the 
 
 ### Mascot (Clawd)
 
-The page is led by Clawd, a pixel mascot, so the state can be read at a glance. The most urgent job drives the top band (order: running, failed, retrying, not run, sent, waiting, skipped, disabled); a scheduler that is off always shows Clawd asleep.
+The page is led by Clawd, a pixel mascot, so the state can be read at a glance. The top band shows one Clawd for every run that will happen today (one per round of each turned-on job; a job that is turned off has none), each in the pose of its own status. The bold sentence says what is sent or saved today ("Today I send 3 mails and save 1 rate."); the "save" count comes from `savesToDb` in the status (true when the job has `dbWrite.enabled: true` in the config; only the flag, never the host or login). If a run needs attention it takes the bold line (order: running, failed, retrying, not run) and the plan moves to the second line. A scheduler that is off shows every Clawd asleep.
 
 | Status | Pose | Sentence (example) |
 |---|---|---|

@@ -48,7 +48,7 @@ Operated within the internal enterprise intranet, connected to live MSSQL (`<DB_
 | Spare Parts Stock      | SP-Order, SP-Issue, SP-Receive, …    | ⬜ Placeholder      |
 | Subcontract Management | —                                    | 🟡 Aging Report built (admin + VMD, read-only); Vendor Performance UI preview; Price History placeholder |
 | Audit — CCTV IT Audit Report | —                              | ✅ Live (admin only, Zero-DB) |
-| Auto Jobs (Scheduled Mail) | —                                | 🟡 Silver rate mail built (08:00 Thai, Kitco, 1 Week / month / 1 Year London Fix charts read with SELECT only; optional rate save to the DB, ITSP and CLLDBS only, off by default; admin only); Approve Date summary mail not built |
+| Auto Jobs (Scheduled Mail) | —                                | 🟡 Silver rate mail built (08:00 Thai, Kitco, 1 Week / month / 1 Year London Fix charts read with SELECT only; optional rate save to the DB, ITSP and CLLDBS only, off by default; admin only); Approve Date mail built (12:00 / 18:00 rounds, SELECT only on OrdHD; add `jobs.approveDate` to the config by hand; user testing) |
 
 ## Tech Stack (summary)
 

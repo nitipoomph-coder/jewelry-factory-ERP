@@ -1,5 +1,5 @@
 import type { AutoJobTodayStatus, AutoJobView } from '../../../types/autoJobs';
-import { fmtThaiDateTime, fmtThaiTime } from './autoJobFormat';
+import { fmtThaiTime } from './autoJobFormat';
 import type { ClawdPose } from './clawdPoses';
 
 /** Which pose says each job status */
@@ -14,54 +14,92 @@ export const POSE_BY_STATUS: Record<AutoJobTodayStatus, ClawdPose> = {
   missed: 'confused',
 };
 
-/** The job that matters most right now drives the page mascot (most urgent first) */
-const STATUS_PRIORITY: AutoJobTodayStatus[] = ['running', 'gave_up', 'retrying', 'missed', 'ok', 'waiting', 'skipped', 'disabled'];
+/** A run that needs attention comes first in the sentence (most urgent first) */
+const PROBLEM_PRIORITY: AutoJobTodayStatus[] = ['running', 'gave_up', 'retrying', 'missed'];
 
-export function leadJob(jobs: AutoJobView[]): AutoJobView | null {
-  let best: AutoJobView | null = null;
-  for (const job of jobs) {
-    if (!best || STATUS_PRIORITY.indexOf(job.status) < STATUS_PRIORITY.indexOf(best.status)) best = job;
-  }
-  return best;
+/** One run of today (one round of one turned-on job): one crab on the page */
+export interface DayRun {
+  key: string;
+  /** Job name without the word Mail, e.g. "Silver Rate" */
+  name: string;
+  /** Run time, Thailand time, HH:MM */
+  time: string;
+  status: AutoJobTodayStatus;
+  /** The run also saves a value to the database */
+  saves: boolean;
+  nextAt: string | null;
 }
 
 export interface MascotLine {
   pose: ClawdPose;
-  /** What Clawd says: one sentence, first person, names the status */
-  text: string;
+  /** Bold sentence: a problem if there is one, else what happens today */
+  headline: string;
+  /** Second line: how far the day is, and what comes next */
+  detail: string;
+  runs: DayRun[];
 }
 
-/** Clawd's sentence for the page: scheduler state first, then the lead job's status. */
-export function mascotLine(jobs: AutoJobView[], schedulerEnabled: boolean): MascotLine {
-  if (!schedulerEnabled) {
-    return { pose: 'sleeping', text: 'Zzz… The scheduler is off on this backend, so nothing is sent automatically.' };
-  }
-  const job = leadJob(jobs);
-  if (!job) return { pose: 'shrug', text: 'I have no jobs to run. Add one in backend/config/autoJobs.json.' };
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-  const pose = POSE_BY_STATUS[job.status];
-  const next = job.nextAt ? fmtThaiDateTime(job.nextAt) : null;
-  switch (job.status) {
-    case 'waiting':
-      return { pose, text: `I am waiting for ${job.time}. Then I read the price and send the mail.` };
-    case 'running':
-      return { pose, text: 'Working on it now: reading the price and sending the mail…' };
-    case 'retrying':
-      return { pose, text: job.nextAt ? `Not done yet. I try again at ${fmtThaiTime(job.nextAt).slice(0, 5)}.` : 'Not done yet. I will try again soon.' };
-    case 'ok':
-      return {
-        pose,
-        text: `All done${job.price == null ? '' : `: silver ${job.price.toFixed(2)} USD/oz`}. ${next ? `See you ${next}.` : 'See you tomorrow.'}`,
-      };
-    case 'skipped':
-      return { pose, text: `Nothing to send today. ${next ? `Back on ${next}.` : ''}`.trim() };
-    case 'gave_up':
-      return { pose, text: 'I could not send it today and stopped trying. The reason is in the line below.' };
-    case 'disabled':
-      return { pose, text: 'This job is turned off, so I am taking a nap.' };
-    case 'missed':
-      return { pose, text: `I did not run at ${job.time}. The backend may have been off then.` };
+/** Every run that will happen today, earliest first. Jobs that are turned off have no run. */
+export function dayRuns(jobs: AutoJobView[]): DayRun[] {
+  return jobs
+    .filter(job => job.enabled)
+    .flatMap(job => job.rounds.map(round => ({
+      key: `${job.id}#${round.time}`,
+      name: job.label.replace(/ Mail$/, ''),
+      time: round.time,
+      status: round.status,
+      saves: job.savesToDb,
+      nextAt: round.nextAt,
+    })))
+    .filter(run => run.status !== 'disabled')
+    .sort((a, b) => a.time.localeCompare(b.time) || a.name.localeCompare(b.name));
+}
+
+/** Sentence for a run that needs attention */
+function problemText(run: DayRun): string {
+  const who = `${run.name} ${run.time}`;
+  switch (run.status) {
+    case 'running': return `${who}: working on it now, reading the data and sending the mail…`;
+    case 'gave_up': return `${who}: I could not send it and stopped trying. The reason is on its card.`;
+    case 'retrying': return run.nextAt ? `${who}: not done yet. I try again at ${fmtThaiTime(run.nextAt).slice(0, 5)}.` : `${who}: not done yet. I will try again soon.`;
+    default: return `${who}: I did not run. The backend may have been off then.`;
   }
+}
+
+/** Clawd's words for the page: what is sent or saved today and how far it is. One crab per run. */
+export function mascotLine(jobs: AutoJobView[], schedulerEnabled: boolean): MascotLine {
+  const runs = dayRuns(jobs);
+  if (!schedulerEnabled) {
+    return { pose: 'sleeping', headline: 'Zzz… The scheduler is off on this backend, so nothing is sent automatically.', detail: '', runs };
+  }
+  if (runs.length === 0) {
+    const none = jobs.length === 0;
+    return {
+      pose: none ? 'shrug' : 'sleeping',
+      headline: none ? 'I have no jobs to run. Add one in backend/config/autoJobs.json.' : 'No job is turned on, so I have nothing to send today.',
+      detail: '',
+      runs,
+    };
+  }
+
+  const mails = runs.length;
+  const saves = runs.filter(run => run.saves).length;
+  const plan = `Today I send ${plural(mails, 'mail')}${saves ? ` and save ${plural(saves, 'rate')}` : ''}.`;
+  const done = runs.filter(run => run.status === 'ok').length;
+  const skipped = runs.filter(run => run.status === 'skipped').length;
+  const next = runs.filter(run => run.status === 'waiting').sort((a, b) => (a.nextAt ?? '').localeCompare(b.nextAt ?? ''))[0];
+  const progress = [done ? `${done} done` : '', skipped ? `${skipped} skipped` : ''].filter(Boolean).join(', ');
+  const tail = next ? `Next: ${next.name} at ${next.time}.` : 'Nothing left for today.';
+  const detail = `${progress ? `${progress}. ` : ''}${tail}`;
+
+  const problem = PROBLEM_PRIORITY.map(status => runs.find(run => run.status === status)).find(Boolean);
+  if (problem) {
+    return { pose: POSE_BY_STATUS[problem.status], headline: problemText(problem), detail: `${plan} ${detail}`, runs };
+  }
+  const pose: ClawdPose = next ? 'waiting' : done ? 'happy' : 'shrug';
+  return { pose, headline: plan, detail, runs };
 }
 
 /** Sentence for the Run now mini mascot while a manual run is in progress or just finished */

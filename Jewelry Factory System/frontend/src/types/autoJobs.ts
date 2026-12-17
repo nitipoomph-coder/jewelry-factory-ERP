@@ -23,12 +23,49 @@ export interface AutoJobRecipient {
   result: RecipientResult;
 }
 
+/** What an Approve Date round sent: the numbers of the mail's summary block and the window it covers (Thai time, 'YYYY-MM-DD HH:MM:SS') */
+export interface ApproveSummary {
+  orders: number;
+  qty: number;
+  usd: number;
+  eur: number;
+  /** Total Silver Weight in grams (silver items only); rounds saved before this was added have none */
+  silverG?: number;
+  /** Orders counted in `orders` but left out of qty and amounts (prefixes in `excludedPrefixes`) */
+  leftOutOfTotals: number;
+  excludedPrefixes: string[];
+  from: string;
+  to: string;
+  round: string;
+}
+
+/** One run of a job today. A job with one daily time has one round; Approve Date has two. */
+export interface AutoJobRoundView {
+  /** Run time, Thailand time, HH:MM */
+  time: string;
+  status: AutoJobTodayStatus;
+  steps: AutoJobStep[];
+  attempts: number;
+  nextAt: string | null;
+  price: number | null;
+  /** Orders and totals the round sent (Approve Date); null before that and for other jobs */
+  summary: ApproveSummary | null;
+  message: string;
+  recipients: AutoJobRecipient[];
+}
+
 export interface AutoJobView {
   id: string;
   label: string;
-  /** Daily run time, Thailand time, HH:MM */
+  /** First daily run time, Thailand time, HH:MM */
   time: string;
+  /** Every run time of the day, ascending */
+  times: string[];
+  /** One entry per run of the day; the fields below (status, steps ...) are those of the round that matters now */
+  rounds: AutoJobRoundView[];
   enabled: boolean;
+  /** Each run also saves a value to the database (silver rate save is on in the config) */
+  savesToDb: boolean;
   status: AutoJobTodayStatus;
   steps: AutoJobStep[];
   attempts: number;
@@ -46,6 +83,8 @@ export interface AutoJobHistoryItem {
   at: string;
   jobId: string;
   dateThai: string;
+  /** Run time of the round (HH:MM) for jobs that run several times a day; null otherwise */
+  round: string | null;
   status: HistoryStatus;
   message: string;
 }
@@ -68,6 +107,19 @@ export interface MailPreview {
   html: string;
   nowThai: string;
   chartCount: number;
+  /** Approve Date only: number of orders in the preview window */
+  orderCount?: number;
+}
+
+/** Approve Date: the orders of the open window (what a manual mail would hold now), read only */
+export interface ApprovePeek {
+  dateThai: string;
+  nowThai: string;
+  window: { from: string; to: string };
+  roundLabel: string;
+  summary: Pick<ApproveSummary, 'orders' | 'qty' | 'usd' | 'eur' | 'silverG' | 'leftOutOfTotals' | 'excludedPrefixes'> | null;
+  orders: { orderNo: string; customer: string; qty: number; amountUsd: number }[];
+  error: string | null;
 }
 
 export interface SilverPeek {
