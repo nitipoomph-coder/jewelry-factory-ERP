@@ -6,7 +6,7 @@ import { ErpButton, ErpSegmentedControl } from '../../ui/ErpButtons';
 import { BREADCRUMBS } from '../../../config/breadcrumbs';
 import { PREVIEW_SCENARIOS, RUNNING_ACTIVE_STEPS, buildPreviewStatus, type PreviewScenario } from '../../../config/autoJobPreview';
 import { useTopbarRefresh } from '../../../hooks/useTopbarRefresh';
-import { fetchApprovePeek, fetchAutoJobsStatus, fetchMailPreview, fetchSilverPeek, runAutoJob, setSchedulerEnabled } from '../../../services/autoJobsAPI';
+import { fetchApprovePeek, fetchAutoJobsStatus, fetchMailPreview, fetchSalesTargetPeek, fetchSilverPeek, runAutoJob, setSchedulerEnabled } from '../../../services/autoJobsAPI';
 import type { AutoJobRunAction, AutoJobsStatus } from '../../../types/autoJobs';
 import { ApproveDateCard } from './ApproveDateCard';
 import { AutoJobCard } from './AutoJobCard';
@@ -14,6 +14,7 @@ import { AutoJobHistoryTable } from './AutoJobHistoryTable';
 import { AutoJobRoutineList } from './AutoJobRoutineList';
 import { AutoJobsMascotBand } from './AutoJobsMascotBand';
 import { AutoJobsSkeleton } from './AutoJobsSkeleton';
+import { SalesTargetCard } from './SalesTargetCard';
 
 type Source = 'live' | 'preview';
 const SOURCE_OPTIONS: { value: Source; label: string }[] = [
@@ -100,7 +101,7 @@ export function AutoJobsDashboard() {
   const selectedJob = status?.jobs.find(j => j.id === selectedId) ?? status?.jobs[0] ?? null;
   const jobLabels = useMemo(() => Object.fromEntries((status?.jobs ?? []).map(j => [j.id, j.label])), [status]);
 
-  // Manual run buttons (silver rate and approve date jobs); the status is reloaded after a run
+  // Manual run buttons (silver rate, approve date and sales target jobs); the status is reloaded after a run
   const manual = useMemo(() => {
     const run = async (jobId: string, action: AutoJobRunAction) => {
       try {
@@ -112,6 +113,7 @@ export function AutoJobsDashboard() {
     return {
       silver: { run, peek: fetchSilverPeek, preview: fetchMailPreview },
       approve: { run, peek: fetchApprovePeek, preview: fetchMailPreview },
+      sales: { run, peek: fetchSalesTargetPeek, preview: fetchMailPreview },
     };
   }, []);
 
@@ -188,9 +190,11 @@ export function AutoJobsDashboard() {
                 <div className={source === 'live' && loading ? 'opacity-50 pointer-events-none' : ''} aria-busy={source === 'live' && loading}>
                   {selectedJob && selectedJob.id === 'approveDate'
                     ? <ApproveDateCard key={selectedJob.id} job={selectedJob} now={now} manual={source === 'live' ? manual.approve : undefined} />
-                    : selectedJob
-                      ? <AutoJobCard key={selectedJob.id} job={selectedJob} now={now} manual={source === 'live' && selectedJob.id === 'silverRate' ? manual.silver : undefined} />
-                      : <p className="m-0 text-[var(--color-text-tertiary)]">No jobs are set up. Add them in backend/config/autoJobs.json.</p>}
+                    : selectedJob && selectedJob.id === 'salesTarget'
+                      ? <SalesTargetCard key={selectedJob.id} job={selectedJob} now={now} manual={source === 'live' ? manual.sales : undefined} />
+                      : selectedJob
+                        ? <AutoJobCard key={selectedJob.id} job={selectedJob} now={now} manual={source === 'live' && selectedJob.id === 'silverRate' ? manual.silver : undefined} />
+                        : <p className="m-0 text-[var(--color-text-tertiary)]">No jobs are set up. Add them in backend/config/autoJobs.json.</p>}
                 </div>
                 <AutoJobHistoryTable rows={status.history} jobLabels={jobLabels} />
               </div>

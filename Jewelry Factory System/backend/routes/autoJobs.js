@@ -6,18 +6,18 @@
  *               GET  /api/admin/auto-jobs/:id/peek
  *               GET  /api/admin/auto-jobs/:id/preview
  * Page/Menu:    Security & Audit > Auto Jobs (menu id `admin-auto-jobs`) — admin only
- * Description:  Status of the Auto Jobs (silver rate mail, approve date mail): today's state per round, step progress, mail server
+ * Description:  Status of the Auto Jobs (silver rate mail, approve date mail, sales target mail): today's state per round, step progress, mail server
  *               answers per address and the run history, read from data/auto-jobs-state.json and
  *               config/autoJobs.json. The test endpoint sends ONE [TEST] mail of a job to the recipients
  *               in the config (at most once a minute per job). The run endpoint is the manual button: it really sends
  *               and/or saves with the latest Kitco price (see jobs/silverRateJob.js, mode), at most
  *               once every 20 seconds per job; the save needs jobs.<id>.dbWrite.enabled and an allowed DB_HOST.
  *               The peek endpoint returns the current Kitco bar and today's database rows (silver rate), or the orders of the open
- *               window (approve date), SELECT only, for comparison.
+ *               window (approve date), or the month to date against the target (sales target), SELECT only, for comparison.
  *               The preview endpoint returns the mail as it would be sent now (subject + HTML with the charts embedded); it sends and saves nothing.
  *               The scheduler endpoint is the On/Off switch on the page: it saves the choice in data/auto-jobs-scheduler.json
  *               (this machine only, see jobs/schedulerSwitch.js). It never stops an attempt that is already running.
- * Data boundary: the approve date job only SELECTs (OrdHD). The only database write is the controlled silver rate save (CLAUDE.md exception 4, ITSP only), reached only
+ * Data boundary: the approve date job only SELECTs (OrdHD) and the sales target job only SELECTs one view (VW_Web_SalesAllOrders). The only database write is the controlled silver rate save (CLAUDE.md exception 4, ITSP only), reached only
  *               through the run endpoint (admin) or the scheduler. Nothing secret is returned (no SMTP settings).
  */
 const express = require('express');

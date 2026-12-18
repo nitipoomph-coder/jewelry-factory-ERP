@@ -33,6 +33,18 @@
       "bcc": [],
       "excludeFromTotals": ["BBT"],
       "sendWhenEmpty": false
+    },
+    "salesTarget": {
+      "_help": "Fridays only (Thai date). Late start: still sends within giveUpAfterMinutes (to 20:00). targets = the month's target in USD, key YYYY-MM; the numbers here are examples only. A month with no valid target is skipped (no mail).",
+      "enabled": false,
+      "fromName": "CLL Sales Target",
+      "time": "18:00",
+      "retryEveryMinutes": 5,
+      "giveUpAfterMinutes": 120,
+      "to": ["name@clljewelry.com"],
+      "cc": [],
+      "bcc": [],
+      "targets": { "2026-12": 1000000 }
     }
   }
 }

@@ -6,6 +6,7 @@ import type {
   AutoJobTodayStatus,
   AutoJobsStatus,
   AutoJobView,
+  SalesTargetSummary,
 } from '../types/autoJobs';
 
 /**
@@ -52,8 +53,8 @@ function thaiDate(epoch: number): string {
   return new Date(epoch + THAI_OFFSET).toISOString().slice(0, 10);
 }
 
-function buildSteps(states: AutoJobStepState[], times: (number | null)[]): AutoJobStep[] {
-  return STEP_LABELS.map((s, i) => ({ ...s, state: states[i], at: times[i] == null ? null : new Date(times[i] as number).toISOString() }));
+function buildSteps(states: AutoJobStepState[], times: (number | null)[], labels: Pick<AutoJobStep, 'key' | 'label'>[] = STEP_LABELS): AutoJobStep[] {
+  return labels.map((s, i) => ({ ...s, state: states[i], at: times[i] == null ? null : new Date(times[i] as number).toISOString() }));
 }
 
 const RECIPIENT_ADDRESSES: { address: string; field: AutoJobRecipient['field'] }[] = [
@@ -157,6 +158,80 @@ function historyRows(now: number): AutoJobHistoryItem[] {
   return rows.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 
+// ---- Sales Target job (every Friday 18:00): the same scenarios, with sample figures ----
+
+const SALES_STEP_LABELS: Pick<AutoJobStep, 'key' | 'label'>[] = [
+  { key: 'scheduled', label: 'Scheduled time' },
+  { key: 'read', label: 'Read sales' },
+  { key: 'send', label: 'Send mail' },
+  { key: 'accepted', label: 'Mail server accepted' },
+];
+
+const SALES_SENT_MESSAGE = 'Achieved 1,223,513.08 $ of 1,500,000.00 $ (82 %), sent to 3 address(es)';
+
+/** First 18:00 Friday run (Thailand time) that is still ahead of `now` */
+function nextFridayRun(now: number): number {
+  let at = lastScheduled(now, 18);
+  while (at <= now || new Date(at + THAI_OFFSET).getUTCDay() !== 5) at += DAY;
+  return at;
+}
+
+function salesSample(at: number): SalesTargetSummary {
+  return { month: thaiDate(at).slice(0, 7), target: 1500000, achieved: 1223513.08, remaining: 276486.92, percent: 82, from: `${thaiDate(at).slice(0, 7)}-01`, to: thaiDate(at) };
+}
+
+function salesTargetJob(scenario: PreviewScenario, now: number, activeStep: number): AutoJobView {
+  const p = scenarioParts(scenario, now, activeStep);
+  const shift = lastScheduled(now, 18) - lastScheduled(now);
+  const at = lastScheduled(now, 18);
+  const times = p.times.map(t => (t == null ? null : t + shift));
+  const nextAt = p.status === 'retrying' ? p.nextAt : p.nextAt == null ? null : nextFridayRun(now);
+  const messages: Record<PreviewScenario, string> = {
+    waiting: 'Waiting for the scheduled time',
+    running: activeStep === 1 ? 'Reading the sales of the month' : activeStep === 2 ? 'Sending the mail' : 'Waiting for the mail server answer',
+    retrying: 'The database is busy right now. Please try again in a moment.',
+    sent: SALES_SENT_MESSAGE,
+    gave_up: 'Gave up after 25 attempt(s): Mail server refused the connection',
+    weekend: `Not a Friday (${thaiDate(at)}), no mail`,
+    missed: 'The 18:00 run did not start (backend was off?)',
+    off: 'The scheduler is off on this backend',
+  };
+  const steps = buildSteps(p.states, times, SALES_STEP_LABELS);
+  const sales = p.status === 'ok' ? salesSample(at) : null;
+  const job: AutoJobView = {
+    id: 'salesTarget',
+    label: 'Sales Target Mail',
+    time: '18:00',
+    times: ['18:00'],
+    enabled: true,
+    savesToDb: false,
+    status: p.status,
+    steps,
+    attempts: p.attempts,
+    nextAt: nextAt == null ? null : new Date(nextAt).toISOString(),
+    price: null,
+    message: messages[scenario],
+    recipients: p.recipients,
+    rounds: [],
+  };
+  job.rounds = [{ time: job.time, status: job.status, steps, attempts: job.attempts, nextAt: job.nextAt, price: null, summary: null, sales, message: job.message, recipients: job.recipients }];
+  return job;
+}
+
+function salesHistoryRows(now: number): AutoJobHistoryItem[] {
+  const base = lastScheduled(now, 18);
+  const rows: AutoJobHistoryItem[] = [];
+  for (let i = 1; i <= 9; i++) {
+    const day = base - i * DAY;
+    const friday = new Date(day + THAI_OFFSET).getUTCDay() === 5;
+    rows.push({
+      at: new Date(day + 3000).toISOString(), jobId: 'salesTarget', dateThai: thaiDate(day), round: null,
+      status: friday ? 'ok' : 'skipped', message: friday ? SALES_SENT_MESSAGE : `Not a Friday (${thaiDate(day)}), no mail`,
+    });
+  }
+  return rows;
+}
+
 export function buildPreviewStatus(scenario: PreviewScenario, now: number, activeStep = 1): AutoJobsStatus {
   const p = scenarioParts(scenario, now, activeStep);
   const job: AutoJobView = {
@@ -176,5 +251,6 @@ export function buildPreviewStatus(scenario: PreviewScenario, now: number, activ
     rounds: [],
   };
   job.rounds = [{ time: job.time, status: job.status, steps: job.steps, attempts: job.attempts, nextAt: job.nextAt, price: job.price, summary: null, message: job.message, recipients: job.recipients }];
-  return { schedulerEnabled: scenario !== 'off', configError: null, jobs: [job], history: historyRows(now) };
+  const history = [...historyRows(now), ...salesHistoryRows(now)].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return { schedulerEnabled: scenario !== 'off', configError: null, jobs: [job, salesTargetJob(scenario, now, activeStep)], history };
 }

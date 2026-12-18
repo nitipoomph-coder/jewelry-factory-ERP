@@ -70,6 +70,8 @@ function buildRoundView({ id, job, jobCfg, slot, allowedDomains, state, schedule
     price: typeof data.price === 'number' ? data.price : null,
     /** What the round sent (orders, totals, window), for jobs that report it; null otherwise */
     summary: data.summary || null,
+    /** Figures of a Sales Target round (target, achieved, amount to achieve, percent, period); null for other jobs */
+    sales: data.sales || null,
     message,
     recipients: recipientRows(jobCfg, allowedDomains, st ? st.recipients : []),
   };

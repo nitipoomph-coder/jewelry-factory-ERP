@@ -8,6 +8,7 @@ const express = require('express');
 const router = express.Router();
 const { getPool, sql } = require('../db');
 const { buildSalesFilters, salesDateBasis } = require('../utils/dateFilters');
+const { resolveSalesBasis } = require('../utils/salesBasis');
 
 /*
  * =============================================================================
@@ -23,6 +24,8 @@ const { buildSalesFilters, salesDateBasis } = require('../utils/dateFilters');
  * - Uses legacy NOT IN OrdNo blocklist: BBP, BBK, BBS, BBL, BBT, BBD.
  * - Active customers only: CustStatus = 'Y'.
  * - Date basis: dateField=ordDate (default, OrdDate) or dueDate (DueDate), for every grouping below.
+ * - Data basis: basis=po (default, VW_Web_SalesDashboard, orders with a PO number) or basis=all
+ *   (VW_Web_SalesAllOrders, every order, same as the legacy system). Other value = 400.
  * - Day period (startDate + endDate): also returns daily / dailyQty per customer, keyed 'MM-DD'
  *   (Customer Report Matrix Day view).
  * =============================================================================
@@ -41,6 +44,8 @@ const { buildSalesFilters, salesDateBasis } = require('../utils/dateFilters');
 // Customer Summary cards and Top Orders first ranking source.
 router.get('/customer-summary', async (req, res) => {
   try {
+    // Data basis: the view name comes from the fixed list in utils/salesBasis.js
+    const { view: salesView } = resolveSalesBasis(req);
     const pool = await getPool();
     const request = pool.request();
     
@@ -75,7 +80,7 @@ router.get('/customer-summary', async (req, res) => {
         ItemNo,
         ProductType
       INTO #FilteredSales
-      FROM VW_Web_SalesDashboard WITH (NOLOCK)
+      FROM ${salesView} WITH (NOLOCK)
       WHERE ${sargableDateCondition}
         AND ISNULL(CustStatus, 'Y') = 'Y'
         ${typeCondition};

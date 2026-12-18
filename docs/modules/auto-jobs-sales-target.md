@@ -1,0 +1,99 @@
+# Auto Jobs: Sales Target Mail (`salesTarget`)
+
+Job 3 of Auto Jobs. Shared parts (scheduler, switch, recipients, `.env`, page) are in [auto-jobs.md](auto-jobs.md). Database use: SELECT only (one view, `dbo.VW_Web_SalesAllOrders`).
+
+## What it does
+
+Built, **off until you add its block** to `config/autoJobs.json`. Every Friday at 18:00 Thai time it emails four figures in USD, replacing the mail the owner wrote by hand (subject `SSA_PO_02_Sales Amount Weekly <date> $<amount>`):
+
+| Figure | Rule |
+|--------|------|
+| Target | The month's target from the config (`jobs.salesTarget.targets["YYYY-MM"]`) |
+| Achieved | Sales from the 1st of the month up to and including the send date (month to date, not chained from the week before) |
+| Amount to achieve Target | Target minus Achieved, never below zero (a month above target shows `0.00 $`) |
+| % to Target | Achieved / Target, rounded to a whole percent; the real number even above 100 (112 %) |
+
+Nothing else is in the mail: no greeting, no customers, no EUR line.
+
+## Where to change things (Sales Target)
+
+| I want to... | Edit this | Restart backend? |
+|--------------|-----------|------------------|
+| Set the target of a month | `backend/config/autoJobs.json` -> `jobs.salesTarget.targets` (`{ "2026-12": 1500000 }`, key `YYYY-MM`, number in USD) | No |
+| Change To / CC / BCC (its own lists) | `jobs.salesTarget.to / cc / bcc` | No |
+| Change the send time | `jobs.salesTarget.time` (`"18:00"`, Thai time) | No |
+| Change the sender name | `jobs.salesTarget.fromName` | No |
+| Change retry / give-up time | `jobs.salesTarget.retryEveryMinutes / giveUpAfterMinutes` | No |
+| Change the subject start (`SSA_PO_02_Sales Amount Weekly`), mail layout | `backend/jobs/salesTargetJob.js` (`SUBJECT_PREFIX`, `buildEmail`) | Yes |
+| Change which sales count | The view `VW_Web_SalesAllOrders` (owner only, `backend/sql/views/VW_Web_SalesAllOrders.sql`) and `backend/services/salesTargetService.js` | Yes |
+
+## Config block
+
+Add by hand to `backend/config/autoJobs.json` (the real file is not in git; the template is `autoJobs.example.json`, `enabled: false` there). Recipients are plain `@clljewelry.com` addresses.
+
+```json
+"salesTarget": {
+  "enabled": true,
+  "fromName": "CLL Sales Target",
+  "time": "18:00",
+  "retryEveryMinutes": 5,
+  "giveUpAfterMinutes": 120,
+  "to": ["name@clljewelry.com"],
+  "cc": [],
+  "bcc": [],
+  "targets": { "2026-12": 1500000 }
+}
+```
+
+## How a run works
+
+Job id `salesTarget`, label "Sales Target Mail", one run a day (`time`), state key `salesTarget`. Steps: Scheduled time, Read sales, Send mail, Mail server accepted. Retries and give-up follow the shared rules.
+
+- **Date:** the Thai date at run time. The month and the target use that Thai calendar day.
+- **Friday only:** the scheduled run on any other day is **Skipped** ("Not a Friday", no mail). A Friday that is a holiday still sends.
+- **No target:** when the month has no entry in `targets`, or it is not a positive number, the run is **Skipped** with the message `No sales target for 2027-01: add "2027-01" under jobs.salesTarget.targets ...` (no mail). The Auto Jobs page shows the message on the job card and in the history, and the Run now panel shows it with the send button off. A skipped day is not retried: add the target, then use **Send mail now**.
+- **Manual send and test mail:** the Friday rule applies to the scheduled run only. **Send mail now** (and the test mail) works on any day and sends the month to date of that day. This was chosen by the implementation, not by the owner: ask if it should be Friday only.
+- **Percent rounding:** whole percent by normal rounding, so 99.6 % shows 100 % while a small amount to achieve is still left. Ask the owner if it should round down.
+
+## Mail layout
+
+- **Subject:** `SSA_PO_02_Sales Amount Weekly 18 December 2026 $1,223,513.08` (Gregorian year; `$` before the amount in the subject = Achieved; a test mail starts with `[TEST] `). The pattern start is the constant `SUBJECT_PREFIX`.
+- **Page:** same style as the Approve mail: a navy heading bar `Sales Amount Weekly 1 – 18 December 2026` (the period shows the figure is cumulative; on the 1st it shows one day), then a strip of 4 cells (Target, Achieved, Amount to achieve Target, % to Target). Sign and unit after the number (`1,223,513.08 $`, `82 %`), numbers in blue. Table layout and inline styles only, no images (Outlook desktop). No greeting line.
+
+## Data rule
+
+- **Source:** `dbGeneration.dbo.VW_Web_SalesAllOrders WITH (NOLOCK)`, created by the owner on 2026-12-18 (same 42 columns as `VW_Web_SalesDashboard`, no PO filter; the legacy VB rule). It already leaves out cancelled orders and the prefixes BBP / BBK / BBS / BBL / BBT / BBD.
+- **Achieved** = `SUM(ItemAmnt)` where `OrdDate >= first of the month` and `OrdDate < send date + 1 day`. `ItemAmnt` is already the USD amount (the legacy system shows USD only). Never sum `SumOrdExchAmnt`: it is the order total and repeats on every line.
+- **Checked:** 1-18 Dec 2026 gives 817 orders and 1,638,007.77 USD, equal to the legacy form's header total (`node scripts/test-sales-target.js --db --day=2026-12-18`). The 1,223,513.08 in the subject example above is only a format sample.
+- One query, parameterized, `queryWithDeadlockRetry`; totals, rounding to cents, percentages and the target are calculated in Node. Money is rounded to cents.
+
+## Run now (manual panel)
+
+On the job's page: Run now shows the same four cells as the mail (month so far up to today), **Preview mail**, **Check sales** and **Send mail now** (asks first). The send button uses the lowest severity colour (`erp-btn--risk-low`: it only sends a mail, nothing is written to the database). It is off while a run is working, when the job is disabled, and when there are no figures (no target for the month, or the database could not be read; the reason is written above the cells). Admin only, at most one run every 20 seconds per job, never saves anything.
+
+## Files
+
+| Path | Purpose |
+|------|---------|
+| `backend/jobs/salesTargetJob.js` | The job (Friday rule, target check, mail layout, Run now data, Preview) |
+| `backend/services/salesTargetService.js` | SELECT-only month-to-date read, target lookup, the four figures |
+| `backend/jobs/registry.js`, `backend/jobs/statusView.js` | Job list; `statusView` passes `sales` (the figures of the run) to the page |
+| `backend/config/autoJobs.example.json` | Config template (`salesTarget` block, disabled) |
+| `backend/scripts/test-sales-target.js` | Checks with stubbed mail and database; `--db` reads the real month to date |
+| `frontend/src/components/dashboard/autoJobs/SalesTargetCard.tsx`, `SalesTargetManualRun.tsx` | The job's page: status, steps, figures of the last run, recipients, Run now panel |
+| `frontend/src/config/autoJobPreview.ts` | Sample Sales Target job and history for `?preview=1` |
+
+## Tests
+
+- `node scripts/test-sales-target.js` (logic only: Friday rule, target rules, rounding, mail text, `run()` paths, the scheduler on Friday and Saturday, retry, status view; mail and database are stubs, no mail is sent). `--db` also reads the real month to date (SELECT only).
+- `node scripts/test-approve-date.js` must still pass.
+
+## Known limits
+
+- The shared status view does not know about "Friday only": on a Monday the page shows the job as Waiting until 18:00, then Skipped ("Not a Friday"), and the mascot sentence counts it among the day's mails. Each non-Friday adds one Skipped row to the shared history (limit 200 rows).
+
+## Rules that must stay
+
+- **Database:** SELECT only on `dbo.VW_Web_SalesAllOrders WITH (NOLOCK)`, parameterized, one query. No write, no stored procedure, no new SQL object.
+- **Mail build:** table layout and inline styles only, no images (Outlook desktop).
+- **Customers:** this mail shows none; never add customer names.

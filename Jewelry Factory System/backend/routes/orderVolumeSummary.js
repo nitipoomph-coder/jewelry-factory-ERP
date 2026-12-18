@@ -5,8 +5,9 @@
 // Page:   Order List (/dashboard/sales-customer-detail) — drill-down from Customer Report Matrix
 // Data:   order lines from VW_Web_SalesDashboard (read-only, NOLOCK) — the same view and
 //         filters as Sales Summary / Customer Report (/api/dashboard/customer-summary), so the
-//         drill-down totals reconcile with the page it was opened from. The view leaves out
-//         non-sales prefixes (BBP pre-production, BBL location split of BBC orders, BBT returns,
+//         drill-down totals reconcile with the page it was opened from. With basis=all the view is
+//         VW_Web_SalesAllOrders instead (every order, legacy rule); basis=po (default) keeps the above.
+//         The default view leaves out non-sales prefixes (BBP pre-production, BBL location split of BBC orders, BBT returns,
 //         BBS showroom, BBK stock, BBD development samples).
 // Filter: years / months / week range / day range / date basis (buildSalesFilters)
 //         + customers or excludeCustomers (General group)
@@ -18,13 +19,14 @@ const express = require('express');
 const router = express.Router();
 const { getPool } = require('../db');
 
-const SALES_VIEW = 'dbo.VW_Web_SalesDashboard';
-
 const { salesDateBasis, buildSalesFilters } = require('../utils/dateFilters');
+const { resolveSalesBasis } = require('../utils/salesBasis');
 
 // [SALES ORDER DETAIL] GET /api/dashboard/sales-orders
 router.get('/sales-orders', async (req, res) => {
   try {
+    // Data basis: the view name comes from the fixed list in utils/salesBasis.js
+    const { view: salesView } = resolveSalesBasis(req);
     const pool = await getPool();
     const request = pool.request();
     const { dateExpr } = salesDateBasis(req, 'v');
@@ -63,7 +65,7 @@ router.get('/sales-orders', async (req, res) => {
         v.ItemPrice AS itemPrice,
         v.ItemAmnt AS itemAmnt,
         ISNULL(v.ExportQty * v.ItemPrice, 0) AS shippedAmnt
-      FROM ${SALES_VIEW} v WITH (NOLOCK)
+      FROM ${salesView} v WITH (NOLOCK)
       WHERE ${whereSql}
         AND ISNULL(v.CustStatus, 'Y') = 'Y'
       ORDER BY v.OrdDate DESC, v.OrdNo, v.OrdLineNo

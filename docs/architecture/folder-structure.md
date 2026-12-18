@@ -75,7 +75,8 @@ gemstone-lifecycle-management/
     │       │   │   ├── overview/
     │       │   │   │   └── FactoryOutputTrendChart.tsx  # Custom HTML bar chart (not recharts)
     │       │   │   ├── customerSales/
-    │       │   │   │   └── CustomerSalesChart.tsx       # ComposedChart (Bar + Line) for customer sales
+    │       │   │   │   ├── CustomerSalesChart.tsx       # ComposedChart (Bar + Line) for customer sales
+    │       │   │   │   └── SalesBasisSwitch.tsx         # Data basis switch (Orders with PO / All orders (legacy)) + helper line, shared by Summary, Matrix, Order List
     │       │   │   ├── productionSummary/
     │       │   │   │   ├── ProductionSummaryChart.tsx   # ComposedChart for production output by group
     │       │   │   │   ├── ProductionSummaryTable.tsx   # Data table for production output
@@ -83,7 +84,7 @@ gemstone-lifecycle-management/
     │       │   │   │   └── ProductionDashboardSkeleton.tsx # Loading skeleton
     │       │   │   ├── materialReadiness/       # Material Readiness (Board, Timeline, Table, line drawer, standard packaging list, Parts tab with packaging stock, skeleton, photo, format helpers)
     │       │   │   ├── subcontractAging/        # Subcontract Aging Report (age cells, Lines and Vendors tables, skeleton, format helpers; config/agingBuckets.ts, types/subcontract.ts)
-    │       │   │   ├── autoJobs/                # Auto Jobs status page (live from the API; sample states only with ?preview=1): AutoJobsDashboard, AutoJobCard (silver), ApproveDateCard (one row per round + Run now), ApproveDateManualRun, JobRecipients, AutoJobRoutineList, MailPreviewDialog (left list of routines), AutoJobsMascotBand (one flat row: Clawd + one-sentence status + Scheduler switch), SchedulerSwitch (Scheduler On/Off switch with confirm), ClawdMascot / clawdPoses (pixel mascot, 8 poses), mascotSpeech (status to pose and sentence), PipelineSteps (one-row animated step line), SilverRateManualRun (Run now buttons + Kitco/database check), AutoJobHistoryTable, AutoJobsSkeleton, autoJobFormat, autoJobs.css; config/autoJobPreview.ts, types/autoJobs.ts, services/autoJobsAPI.ts
+    │       │   │   ├── autoJobs/                # Auto Jobs status page (live from the API; sample states only with ?preview=1): AutoJobsDashboard, AutoJobCard (silver), ApproveDateCard (one row per round + Run now), ApproveDateManualRun, SalesTargetCard (Friday sales-target job + Run now), SalesTargetManualRun, JobRecipients, AutoJobRoutineList, MailPreviewDialog (left list of routines), AutoJobsMascotBand (one flat row: Clawd + one-sentence status + Scheduler switch), SchedulerSwitch (Scheduler On/Off switch with confirm), ClawdMascot / clawdPoses (pixel mascot, 8 poses), mascotSpeech (status to pose and sentence), PipelineSteps (one-row animated step line), SilverRateManualRun (Run now buttons + Kitco/database check), AutoJobHistoryTable, AutoJobsSkeleton, autoJobFormat, autoJobs.css; config/autoJobPreview.ts, types/autoJobs.ts, services/autoJobsAPI.ts
     │       │   │   ├── productionForecast/
     │       │   │   │   ├── ProductionForecastChart.tsx  # ComposedChart for forecast
     │       │   │   │   ├── ProductionForecastDashboard.tsx # Dashboard wrapper
@@ -189,6 +190,7 @@ gemstone-lifecycle-management/
     │       │   ├── menuConfig.ts           # Sidebar menu structure definition (role-based)
     │       │   ├── formConfigs.ts          # Document form field configurations (all doc types)
     │       │   ├── customerGroups.ts       # SSOT for customer group mapping (N008, MLT, etc.)
+    │       │   ├── salesBasis.ts           # Data basis type (po / all), labels, helper lines, URL parser
     │       │   ├── orderDetailColumns.ts   # Order detail table column definitions
     │       │   └── productionSummaryConfig.ts # Production step/group/mode definitions
     │       │
@@ -263,6 +265,7 @@ gemstone-lifecycle-management/
         │   ├── silverHistoryService.js # SELECT-only London Fix history (CostDB.dbo.Info_UpMatCurr, last row of each day) for the mail charts
         │   ├── chartImage.js          # Line chart → SVG → PNG (@resvg/resvg-js) for mail images
         │   ├── approveOrdersService.js # SELECT-only read of approved orders (OrdHD, by CreateDate window) + summary totals for the Approve Date mail
+        │   ├── salesTargetService.js  # SELECT-only month-to-date sales from VW_Web_SalesAllOrders + target lookup + the four figures for the Sales Target mail
         │   └── silverRateDbService.js # Silver rate save: INSERT Info_UpMatCurr + UPDATE Mat_CllRange in one transaction (ITSP and CLLDBS only, off by default, CLAUDE.md exception 4)
         │
         ├── jobs/                      # ⏰ Auto Jobs (Scheduler switch on the page, default from AUTO_JOBS_ENABLED; one machine only)
@@ -274,14 +277,21 @@ gemstone-lifecycle-management/
         │   ├── thaiTime.js            # Thailand time helpers (UTC+7)
         │   ├── approveDateJob.js      # Approve Date mail, two rounds a day (jobs.approveDate.times): orders approved since the previous round (SELECT only), summary + order table, Preview and Run now
         │   ├── approveWindow.js       # Pure time windows of the rounds (chained, Sunday skipped, round names)
+        │   ├── salesTargetJob.js      # Sales Target mail, Fridays 18:00 (jobs.salesTarget): Target, Achieved month to date, Amount to achieve, % to Target (USD, SELECT only), Preview and Run now
         │   └── silverRateJob.js       # Silver rate mail 08:00 (Kitco → email; weekends skipped; declares its steps and reports progress; mail + three London Fix charts (1 Week / this month / 1 Year, SELECT only), never writes to a DB)
         │
+        ├── utils/
+        │   └── salesBasis.js          # Data basis of the Sales pages: fixed list po -> VW_Web_SalesDashboard, all -> VW_Web_SalesAllOrders (bad value = 400)
+        │
         ├── scripts/
+        │   ├── test-sales-basis.js    # Read-only check of the two sales views (same 42 columns, totals, header total); exit 1 on failure
         │   ├── test-silver-db.js      # Shows the row the silver rate save would write (--lf --usd); --write really saves (ITSP and CLLDBS only)
         │   ├── test-approve-date.js   # Checks of windows, totals, mail and the two-round scheduler (no mail, no DB write); --db also reads real orders (SELECT only)
+        │   ├── test-sales-target.js   # Checks of the Sales Target job with stubbed mail and database (no mail, no DB write); --db reads the real month to date (SELECT only)
         │   └── test-silver-mail.js    # Manual test of silverRateJob: [TEST] mail to config recipients or --to/--cc/--bcc (--dry-run prints, sends nothing; still reads Kitco and SELECTs the chart data)
         │
         └── sql/                        # 🗄️ SP baselines, views, and planned index scripts
+            ├── views/                  # View definitions the owner runs in SSMS (VW_Web_SalesDashboard, VW_Web_SalesAllOrders); agents never run them
             ├── indexes.sql             # Planned index set (NOT deployed — see docs/dba/index-gap-and-proposal.md)
             ├── stored-procedures/      # Current SP baseline (stripped base64 blobs → returns SampleItemNo)
             ├── _baseline/              # Original SP/column/index snapshot (rollback + reference)

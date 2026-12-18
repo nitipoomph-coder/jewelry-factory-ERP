@@ -6,5 +6,6 @@
  */
 const silverRate = require('./silverRateJob');
 const approveDate = require('./approveDateJob');
+const salesTarget = require('./salesTargetJob');
 
-module.exports = { [silverRate.id]: silverRate, [approveDate.id]: approveDate };
+module.exports = { [silverRate.id]: silverRate, [approveDate.id]: approveDate, [salesTarget.id]: salesTarget };

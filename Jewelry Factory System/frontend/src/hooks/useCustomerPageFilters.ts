@@ -1,8 +1,9 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ALL_GROUPS, type CustomerGroup } from '../config/customerGroups';
 import { usePeriodSetup, type PeriodSetupConfig, type PeriodPreset } from './usePeriodSetup';
 import { parseListParam } from '../utils/periodUtils';
+import { DEFAULT_SALES_BASIS, parseSalesBasis, type SalesBasis } from '../config/salesBasis';
 
 export const ALL_GROUP_IDS = ALL_GROUPS.map((group: CustomerGroup) => group.id);
 
@@ -29,6 +30,9 @@ export function useCustomerPageFilters(availableYears: string[], configOverrides
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [manualGroups, setManualGroups] = useState<string[] | null>(() => manualGroupsFromParam(searchParams.get('groups')));
+  // Data basis (Orders with PO / All orders (legacy)); the URL carries `basis=all` only when it is not the default
+  const [basis, setBasis] = useState<SalesBasis>(() => parseSalesBasis(searchParams.get('basis')));
+  const resetBasis = useCallback(() => setBasis(DEFAULT_SALES_BASIS), []);
 
   // Initialize unified Period Setup Hook
   const periodSetupConfig = useMemo(() => ({
@@ -42,9 +46,10 @@ export function useCustomerPageFilters(availableYears: string[], configOverrides
     allowDateFieldToggle: true,
     onReset: () => {
       setManualGroups(null);
+      resetBasis();
     },
     ...configOverrides
-  }), [availableYears, configOverrides]);
+  }), [availableYears, configOverrides, resetBasis]);
 
   const periodSetup = usePeriodSetup(periodSetupConfig);
 
@@ -63,6 +68,21 @@ export function useCustomerPageFilters(availableYears: string[], configOverrides
     }
   }, [manualGroups, searchParams, setSearchParams]);
 
+  // Sync basis to URL: default → no param; `all` → basis=all
+  useEffect(() => {
+    const currentBasis = searchParams.get('basis') || '';
+    const targetBasis = basis === DEFAULT_SALES_BASIS ? '' : basis;
+
+    if (currentBasis !== targetBasis) {
+      setSearchParams(prev => {
+        const next = new URLSearchParams(prev);
+        if (targetBasis) next.set('basis', targetBasis);
+        else next.delete('basis');
+        return next;
+      }, { replace: true });
+    }
+  }, [basis, searchParams, setSearchParams]);
+
   const isFiltered = useMemo(() => {
     const currentMonth = String(new Date().getMonth() + 1);
     const isDefaultMonth = periodSetup.committed.preset === 'month' && periodSetup.committed.selectedMonths?.length === 1 && periodSetup.committed.selectedMonths[0] === currentMonth;
@@ -70,8 +90,9 @@ export function useCustomerPageFilters(availableYears: string[], configOverrides
     const isPeriodFiltered = !(isDefaultMonth || isFullYear) || periodSetup.committed.compareActive1 || periodSetup.committed.compareActive2;
 
     const isGroupsFiltered = manualGroups !== null;
-    return isPeriodFiltered || isGroupsFiltered;
-  }, [periodSetup.committed, manualGroups]);
+    const isBasisFiltered = basis !== DEFAULT_SALES_BASIS;
+    return isPeriodFiltered || isGroupsFiltered || isBasisFiltered;
+  }, [periodSetup.committed, manualGroups, basis]);
 
   const resetFilters = () => {
     periodSetup.actions.reset();
@@ -80,6 +101,8 @@ export function useCustomerPageFilters(availableYears: string[], configOverrides
   return {
     periodSetup,
     groupSelection: { manualGroups, setManualGroups },
+    basis,
+    setBasis,
     isFiltered,
     resetFilters
   };

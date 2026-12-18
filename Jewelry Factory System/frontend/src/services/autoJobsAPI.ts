@@ -1,5 +1,5 @@
 import { fetchWithAuth } from '../utils/fetchWithAuth';
-import type { ApprovePeek, AutoJobRunAction, AutoJobsStatus, MailPreview, SilverPeek } from '../types/autoJobs';
+import type { ApprovePeek, AutoJobRunAction, AutoJobsStatus, MailPreview, SalesTargetPeek, SilverPeek } from '../types/autoJobs';
 
 /**
  * Auto Jobs status and the manual run buttons. Admin only (see backend/routes/autoJobs.js).
@@ -70,5 +70,13 @@ export async function fetchApprovePeek(jobId: string): Promise<ApprovePeek> {
   const res = await fetchWithAuth(`/api/admin/auto-jobs/${encodeURIComponent(jobId)}/peek`);
   const json = await readJson<ApprovePeek>(res);
   if (!res.ok || !json.ok || !json.data) throw new Error(json.error || `Order check failed (${res.status})`);
+  return json.data;
+}
+
+/** Sales Target job: the figures a manual mail would carry today (month so far), read only. */
+export async function fetchSalesTargetPeek(jobId: string): Promise<SalesTargetPeek> {
+  const res = await fetchWithAuth(`/api/admin/auto-jobs/${encodeURIComponent(jobId)}/peek`);
+  const json = await readJson<SalesTargetPeek>(res);
+  if (!res.ok || !json.ok || !json.data) throw new Error(json.error || `Sales check failed (${res.status})`);
   return json.data;
 }

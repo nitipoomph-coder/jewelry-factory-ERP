@@ -44,6 +44,23 @@ export interface ApproveSummary {
   round: string;
 }
 
+/** The four figures of a Sales Target mail, USD */
+export interface SalesTargetFigures {
+  target: number;
+  achieved: number;
+  /** Target minus Achieved, never below zero */
+  remaining: number;
+  /** Achieved / Target, whole percent (above 100 when the month is above target) */
+  percent: number;
+}
+
+/** What a Sales Target run sent: its figures, the month ('YYYY-MM') and the first and last day counted ('YYYY-MM-DD') */
+export interface SalesTargetSummary extends SalesTargetFigures {
+  month: string;
+  from: string;
+  to: string;
+}
+
 /** One run of a job today. A job with one daily time has one round; Approve Date has two. */
 export interface AutoJobRoundView {
   /** Run time, Thailand time, HH:MM */
@@ -55,6 +72,8 @@ export interface AutoJobRoundView {
   price: number | null;
   /** Orders and totals the round sent (Approve Date); null before that and for other jobs */
   summary: ApproveSummary | null;
+  /** Figures the round sent (Sales Target); null before that and for other jobs */
+  sales?: SalesTargetSummary | null;
   message: string;
   recipients: AutoJobRecipient[];
 }
@@ -124,6 +143,19 @@ export interface ApprovePeek {
   roundLabel: string;
   summary: Pick<ApproveSummary, 'orders' | 'qty' | 'usd' | 'eur' | 'eurOrders' | 'silverG' | 'leftOutOfTotals' | 'excludedPrefixes' | 'leftOutOfQty' | 'qtyExcludedPrefixes'> | null;
   orders: { orderNo: string; customer: string; qty: number; currency: string; amountOrder: number; amountUsd: number; silverG: number }[];
+  error: string | null;
+}
+
+/** Sales Target: the figures a manual mail would carry today (month so far), read only. `error` says why there are none (no target in the config, or the database could not be read). */
+export interface SalesTargetPeek {
+  dateThai: string;
+  nowThai: string;
+  /** 'YYYY-MM' */
+  month: string;
+  /** First and last day counted ('YYYY-MM-DD') */
+  from: string;
+  to: string;
+  sales: SalesTargetFigures | null;
   error: string | null;
 }
 

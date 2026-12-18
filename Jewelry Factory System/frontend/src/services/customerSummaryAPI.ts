@@ -1,5 +1,6 @@
 import { fetchWithAuth } from '../utils/fetchWithAuth';
 import { BASE_URL } from './poTrackerAPI';
+import type { SalesBasis } from '../config/salesBasis';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -29,6 +30,8 @@ interface FetchCustomerSummaryParams {
   wStart?: number;
   wEnd?: number;
   dateField?: 'ordDate' | 'dueDate';
+  /** Data basis: 'po' (default, orders with a PO number) or 'all' (every order, legacy rule) */
+  basis?: SalesBasis;
 }
 
 // Customer Summary data for Customer Dashboard and Top Orders first load.
@@ -57,6 +60,9 @@ export const fetchCustomerSummary = async (params: FetchCustomerSummaryParams): 
   }
   if (params.dateField) {
     url += `&dateField=${params.dateField}`;
+  }
+  if (params.basis && params.basis !== 'po') {
+    url += `&basis=${params.basis}`;
   }
   const res = await fetchWithAuth(url);
   if (!res.ok) throw new Error(`Customer summary API error: ${res.status}`);

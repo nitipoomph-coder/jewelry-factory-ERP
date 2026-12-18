@@ -25,6 +25,8 @@ import { fetchAvailableYears } from '../services/dashboardAPI';
 import { usePageExcelExport } from '../contexts/pageExportStore';
 import { useTopbarActions } from '../contexts/TopbarActionContext';
 import { exportOrderListExcel, type OrderListExcelType } from '../utils/exportOrderListExcel';
+import { SalesBasisSwitch } from '../components/dashboard/customerSales/SalesBasisSwitch';
+import { parseSalesBasis, salesBasisLabel, type SalesBasis } from '../config/salesBasis';
 import { canAccessRoute, getStoredAllowedMenus } from '../utils/authRedirect';
 import './SalesResponsive.css';
 import './OrderList.css';
@@ -174,6 +176,8 @@ export default function SalesCustomerGroupDetail() {
   const metric = searchParams.get('metric') === 'qty' ? 'qty' : 'amount';
   const preset = searchParams.get('preset');
   const dateField = searchParams.get('dateField') === 'dueDate' ? 'dueDate' : 'ordDate';
+  // Data basis: `basis=all` counts every order (legacy rule); no param = orders with a PO number
+  const basis = parseSalesBasis(searchParams.get('basis'));
   const weekFrom = preset === 'week' ? Number(searchParams.get('wStart')) || undefined : undefined;
   const weekTo = preset === 'week' ? Number(searchParams.get('wEnd')) || undefined : undefined;
   const dayFrom = preset === 'day' ? searchParams.get('dateFrom') || undefined : undefined;
@@ -205,7 +209,7 @@ export default function SalesCustomerGroupDetail() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const requestKey = JSON.stringify([years, filteredMonths, scopeCustomers, excludeCustomers, types, dateField, weekFrom, weekTo, dayFrom, dayTo]);
+  const requestKey = JSON.stringify([years, filteredMonths, scopeCustomers, excludeCustomers, types, dateField, basis, weekFrom, weekTo, dayFrom, dayTo]);
   const loadSalesOrders = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -217,6 +221,7 @@ export default function SalesCustomerGroupDetail() {
         excludeCustomers,
         types,
         dateField,
+        basis,
         wStart: weekFrom,
         wEnd: weekTo,
         startDate: dayFrom,
@@ -411,19 +416,35 @@ export default function SalesCustomerGroupDetail() {
   // Opened from a Matrix value (router state): go back to that exact Matrix view, period included
   const matrixFrom = (location.state as { from?: string } | null)?.from;
   const reportPath = useMemo(() => {
-    if (matrixFrom?.startsWith('/dashboard/customer/matrix')) return matrixFrom;
+    if (matrixFrom?.startsWith('/dashboard/customer/matrix')) {
+      // The exact Matrix view, with the data basis chosen here (it may have been switched on this page)
+      const [matrixPath, matrixQuery = ''] = matrixFrom.split('?');
+      const matrixParams = new URLSearchParams(matrixQuery);
+      if (basis === 'all') matrixParams.set('basis', 'all');
+      else matrixParams.delete('basis');
+      const query = matrixParams.toString();
+      return query ? `${matrixPath}?${query}` : matrixPath;
+    }
     const params = new URLSearchParams(searchParams);
     params.delete('customers');
     params.delete('groups');
     const query = params.toString();
     return query ? `/dashboard/customer/matrix?${query}` : '/dashboard/customer/matrix';
-  }, [searchParams, matrixFrom]);
+  }, [searchParams, matrixFrom, basis]);
 
   const setGroup = (groupId: string) => {
     const next = new URLSearchParams(searchParams);
     next.set('groups', groupId);
     next.delete('customers');
     setSearchParams(next, { replace: true, state: location.state });
+  };
+
+  const setBasis = (nextBasis: SalesBasis) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextBasis === 'all') next.set('basis', 'all');
+    else next.delete('basis');
+    setSearchParams(next, { replace: true, state: location.state });
+    setPage(1);
   };
 
   const setYear = (value: string) => {
@@ -485,6 +506,7 @@ export default function SalesCustomerGroupDetail() {
       singleCustomer ? ['Customer', singleCustomer] : ['Group', scopeGroup?.label || groups.join(', ')],
       ['Period', periodText],
       ['Date', dateField === 'dueDate' ? 'Due Date' : 'Order Date'],
+      ['Data', salesBasisLabel(basis)],
     ];
     const filters: [string, string][] = [];
     if (selectedCustomers.length > 0) filters.push(['Customers', selectedCustomers.join(', ')]);
@@ -544,6 +566,10 @@ export default function SalesCustomerGroupDetail() {
             </span>
             <span className="order-list-scope-item"><span className="order-list-scope-key">Period</span>{rangeText}</span>
             <span className="order-list-scope-item"><span className="order-list-scope-key">Date</span>{dateField === 'dueDate' ? 'Due Date' : 'Order Date'}</span>
+            <span className="order-list-scope-item order-list-scope-item--wrap">
+              <span className="order-list-scope-key">Data</span>
+              <SalesBasisSwitch value={basis} onChange={setBasis} />
+            </span>
           </div>
 
           {!hasScope && (

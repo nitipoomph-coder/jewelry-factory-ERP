@@ -38,7 +38,7 @@ export function useCustomerReportData() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { availableYears, refreshCounter, triggerRefresh, isRefreshing, setIsChildLoading, setIsRefreshing } = useOutletContext<CustomerDashboardOutletContext>();
 
-  const { periodSetup, groupSelection, isFiltered, resetFilters } = useCustomerPageFilters(
+  const { periodSetup, groupSelection, basis, setBasis, isFiltered, resetFilters } = useCustomerPageFilters(
     availableYears, 
     { 
       presets: ['ytd', 'custom', 'month', 'week', 'day'],
@@ -158,7 +158,8 @@ export function useCustomerReportData() {
         endDate: viewMode === 'daily' ? periodSetup.committed.dateTo : undefined,
         wStart: viewMode === 'weekly' ? periodSetup.committed.weekFrom : undefined,
         wEnd: viewMode === 'weekly' ? periodSetup.committed.weekTo : undefined,
-        dateField: periodSetup.committed.dateField
+        dateField: periodSetup.committed.dateField,
+        basis
       })
         .then((cData) => { if (!cancelled) setCustData(cData); })
         .catch((err: unknown) => console.error('Error fetching customer summary data:', err))
@@ -174,7 +175,7 @@ export function useCustomerReportData() {
       cancelled = true;
       window.clearTimeout(loadTimer);
     };
-  }, [dataYears, selMonths, refreshCounter, viewMode, periodSetup.committed]);
+  }, [dataYears, selMonths, refreshCounter, viewMode, periodSetup.committed, basis]);
 
   const growthComparisons = useMemo<{ a: string; b: string }[]>(() => {
     if (activeYears.length < 2) return [];
@@ -387,6 +388,8 @@ export function useCustomerReportData() {
     setSelGroups,
     toggleGroup,
     dynamicActiveGroups,
+    basis,
+    setBasis,
     isFiltered,
     resetFilters,
     availableYears

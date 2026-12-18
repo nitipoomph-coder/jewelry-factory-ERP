@@ -94,7 +94,7 @@ Live indexes on `dbGeneration` (verified via `sys.indexes`, 2026-11-09):
 - Server is SQL Server 2012 Enterprise RTM (`11.0.2100.60`).
 
 **Index proposal for the DBA:** `docs/dba/index-gap-and-proposal.md` (24 narrow non-unique indexes for order-number lookups, with create/rollback scripts — not executed).
-**Planned index script (not deployed):** `backend/sql/indexes.sql`. The live `*_Dashboard_Fast` indexes have the same keys as `backend/sql/indexes-sales-analytics.sql` (different names). Views `VW_Web_SalesDashboard` and `VW_Web_SalesAllOrders` exist (`VW_Web_OrderTrends` was dropped by the owner on 2026-12-18). Files under `backend/sql/stored-procedures/` are deprecated drafts and must never be applied.
+**Planned index script (not deployed):** `backend/sql/indexes.sql`. The live `*_Dashboard_Fast` indexes have the same keys as `backend/sql/indexes-sales-analytics.sql` (different names). Views `VW_Web_SalesDashboard` and `VW_Web_SalesAllOrders` exist (`/api/dashboard/customer-summary` and `/sales-orders` read the first by default and the second with `basis=all`, picked from a fixed list in `backend/utils/salesBasis.js`; `VW_Web_OrderTrends` was dropped by the owner on 2026-12-18). Files under `backend/sql/stored-procedures/` are deprecated drafts and must never be applied.
 
 ## Concurrency Guards and Query Policy
 

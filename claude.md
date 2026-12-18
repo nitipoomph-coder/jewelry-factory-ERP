@@ -49,7 +49,7 @@ Operated within the internal enterprise intranet, connected to live MSSQL (`<DB_
 | Spare Parts Stock      | SP-Order, SP-Issue, SP-Receive, …    | ⬜ Placeholder      |
 | Subcontract Management | —                                    | 🟡 Aging Report built (admin + VMD, read-only); Vendor Performance UI preview; Price History placeholder |
 | Audit — CCTV IT Audit Report | —                              | ✅ Live (admin only, Zero-DB) |
-| Auto Jobs (Scheduled Mail) | —                                | 🟡 Silver rate mail built (08:00 Thai, Kitco, 1 Week / month / 1 Year London Fix charts read with SELECT only; optional rate save to the DB, ITSP and CLLDBS only, off by default; admin only); Approve Date mail built (12:00 / 18:00 rounds, SELECT only on OrdHD; add `jobs.approveDate` to the config by hand; user testing) |
+| Auto Jobs (Scheduled Mail) | —                                | 🟡 Silver rate mail built (08:00 Thai, Kitco, 1 Week / month / 1 Year London Fix charts read with SELECT only; optional rate save to the DB, ITSP and CLLDBS only, off by default; admin only); Approve Date mail built (12:00 / 18:00 rounds, SELECT only on OrdHD; add `jobs.approveDate` to the config by hand; user testing); Friday sales-target mail built (18:00 Thai, Fridays only, USD, SELECT only on `VW_Web_SalesAllOrders`; add `jobs.salesTarget` to the config by hand; user testing) |
 
 ## Tech Stack (summary)
 
@@ -280,6 +280,7 @@ Open the file for the area you are working on. Together they hold everything tha
 | Auto Jobs, shared part (scheduler, switch, config, recipients, .env keys, page, adding a job) | `docs/modules/auto-jobs.md` |
 | Auto Jobs: Silver Rate mail (Kitco, charts, database save, Run now) | `docs/modules/auto-jobs-silver-rate.md` |
 | Auto Jobs: Approve Date mail (two rounds, totals, layout) | `docs/modules/auto-jobs-approve-date.md` |
+| Auto Jobs: Sales Target mail (Friday, target vs month to date, config, Run now) | `docs/modules/auto-jobs-sales-target.md` |
 | Subcontract Management (Aging Report built; data survey, field map) | `docs/modules/subcontract.md` |
 | Routing, login return path, menu permissions (frontend + backend, API → menu table) | `docs/auth/routing-and-permissions.md` |
 | Sales dashboards, Sales menu, sales SQL views | `docs/sales/dashboard.md` · `docs/sales/sales-menu.md` · `docs/sales/sales-db-views.md` |

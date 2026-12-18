@@ -24,6 +24,14 @@ Protected dashboard endpoints:
 | GET | `/api/dashboard/sales-summary` | Sales by rep/year |
 | GET | `/api/dashboard/customer-summary` | Sales and quantity by customer/year/month |
 
+Data basis (2026-12-18): `/api/dashboard/customer-summary` and `/api/dashboard/sales-orders` take an optional `basis` query parameter.
+- `basis=po` (default, or no parameter): view `dbo.VW_Web_SalesDashboard`, only orders with a real PO number (the old behaviour).
+- `basis=all`: view `dbo.VW_Web_SalesAllOrders` (created by the owner, same 42 columns), every order, the legacy VB.NET rule.
+- Any other value is a 400. The view name is chosen from a fixed list in `backend/utils/salesBasis.js`; the query value is never written into SQL. Every other filter (period, date basis, active customers, NOLOCK, tie-breakers) is the same for both views. These two routes have no cache.
+- Check on 1-18 Dec 2026 (order date): `all` = 817 orders, 1,638,007.77 USD; `po` = 783 orders, 1,223,513.08 USD; `all` equals the sum of `OrdHD.SumOrdExchAmnt` of the same orders. Run `node scripts/test-sales-basis.js` from `backend` (SELECT only; exits non-zero when a check fails).
+- Frontend: `config/salesBasis.ts` (type, labels, helper lines), `components/dashboard/customerSales/SalesBasisSwitch.tsx` (the switch used by Sales Summary, Customer Report Matrix and Order List), state in `hooks/useCustomerPageFilters.ts` (`basis`, `setBasis`), sent by `services/customerSummaryAPI.ts` and `services/orderVolumeSummaryAPI.ts`.
+- Not switched (still `VW_Web_SalesDashboard`, out of scope): `/api/items/top-gallery` in `backend/routes/topOrdersGallery.js` (Top Item Gallery, Top Items Qty). Those pages have no basis switch, so their numbers can differ from Sales Summary when the basis is `All orders (legacy)`.
+
 Frontend service ownership:
 - `src/services/dashboardAPI.ts`: dashboard core, available years, dashboard cards, card detail, sales summary compatibility exports
 - `src/services/customerSummaryAPI.ts`: customer summary fetch for `/api/dashboard/customer-summary`
@@ -47,6 +55,8 @@ Routes (nested under `CustomerDashboardLayout`):
 - `/dashboard/customer/matrix`: `Customer Matrix`
 
 Legacy redirect: `/dashboard/qty` -> `/dashboard/customer?metric=qty`
+
+Data basis switch (2026-12-18): in the filter row, after Period and Groups, a segmented switch `Orders with PO` (default) / `All orders (legacy)` with one helper line that follows the choice (`Orders without a PO number are not counted.` / `Orders without a PO number are counted, same as the legacy system.`). It sets `basis=all` in the URL (omitted for the default) and reloads the data; Reset filters brings the default back. The same switch sits in the Customer Report Matrix filter row and on the Order List scope line. The Summary file name gets `_AllOrders` when the basis is `All orders (legacy)`.
 
 Behavior:
 - Uses one component with a `metric` prop: `amount` or `qty`

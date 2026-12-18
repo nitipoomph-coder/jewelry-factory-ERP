@@ -1,7 +1,9 @@
 // Order List (/dashboard/sales-customer-detail) — order lines from VW_Web_SalesDashboard via
-// /api/dashboard/sales-orders (same view and filters as Sales Summary / Customer Report).
+// /api/dashboard/sales-orders (same view and filters as Sales Summary / Customer Report; `basis=all`
+// reads VW_Web_SalesAllOrders instead, every order).
 import { fetchWithAuth } from '../utils/fetchWithAuth';
 import { BASE_URL } from './poTrackerAPI';
+import type { SalesBasis } from '../config/salesBasis';
 
 export interface SalesOrderRow {
   ordWeek: number | null;
@@ -50,6 +52,8 @@ export interface SalesAnalyticsParams {
   endDate?: string;
   wStart?: number;
   wEnd?: number;
+  /** Data basis: 'po' (default, orders with a PO number) or 'all' (every order, legacy rule) */
+  basis?: SalesBasis;
 }
 
 // Builds the query string for /api/dashboard/sales-orders.
@@ -65,6 +69,7 @@ const salesAnalyticsQuery = (params: SalesAnalyticsParams = {}) => {
   if (params.endDate) qs.set('endDate', params.endDate);
   if (params.wStart) qs.set('wStart', String(params.wStart));
   if (params.wEnd) qs.set('wEnd', String(params.wEnd));
+  if (params.basis && params.basis !== 'po') qs.set('basis', params.basis);
   return qs;
 };
 
