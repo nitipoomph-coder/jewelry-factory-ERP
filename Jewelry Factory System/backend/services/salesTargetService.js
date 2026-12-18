@@ -1,11 +1,11 @@
 /**
  * Month-to-date sales for the Friday sales-target mail (read-only, SELECT only).
  *
- * Source: dbGeneration.dbo.VW_Web_SalesAllOrders (the owner created it on 2026-12-18; same 42 columns as VW_Web_SalesDashboard but the legacy VB
- * rule, no PO filter). The view already leaves out cancelled orders and the BBP / BBK / BBS / BBL / BBT / BBD prefixes, so nothing is filtered here.
- * One row per order line. Achieved = SUM(ItemAmnt) over the lines whose OrdDate falls from the 1st of the month up to and including the send
- * date. ItemAmnt is already the USD amount (the view uses ISNULL(ItemExchAmnt, ItemAmnt)); there is no EUR line and no conversion.
- * Never add SumOrdExchAmnt: it is the order total and repeats on every line of the order.
+ * Source: dbGeneration.dbo.VW_Web_SalesAllOrdersHD (the owner created it on 2026-12-18): one row per order, the legacy VB rule. It keeps
+ * the BBP / BBK / BBS / BBL / BBT / BBD prefixes out and active customers only, has no PO filter and keeps cancelled orders, like the legacy
+ * Yearly Sales Summary. Achieved = SUM(OrderAmnt), the order header total (SumOrdExchAmnt, already USD), over the orders whose OrdDate
+ * falls from the 1st of the month up to and including the send date. There is no EUR amount and no conversion.
+ * Never sum SumOrdExchAmnt from the line view VW_Web_SalesAllOrders: it repeats on every line of the order.
  * Data boundary: no write, no stored procedure, no new SQL object. The target and the percentages are calculated here in Node.
  */
 const { getPool, sql } = require('../db');
@@ -26,7 +26,7 @@ const monthStart = (dateThai) => `${dateThai.slice(0, 7)}-01`;
  * Sales of the month so far, USD.
  * @param {{ dateThai: string }} args  Thai send date 'YYYY-MM-DD'; the month starts on its 1st and the date itself is included
  * @returns {Promise<{ achieved: number, orders: number, from: string, to: string }>}
- *   from / to are the first and last day counted ('YYYY-MM-DD'); orders = distinct order numbers (for checking only, not shown in the mail)
+ *   from / to are the first and last day counted ('YYYY-MM-DD'); orders = number of orders (for checking only, not shown in the mail)
  */
 async function readMonthSales({ dateThai }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateThai))) throw new Error(`Date must be YYYY-MM-DD, got "${dateThai}"`);
@@ -36,10 +36,10 @@ async function readMonthSales({ dateThai }) {
     () => pool.request()
       .input('fromAt', sql.VarChar(19), `${from} 00:00:00`)
       .input('beforeAt', sql.VarChar(19), `${addDays(dateThai, 1)} 00:00:00`),
-    `SELECT SUM(v.ItemAmnt) AS Achieved, COUNT(DISTINCT v.OrdNo) AS Orders
-       FROM dbo.VW_Web_SalesAllOrders v WITH (NOLOCK)
-      WHERE v.OrdDate >= CONVERT(datetime, @fromAt, 120)
-        AND v.OrdDate <  CONVERT(datetime, @beforeAt, 120)`,
+    `SELECT SUM(VW_Web_SalesAllOrdersHD.OrderAmnt) AS Achieved, COUNT(*) AS Orders
+       FROM dbo.VW_Web_SalesAllOrdersHD WITH (NOLOCK)
+      WHERE VW_Web_SalesAllOrdersHD.OrdDate >= CONVERT(datetime, @fromAt, 120)
+        AND VW_Web_SalesAllOrdersHD.OrdDate <  CONVERT(datetime, @beforeAt, 120)`,
     'sales target month-to-date',
   );
   const row = result.recordset[0] || {};

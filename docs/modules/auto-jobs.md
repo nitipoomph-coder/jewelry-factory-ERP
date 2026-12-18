@@ -8,7 +8,7 @@ Security & Audit > Auto Jobs (`/admin/auto-jobs`, admin only). Runs inside the b
 |--------|--------|-----|
 | `silverRate` | Live. 08:00 Thai time, Kitco Silver price mail with 3 charts; optional rate save to the database (off by default, ITSP and CLLDBS only) | [auto-jobs-silver-rate.md](auto-jobs-silver-rate.md) |
 | `approveDate` | Built, off until its block is added to `config/autoJobs.json`. Two rounds a day (12:00 / 18:00), SELECT only | [auto-jobs-approve-date.md](auto-jobs-approve-date.md) |
-| `salesTarget` | Built, off until its block is added to `config/autoJobs.json`. Friday 18:00 mail: Target, Achieved (month to date), Amount to achieve, % to Target, USD only; SELECT only on `VW_Web_SalesAllOrders` | [auto-jobs-sales-target.md](auto-jobs-sales-target.md) |
+| `salesTarget` | Built, off until its block is added to `config/autoJobs.json`. Friday 18:00 mail: Target, Achieved (month to date), Amount to achieve, % to Target, USD only; SELECT only on `VW_Web_SalesAllOrdersHD` | [auto-jobs-sales-target.md](auto-jobs-sales-target.md) |
 
 Database use: SELECT only, except the silver rate save (INSERT + UPDATE), a controlled exception that is **off by default and allowed on the ITSP test server and the CLLDBS production server only** (see `CLAUDE.md` and the silver doc).
 

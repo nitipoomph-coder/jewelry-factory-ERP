@@ -76,7 +76,7 @@ gemstone-lifecycle-management/
     │       │   │   │   └── FactoryOutputTrendChart.tsx  # Custom HTML bar chart (not recharts)
     │       │   │   ├── customerSales/
     │       │   │   │   ├── CustomerSalesChart.tsx       # ComposedChart (Bar + Line) for customer sales
-    │       │   │   │   └── SalesBasisSwitch.tsx         # Data basis switch (Orders with PO / All orders (legacy)) + helper line, shared by Summary, Matrix, Order List
+    │       │   │   │   ├── OrderExcludeFilter.tsx/.css  # Filter bar control: leave out orders by PO value (Blank PO / TOP / Test / Stock), staged + Apply
     │       │   │   ├── productionSummary/
     │       │   │   │   ├── ProductionSummaryChart.tsx   # ComposedChart for production output by group
     │       │   │   │   ├── ProductionSummaryTable.tsx   # Data table for production output
@@ -136,8 +136,6 @@ gemstone-lifecycle-management/
     │       │   ├── TopOrdersAnalyticsPage.tsx  # Top Orders Analytics (draft)
     │       │   ├── POTrackerAdvanced.tsx       # ⭐ PO Tracker main (list view)
     │       │   ├── POTracker.css               # PO Tracker layout (flat surface, summary row, pager)
-    │       │   ├── SalesCustomerGroupDetail.tsx     # ✅ Order List (orders behind a Matrix group / customer)
-    │       │   ├── OrderList.css               # Order List layout (flat surface, breakdowns, table)
     │       │   ├── OrderDetailPage.tsx         # Order detail (by ord/po/group)
     │       │   ├── OrderDetail.css             # Order detail layout: left summary panel (collapsible) + table
     │       │   ├── ProductionSummaryPage.tsx   # ⭐ Production Summary (chart + table, period-aware)
@@ -161,7 +159,6 @@ gemstone-lifecycle-management/
     │       │   ├── dashboardAPI.ts         # Dashboard/sales/customer stats
     │       │   ├── customerSummaryAPI.ts   # Customer summary fetch
     │       │   ├── itemYearlySummaryAPI.ts # Item yearly comparison
-    │       │   ├── orderVolumeSummaryAPI.ts # Order List order lines (/api/dashboard/sales-orders)
     │       │   ├── orderTrackingAPI.ts     # FBE order tracking
     │       │   ├── materialForecastAPI.ts  # Material Readiness (/api/material-forecast)
     │       │   ├── materialSearchAPI.ts    # Search page (/api/material-search)
@@ -178,7 +175,7 @@ gemstone-lifecycle-management/
     │       │   ├── usePeriodSetup.ts            # ⭐ Centralized period filter state management
     │       │   ├── useCustomerSalesData.ts      # Customer sales data hook
     │       │   ├── useCustomerReportData.ts     # Customer report data hook
-    │       │   ├── useCustomerPageFilters.ts    # Customer page filter state (period + manual group list)
+    │       │   ├── useCustomerPageFilters.ts    # Customer page filter state (period + manual group list + excludePo)
     │       │   ├── useGroupSelection.ts         # Group selection: default = the period's Active groups
     │       │   ├── usePOTrackerAdvanced.ts      # PO Tracker data hook
     │       │   └── useTopOrdersGalleryData.ts   # Top orders gallery hook
@@ -190,7 +187,7 @@ gemstone-lifecycle-management/
     │       │   ├── menuConfig.ts           # Sidebar menu structure definition (role-based)
     │       │   ├── formConfigs.ts          # Document form field configurations (all doc types)
     │       │   ├── customerGroups.ts       # SSOT for customer group mapping (N008, MLT, etc.)
-    │       │   ├── salesBasis.ts           # Data basis type (po / all), labels, helper lines, URL parser
+    │       │   ├── poExclusions.ts         # Exclude-by-PO options (ids match PO_EXCLUSIONS in backend/utils/dateFilters.js)
     │       │   ├── orderDetailColumns.ts   # Order detail table column definitions
     │       │   └── productionSummaryConfig.ts # Production step/group/mode definitions
     │       │
@@ -213,7 +210,6 @@ gemstone-lifecycle-management/
     │       │   ├── errors.ts                 # Error utility types
     │       │   ├── exportPOTrackerExcel.ts   # 📊 Excel export for PO Tracker data
     │       │   ├── exportOrderDetailExcel.ts # 📊 Excel export for Order Detail data
-    │       │   └── exportOrderListExcel.ts  # 📊 Excel export for the Order List (formatted, print-ready)
     │       │
     │       └── assets/                # Static assets (images, icons)
     │           └── hero.png           # Login page hero image
@@ -241,7 +237,6 @@ gemstone-lifecycle-management/
         │   ├── poTracker.js           # ⭐ /api/orders — PO Tracker list (SP), order/PO/group detail, remarks
         │   ├── productionDashboard.js # /api/dashboard — Factory Overview (/, /years, /detail/:cardType, /sales-summary)
         │   ├── customerReportMatrix.js # /api/dashboard/customer-summary — Sales Summary + Customer Report Matrix
-        │   ├── orderVolumeSummary.js  # /api/dashboard/sales-orders — Order List
         │   ├── productionSummary.js   # /api/production-summary — Production Summary (year/week/month/daily, holidays)
         │   ├── productionForecast.js  # /api/production-forecast — Production Forecast
         │   ├── materialForecast.js    # /api/material-forecast — Material Readiness (FD findings + PK packaging vs due date; /standard = standard packaging of a line; /packaging-stock = packaging below its minimum, /packaging-stock/orders = open orders whose standard holds one code, admin)
@@ -265,7 +260,7 @@ gemstone-lifecycle-management/
         │   ├── silverHistoryService.js # SELECT-only London Fix history (CostDB.dbo.Info_UpMatCurr, last row of each day) for the mail charts
         │   ├── chartImage.js          # Line chart → SVG → PNG (@resvg/resvg-js) for mail images
         │   ├── approveOrdersService.js # SELECT-only read of approved orders (OrdHD, by CreateDate window) + summary totals for the Approve Date mail
-        │   ├── salesTargetService.js  # SELECT-only month-to-date sales from VW_Web_SalesAllOrders + target lookup + the four figures for the Sales Target mail
+        │   ├── salesTargetService.js  # SELECT-only month-to-date sales from VW_Web_SalesAllOrdersHD + target lookup + the four figures for the Sales Target mail
         │   └── silverRateDbService.js # Silver rate save: INSERT Info_UpMatCurr + UPDATE Mat_CllRange in one transaction (ITSP and CLLDBS only, off by default, CLAUDE.md exception 4)
         │
         ├── jobs/                      # ⏰ Auto Jobs (Scheduler switch on the page, default from AUTO_JOBS_ENABLED; one machine only)
@@ -281,17 +276,16 @@ gemstone-lifecycle-management/
         │   └── silverRateJob.js       # Silver rate mail 08:00 (Kitco → email; weekends skipped; declares its steps and reports progress; mail + three London Fix charts (1 Week / this month / 1 Year, SELECT only), never writes to a DB)
         │
         ├── utils/
-        │   └── salesBasis.js          # Data basis of the Sales pages: fixed list po -> VW_Web_SalesDashboard, all -> VW_Web_SalesAllOrders (bad value = 400)
         │
         ├── scripts/
-        │   ├── test-sales-basis.js    # Read-only check of the two sales views (same 42 columns, totals, header total); exit 1 on failure
         │   ├── test-silver-db.js      # Shows the row the silver rate save would write (--lf --usd); --write really saves (ITSP and CLLDBS only)
         │   ├── test-approve-date.js   # Checks of windows, totals, mail and the two-round scheduler (no mail, no DB write); --db also reads real orders (SELECT only)
+        │   ├── test-sales-view.js     # Read-only check of the Sales amount rule: VW_Web_SalesAllOrdersHD vs OrdHD header total, and the customer-summary handler vs the view; exit 1 on failure
         │   ├── test-sales-target.js   # Checks of the Sales Target job with stubbed mail and database (no mail, no DB write); --db reads the real month to date (SELECT only)
         │   └── test-silver-mail.js    # Manual test of silverRateJob: [TEST] mail to config recipients or --to/--cc/--bcc (--dry-run prints, sends nothing; still reads Kitco and SELECTs the chart data)
         │
         └── sql/                        # 🗄️ SP baselines, views, and planned index scripts
-            ├── views/                  # View definitions the owner runs in SSMS (VW_Web_SalesDashboard, VW_Web_SalesAllOrders); agents never run them
+            ├── views/                  # View definitions the owner runs in SSMS (VW_Web_SalesDashboard, VW_Web_SalesAllOrders, VW_Web_SalesAllOrdersHD); agents never run them
             ├── indexes.sql             # Planned index set (NOT deployed — see docs/dba/index-gap-and-proposal.md)
             ├── stored-procedures/      # Current SP baseline (stripped base64 blobs → returns SampleItemNo)
             ├── _baseline/              # Original SP/column/index snapshot (rollback + reference)

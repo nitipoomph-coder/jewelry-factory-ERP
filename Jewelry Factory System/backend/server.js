@@ -261,7 +261,6 @@ app.use('/api/admin/auto-jobs', authMiddleware, requireRole('admin'), require('.
 app.use('/api/orders', authMiddleware, requireMenu(['po-tracker', PRODUCTION_GROUP]), require('./routes/poTracker'));
 app.use('/api/dashboard', dashboardGuard, require('./routes/productionDashboard'));
 app.use('/api/dashboard', dashboardGuard, require('./routes/customerReportMatrix'));
-app.use('/api/dashboard', dashboardGuard, require('./routes/orderVolumeSummary'));
 app.use('/api/production-summary', authMiddleware, requireMenu(['pro-sum', PRODUCTION_GROUP], { exceptPaths: ['/holidays'] }), require('./routes/productionSummary')); // /holidays is shared with CCTV Report
 app.use('/api/production-forecast', authMiddleware, requireMenu(['pro-forecast', PRODUCTION_GROUP]), require('./routes/productionForecast'));
 app.use('/api/material-forecast', authMiddleware, requireRole('admin', 'vmd'), requireMenu(['material-forecast', PRODUCTION_GROUP]), require('./routes/materialForecast')); // Material Readiness (read-only, admin + VMD)

@@ -17,13 +17,6 @@ function getFallbackBreadcrumbs(pathname: string): BreadcrumbItem[] {
   if (pathname === '/dashboard/detail') {
     return [{ label: 'Overview' }, { label: 'Factory Overview', path: '/dashboard/overview' }, { label: 'Metric Detail' }];
   }
-  if (pathname.startsWith('/dashboard/sales-customer-detail')) {
-    return [
-      { label: 'Sales Analytics' },
-      { label: 'Customer Report Matrix', path: '/dashboard/customer/matrix' },
-      { label: 'Order List' },
-    ];
-  }
   if (pathname === '/dashboard/customer' || pathname === '/dashboard/customer/' || pathname === '/dashboard/sales') {
     return [{ label: 'Sales Analytics' }, { label: 'Sales Summary' }];
   }

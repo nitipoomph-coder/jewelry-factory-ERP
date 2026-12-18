@@ -1,9 +1,9 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ALL_GROUPS, type CustomerGroup } from '../config/customerGroups';
 import { usePeriodSetup, type PeriodSetupConfig, type PeriodPreset } from './usePeriodSetup';
 import { parseListParam } from '../utils/periodUtils';
-import { DEFAULT_SALES_BASIS, parseSalesBasis, type SalesBasis } from '../config/salesBasis';
+import { parsePoExclusions, type PoExclusionId } from '../config/poExclusions';
 
 export const ALL_GROUP_IDS = ALL_GROUPS.map((group: CustomerGroup) => group.id);
 
@@ -30,9 +30,8 @@ export function useCustomerPageFilters(availableYears: string[], configOverrides
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [manualGroups, setManualGroups] = useState<string[] | null>(() => manualGroupsFromParam(searchParams.get('groups')));
-  // Data basis (Orders with PO / All orders (legacy)); the URL carries `basis=all` only when it is not the default
-  const [basis, setBasis] = useState<SalesBasis>(() => parseSalesBasis(searchParams.get('basis')));
-  const resetBasis = useCallback(() => setBasis(DEFAULT_SALES_BASIS), []);
+  // Orders left out by PO value (blank / TOP / Test / Stock); empty = every order counts, as in the legacy system
+  const [excludedPo, setExcludedPo] = useState<PoExclusionId[]>(() => parsePoExclusions(searchParams.get('excludePo')));
 
   // Initialize unified Period Setup Hook
   const periodSetupConfig = useMemo(() => ({
@@ -41,15 +40,15 @@ export function useCustomerPageFilters(availableYears: string[], configOverrides
     presets: ['full-year', 'ytd', 'month', 'week', 'day', 'custom'] as PeriodPreset[],
     compareSlots: 2 as const,
     allowWeekRange: true,
-    // Order Date / Due Date switch, the same as Top Items (every Sales page reads VW_Web_SalesDashboard
-    // through salesDateBasis, so the choice applies to every query of the page)
+    // Order Date / Due Date switch, the same as Top Items (every Sales page reads its view through
+    // salesDateBasis, so the choice applies to every query of the page)
     allowDateFieldToggle: true,
     onReset: () => {
       setManualGroups(null);
-      resetBasis();
+      setExcludedPo([]);
     },
     ...configOverrides
-  }), [availableYears, configOverrides, resetBasis]);
+  }), [availableYears, configOverrides]);
 
   const periodSetup = usePeriodSetup(periodSetupConfig);
 
@@ -68,20 +67,20 @@ export function useCustomerPageFilters(availableYears: string[], configOverrides
     }
   }, [manualGroups, searchParams, setSearchParams]);
 
-  // Sync basis to URL: default → no param; `all` → basis=all
+  // Sync the exclusions to URL: nothing excluded → no param
   useEffect(() => {
-    const currentBasis = searchParams.get('basis') || '';
-    const targetBasis = basis === DEFAULT_SALES_BASIS ? '' : basis;
+    const currentValue = searchParams.get('excludePo') || '';
+    const targetValue = excludedPo.join(',');
 
-    if (currentBasis !== targetBasis) {
+    if (currentValue !== targetValue) {
       setSearchParams(prev => {
         const next = new URLSearchParams(prev);
-        if (targetBasis) next.set('basis', targetBasis);
-        else next.delete('basis');
+        if (targetValue) next.set('excludePo', targetValue);
+        else next.delete('excludePo');
         return next;
       }, { replace: true });
     }
-  }, [basis, searchParams, setSearchParams]);
+  }, [excludedPo, searchParams, setSearchParams]);
 
   const isFiltered = useMemo(() => {
     const currentMonth = String(new Date().getMonth() + 1);
@@ -90,9 +89,8 @@ export function useCustomerPageFilters(availableYears: string[], configOverrides
     const isPeriodFiltered = !(isDefaultMonth || isFullYear) || periodSetup.committed.compareActive1 || periodSetup.committed.compareActive2;
 
     const isGroupsFiltered = manualGroups !== null;
-    const isBasisFiltered = basis !== DEFAULT_SALES_BASIS;
-    return isPeriodFiltered || isGroupsFiltered || isBasisFiltered;
-  }, [periodSetup.committed, manualGroups, basis]);
+    return isPeriodFiltered || isGroupsFiltered || excludedPo.length > 0;
+  }, [periodSetup.committed, manualGroups, excludedPo]);
 
   const resetFilters = () => {
     periodSetup.actions.reset();
@@ -101,8 +99,7 @@ export function useCustomerPageFilters(availableYears: string[], configOverrides
   return {
     periodSetup,
     groupSelection: { manualGroups, setManualGroups },
-    basis,
-    setBasis,
+    poExclusion: { excluded: excludedPo, setExcluded: setExcludedPo },
     isFiltered,
     resetFilters
   };

@@ -8,7 +8,6 @@ Covered surfaces:
 - Sales/customer dashboard layout: `CustomerDashboardLayout.tsx`, `/dashboard/customer` (with nested routes)
   - Sales summary: `CustomerDashboard.tsx`, `/dashboard/customer` (index)
   - Customer matrix: `CustomerReportPage.tsx`, `/dashboard/customer/matrix`
-- Order List (drill-down from Customer Report Matrix, details in `docs/sales/sales-menu.md`): `SalesCustomerGroupDetail.tsx`, `/dashboard/sales-customer-detail`
 - Top item gallery: `TopOrdersGalleryPage.tsx`, `/dashboard/top-orders`
 - Sales dashboard (legacy redirect): `/dashboard/sales` -> `/dashboard/customer`
 
@@ -24,13 +23,14 @@ Protected dashboard endpoints:
 | GET | `/api/dashboard/sales-summary` | Sales by rep/year |
 | GET | `/api/dashboard/customer-summary` | Sales and quantity by customer/year/month |
 
-Data basis (2026-12-18): `/api/dashboard/customer-summary` and `/api/dashboard/sales-orders` take an optional `basis` query parameter.
-- `basis=po` (default, or no parameter): view `dbo.VW_Web_SalesDashboard`, only orders with a real PO number (the old behaviour).
-- `basis=all`: view `dbo.VW_Web_SalesAllOrders` (created by the owner, same 42 columns), every order, the legacy VB.NET rule.
-- Any other value is a 400. The view name is chosen from a fixed list in `backend/utils/salesBasis.js`; the query value is never written into SQL. Every other filter (period, date basis, active customers, NOLOCK, tie-breakers) is the same for both views. These two routes have no cache.
-- Check on 1-18 Dec 2026 (order date): `all` = 817 orders, 1,638,007.77 USD; `po` = 783 orders, 1,223,513.08 USD; `all` equals the sum of `OrdHD.SumOrdExchAmnt` of the same orders. Run `node scripts/test-sales-basis.js` from `backend` (SELECT only; exits non-zero when a check fails).
-- Frontend: `config/salesBasis.ts` (type, labels, helper lines), `components/dashboard/customerSales/SalesBasisSwitch.tsx` (the switch used by Sales Summary, Customer Report Matrix and Order List), state in `hooks/useCustomerPageFilters.ts` (`basis`, `setBasis`), sent by `services/customerSummaryAPI.ts` and `services/orderVolumeSummaryAPI.ts`.
-- Not switched (still `VW_Web_SalesDashboard`, out of scope): `/api/items/top-gallery` in `backend/routes/topOrdersGallery.js` (Top Item Gallery, Top Items Qty). Those pages have no basis switch, so their numbers can differ from Sales Summary when the basis is `All orders (legacy)`.
+Data basis (2026-12-18): one basis only, the same as the legacy VB.NET report `FrmSalesYear_SumCust`. The Orders with PO / All orders switch was removed; an Exclude filter by PO value was added on the same day (see below); with nothing excluded the numbers are the legacy ones.
+- Amount ($): `SUM(OrderAmnt)` from `dbo.VW_Web_SalesAllOrdersHD` (one row per order, the header total `SumOrdExchAmnt` once per order). Not a BBP/BBK/BBS/BBL/BBT/BBD order, active customers only, no PO filter, cancelled orders included (the legacy report counts them).
+- Exclude filter (Sales Summary and Matrix filter bar, `OrderExcludeFilter.tsx`, 2026-12-18): optional, default none. The popover lists Blank PO, TOP, Test (Test and Testing) and Stock (Stock and STOCK); the choice is staged and sent with Apply. It is sent as `excludePo=blank,top,test,stock` (URL param of the page and of `/customer-summary`), and the backend adds `LTRIM(RTRIM(ISNULL(PONo, ''))) NOT IN (...)` (parameters, `buildPoExclusion` in `utils/dateFilters.js`) to both temporary-table reads, so amount, quantity and top items always use the same orders. An unknown key is a 400. The Reset button clears it. The Friday sales-target mail and Top Item Gallery do not use it. Example, 2026 on 2026-12-18: Blank PO alone leaves out 385 of 22,445 orders (about 532,000 USD); all four leave out 708 orders.
+- Qty and Top Item: from the lines, `dbo.VW_Web_SalesAllOrders` (cancelled orders are not counted there), so a cancelled order has an amount but no pieces.
+- `GET /api/dashboard/customer-summary` fills two temporary tables (`#FilteredAmt`, `#FilteredSales`) and merges them in Node by customer, year, month, week and day. The `basis` parameter no longer exists (it is ignored). The item-type filter `types` is not supported (the amount has no item); the web never sent it.
+- Check: `node scripts/test-sales-view.js` from `backend` (SELECT only) compares the view with `SUM(OrdHD.SumOrdExchAmnt)` under the rule, and the real handler with the view for every customer. Legacy reference 2026-12-17: 2026 total 33,561,289.55 USD, 22,443 orders (N055 1,060,568.90; N066 5,780,535.42; N051 3,125,505.33). Live numbers only grow.
+- Why not sum the line amounts: 79 of 21,796 orders in 2026 have a header total that differs from the sum of their lines (net about -34,169 USD), and one cancelled order is counted by the legacy report.
+- Not changed (still `VW_Web_SalesDashboard`, orders with a PO number): `/api/items/top-gallery` in `backend/routes/topOrdersGallery.js` (Top Item Gallery, Top Items Qty). Its numbers can differ from Sales Summary.
 
 Frontend service ownership:
 - `src/services/dashboardAPI.ts`: dashboard core, available years, dashboard cards, card detail, sales summary compatibility exports
@@ -56,7 +56,6 @@ Routes (nested under `CustomerDashboardLayout`):
 
 Legacy redirect: `/dashboard/qty` -> `/dashboard/customer?metric=qty`
 
-Data basis switch (2026-12-18): in the filter row, after Period and Groups, a segmented switch `Orders with PO` (default) / `All orders (legacy)` with one helper line that follows the choice (`Orders without a PO number are not counted.` / `Orders without a PO number are counted, same as the legacy system.`). It sets `basis=all` in the URL (omitted for the default) and reloads the data; Reset filters brings the default back. The same switch sits in the Customer Report Matrix filter row and on the Order List scope line. The Summary file name gets `_AllOrders` when the basis is `All orders (legacy)`.
 
 Behavior:
 - Uses one component with a `metric` prop: `amount` or `qty`
@@ -110,12 +109,7 @@ Table UX rules:
 
 Day view data (fixed 2026-11-27): with a Day period, `/api/dashboard/customer-summary` also returns `daily` / `dailyQty` per customer (`{ year: { 'MM-DD': value } }`, by the selected date basis), and `useCustomerReportData` fills the `${year}_D_MM-DD` cells from it. Every day of a row adds up to its Total.
 
-Drill-down to the Order List (2026-11-27):
-- The group / customer name opens the Order List for the row with the selected period, main (newest) year only — a compare year is not mixed in, so the Order List totals match that year's Grand Total. Older years open from their own values or the Order List's Year switch
-- Any non-zero value in a group / customer row opens the Order List for that row, that year and that cell's period: a month cell → that month, a week → that week, a day → that day, a Total → the whole selected period. In stacked cells each year line is its own link; Growth lines, zeros, future months and the Total row are not links
-- Values look like plain text until hovered (brand color + underline, hover title `Open <row> orders · <period> <year>`), no transitions on cells
-- The Matrix URL goes along as router state, so the Order List's back button returns to the same Matrix view
-- Day period: a link for another year (a compare-year Total, or the name link) moves `dateFrom` / `dateTo` to that year the way the API maps the range (end date in that year; a range over New Year starts the year before), so the Order List scope line shows the dates it lists
+No drill-down: since 2026-12-18 the group / customer name and the values in the Matrix are plain text. Order List (`/dashboard/sales-customer-detail`) was closed on 2026-12-18: page, menu entry, drill-down links and the `/api/dashboard/sales-orders` endpoint are removed (the files are in git history). Reason: its line amounts do not always equal the header total the legacy report uses, so its totals could not be trusted.
 
 Column widths:
 - Starting widths fit the longest number of each column kind (month values, totals, growth amounts), measured on all rows and the Total row, so Sales columns are wider than Qty columns and a search does not make columns jump

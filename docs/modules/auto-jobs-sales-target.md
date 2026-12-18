@@ -1,6 +1,6 @@
 # Auto Jobs: Sales Target Mail (`salesTarget`)
 
-Job 3 of Auto Jobs. Shared parts (scheduler, switch, recipients, `.env`, page) are in [auto-jobs.md](auto-jobs.md). Database use: SELECT only (one view, `dbo.VW_Web_SalesAllOrders`).
+Job 3 of Auto Jobs. Shared parts (scheduler, switch, recipients, `.env`, page) are in [auto-jobs.md](auto-jobs.md). Database use: SELECT only (one view, `dbo.VW_Web_SalesAllOrdersHD`).
 
 ## What it does
 
@@ -25,7 +25,7 @@ Nothing else is in the mail: no greeting, no customers, no EUR line.
 | Change the sender name | `jobs.salesTarget.fromName` | No |
 | Change retry / give-up time | `jobs.salesTarget.retryEveryMinutes / giveUpAfterMinutes` | No |
 | Change the subject start (`SSA_PO_02_Sales Amount Weekly`), mail layout | `backend/jobs/salesTargetJob.js` (`SUBJECT_PREFIX`, `buildEmail`) | Yes |
-| Change which sales count | The view `VW_Web_SalesAllOrders` (owner only, `backend/sql/views/VW_Web_SalesAllOrders.sql`) and `backend/services/salesTargetService.js` | Yes |
+| Change which sales count | The view `VW_Web_SalesAllOrdersHD` (owner only, `backend/sql/views/VW_Web_SalesAllOrdersHD.sql`) and `backend/services/salesTargetService.js` | Yes |
 
 ## Config block
 
@@ -62,8 +62,8 @@ Job id `salesTarget`, label "Sales Target Mail", one run a day (`time`), state k
 
 ## Data rule
 
-- **Source:** `dbGeneration.dbo.VW_Web_SalesAllOrders WITH (NOLOCK)`, created by the owner on 2026-12-18 (same 42 columns as `VW_Web_SalesDashboard`, no PO filter; the legacy VB rule). It already leaves out cancelled orders and the prefixes BBP / BBK / BBS / BBL / BBT / BBD.
-- **Achieved** = `SUM(ItemAmnt)` where `OrdDate >= first of the month` and `OrdDate < send date + 1 day`. `ItemAmnt` is already the USD amount (the legacy system shows USD only). Never sum `SumOrdExchAmnt`: it is the order total and repeats on every line.
+- **Source:** `dbGeneration.dbo.VW_Web_SalesAllOrdersHD WITH (NOLOCK)`, created by the owner on 2026-12-18: one row per order, the legacy VB rule. It leaves out the prefixes BBP / BBK / BBS / BBL / BBT / BBD and inactive customers, has no PO filter and keeps cancelled orders (the legacy Yearly Sales report counts them). Changed on 2026-12-18 from the line view `VW_Web_SalesAllOrders`: line amounts differ from the header total on some orders, so the mail would not have matched the legacy report.
+- **Achieved** = `SUM(OrderAmnt)` (the order header total `SumOrdExchAmnt`, already USD, once per order) where `OrdDate >= first of the month` and `OrdDate < send date + 1 day`. Never sum `SumOrdExchAmnt` from the line view: it repeats on every line.
 - **Checked:** 1-18 Dec 2026 gives 817 orders and 1,638,007.77 USD, equal to the legacy form's header total (`node scripts/test-sales-target.js --db --day=2026-12-18`). The 1,223,513.08 in the subject example above is only a format sample.
 - One query, parameterized, `queryWithDeadlockRetry`; totals, rounding to cents, percentages and the target are calculated in Node. Money is rounded to cents.
 
@@ -94,6 +94,6 @@ On the job's page: Run now shows the same four cells as the mail (month so far u
 
 ## Rules that must stay
 
-- **Database:** SELECT only on `dbo.VW_Web_SalesAllOrders WITH (NOLOCK)`, parameterized, one query. No write, no stored procedure, no new SQL object.
+- **Database:** SELECT only on `dbo.VW_Web_SalesAllOrdersHD WITH (NOLOCK)`, parameterized, one query. No write, no stored procedure, no new SQL object.
 - **Mail build:** table layout and inline styles only, no images (Outlook desktop).
 - **Customers:** this mail shows none; never add customer names.

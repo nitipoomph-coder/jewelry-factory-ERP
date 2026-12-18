@@ -7,7 +7,6 @@
 //   per view. Width keys use the year position (y0 = newest), not the year value, so a saved width
 //   still applies after the period moves to the next year.
 import React, { useMemo } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowDown, ArrowUp, DollarSign, Hash, RotateCcw, Search, X } from 'lucide-react';
 import { ErpButton, ErpSegmentedControl } from '../ui/ErpButtons';
 import { useColumnWidths } from '../../hooks/useColumnWidths';
@@ -441,9 +440,6 @@ interface MatrixGridProps {
   fmt: (val: number) => string;
   renderGrowthAmt: CustomerReportTableProps['renderGrowthAmt'];
   renderGrowthPct: CustomerReportTableProps['renderGrowthPct'];
-  onCustomerClick: (id: string) => void;
-  /** A value was clicked: open the Order List of that row for that year and period */
-  onValueClick: (id: string, year: string, period: DrillPeriod) => void;
   /** Toolbar controls (left) and the row count (right); the Reset widths button sits between them */
   toolbar: React.ReactNode;
   toolbarEnd: React.ReactNode;
@@ -464,8 +460,6 @@ function MatrixGrid({
   fmt,
   renderGrowthAmt,
   renderGrowthPct,
-  onCustomerClick,
-  onValueClick,
   toolbar,
   toolbarEnd,
 }: MatrixGridProps) {
@@ -553,28 +547,9 @@ function MatrixGrid({
     );
   };
 
-  // A value in a customer / group row opens the Order List behind it (not the Total row, not a zero).
-  const drillValue = (
-    content: React.ReactNode, className: string, source: Record<string, unknown>,
-    isTotalRow: boolean, val: number, year: string | undefined, col: MatrixColumn, key?: string,
-  ) => {
-    if (isTotalRow || val === 0 || !year || !col.drill || typeof source.id !== 'string') {
-      return className ? <span key={key} className={className}>{content}</span> : content;
-    }
-    const rowId = source.id;
-    const when = col.drillLabel ? `${col.drillLabel} ${year}` : year;
-    return (
-      <button
-        key={key}
-        type="button"
-        className={`customer-matrix-drill ${className}`.trim()}
-        onClick={() => onValueClick(rowId, year, col.drill!)}
-        title={`Open ${String(source.label || rowId)} orders · ${when}`}
-      >
-        {content}
-      </button>
-    );
-  };
+  // A value in a customer / group row: plain text (the Order List drill-down was retired on 2026-12-18).
+  const drillValue = (content: React.ReactNode, className: string, key?: string) =>
+    className ? <span key={key} className={className}>{content}</span> : content;
 
   // Stacked cell: one line per year (newest first, bold), then Growth % (NEW as plain text), and in the
   // Total column the Growth amount too. Hovering a month cell shows its Growth amount.
@@ -618,7 +593,7 @@ function MatrixGrid({
           {col.stackValues?.map(v => {
             const val = Number(source[v.field] || 0);
             const tone = val === 0 ? 'customer-matrix-stack-line--zero' : v.previous ? 'customer-matrix-stack-line--previous' : 'customer-matrix-stack-line--newest';
-            return drillValue(renderValue(val, v), `customer-matrix-stack-line ${tone}`, source, isTotalRow, val, v.year, col, v.year);
+            return drillValue(renderValue(val, v), `customer-matrix-stack-line ${tone}`, v.year);
           })}
           {growthLines}
           {amountLines}
@@ -652,7 +627,7 @@ function MatrixGrid({
     const tone = val === 0 ? 'customer-matrix-td--zero' : col.previous ? 'customer-matrix-td--previous' : '';
     return (
       <td key={col.key} className={`customer-matrix-td ${columnClass(col)} ${tone}`.trim()}>
-        {drillValue(renderValue(val, col), '', source, isTotalRow, val, col.year, col)}
+        {drillValue(renderValue(val, col), '')}
       </td>
     );
   };
@@ -722,14 +697,7 @@ function MatrixGrid({
             ) : rows.map(row => (
               <tr key={row.id} className="customer-matrix-row">
                 <td className="customer-matrix-td customer-matrix-td--customer">
-                  <button
-                    type="button"
-                    className="customer-matrix-customer-link"
-                    onClick={() => onCustomerClick(row.id)}
-                    title={`View details for ${row.label}`}
-                  >
-                    {row.label}
-                  </button>
+                  <span className="customer-matrix-customer-name" title={row.label}>{row.label}</span>
                   {viewMode === 'monthly' && metric === 'qty' && row.topItem && displayYears.some(yr => Number(row[`${yr}_total`] || 0) > 0) && (
                     <span className="customer-matrix-top-item">Top: {row.topItem} ({fmt(Number(row.topItemQty || 0))} pcs)</span>
                   )}
@@ -776,9 +744,6 @@ export default function CustomerReportTable({
   searchQuery = '',
   setSearchQuery,
 }: CustomerReportTableProps) {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [searchParams] = useSearchParams();
   const growth = useMemo(() => (displayYears.length > 1 ? growthComparisons : []), [displayYears.length, growthComparisons]);
   const activeGrowthCount = growth.length;
 
@@ -831,67 +796,6 @@ export default function CustomerReportTable({
       setSearchDraft(prev);
     }
   };
-
-  // Order List link for one row: the Matrix's own URL params (period, metric, filters) plus the row.
-  // The Matrix URL rides along as router state, so the Order List's back button returns to this exact view.
-  const openOrderList = (rowId: string, adjust?: (params: URLSearchParams) => void) => {
-    const params = new URLSearchParams(searchParams);
-    // Drop the opposing filter to avoid contradictions
-    if (aggregationMode === 'group') {
-      params.set('groups', rowId);
-      params.delete('customers');
-    } else {
-      params.set('customers', rowId);
-      params.delete('groups');
-    }
-    adjust?.(params);
-    navigate(`/dashboard/sales-customer-detail?${params.toString()}`, {
-      state: { from: `${location.pathname}${location.search}` },
-    });
-  };
-
-  // A Day range names its year inside the dates. For another year move the dates to that year, the
-  // way the API maps the range onto each year (end date in that year, a range over New Year starts the
-  // year before), so the Order List shows the dates it really lists.
-  const moveDayRange = (params: URLSearchParams, year: string) => {
-    const from = params.get('dateFrom');
-    const to = params.get('dateTo');
-    if (!from || !to || !/^\d{4}$/.test(year)) return;
-    const span = Number(to.slice(0, 4)) - Number(from.slice(0, 4));
-    params.set('dateFrom', `${Number(year) - span}${from.slice(4)}`);
-    params.set('dateTo', `${year}${to.slice(4)}`);
-  };
-
-  // The name opens the main (newest) year only: a compare year mixed in would make the Order List
-  // totals match no Matrix number. Older years open from their own values, or the Order List's Year switch.
-  const handleCustomerClick = (custId: string) => openOrderList(custId, params => {
-    if (!newestYear) return;
-    params.set('years', newestYear);
-    moveDayRange(params, newestYear);
-  });
-
-  // A clicked value: that year only, narrowed to the clicked month / week / day. A Total value keeps
-  // the selected period (the Total is the sum of that period).
-  const handleValueClick = (rowId: string, year: string, period: DrillPeriod) => openOrderList(rowId, params => {
-    params.set('years', year);
-    if (period.kind === 'period') {
-      moveDayRange(params, year);
-      return;
-    }
-    ['wStart', 'wEnd', 'dateFrom', 'dateTo'].forEach(key => params.delete(key));
-    if (period.kind === 'month') {
-      params.set('preset', 'month');
-      params.set('months', String(period.month));
-    } else if (period.kind === 'week') {
-      params.set('preset', 'week');
-      params.set('wStart', String(period.week));
-      params.set('wEnd', String(period.week));
-    } else {
-      params.set('preset', 'day');
-      params.set('dateFrom', `${year}-${period.day}`);
-      params.set('dateTo', `${year}-${period.day}`);
-    }
-  });
 
   const visibleRows = useMemo(() => {
     if (!appliedSearch.trim()) return tableData.rows;
@@ -1042,8 +946,6 @@ export default function CustomerReportTable({
         fmt={fmt}
         renderGrowthAmt={renderGrowthAmt}
         renderGrowthPct={renderGrowthPct}
-        onCustomerClick={handleCustomerClick}
-        onValueClick={handleValueClick}
         toolbar={(
           <>
             {setMetric && (

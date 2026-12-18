@@ -10,7 +10,6 @@ import LoginPage from './pages/login/LoginPage';
 import OrderDetailPage from './pages/OrderDetailPage';
 import PlaceholderPage from './pages/PlaceholderPage';
 import POTrackerAdvanced from './pages/POTrackerAdvanced';
-import SalesCustomerGroupDetail from './pages/SalesCustomerGroupDetail';
 import TopOrdersAnalyticsPage from './pages/TopOrdersAnalyticsPage';
 import TopOrdersGalleryPage from './pages/TopOrdersGalleryPage';
 import ProductionSummaryPage from './pages/ProductionSummaryPage';
@@ -121,7 +120,6 @@ export default function App() {
             <Route path="/dashboard/top-order-lines" element={<Navigate to="/dashboard/top-orders" replace />} />
             <Route path="/dashboard/Top-Order Lines" element={<Navigate to="/dashboard/top-orders" replace />} />
             <Route path="/dashboard/sales-customer-groups" element={<Navigate to="/dashboard/customer" replace />} />
-            <Route path="/dashboard/sales-customer-detail" element={<SalesCustomerGroupDetail />} />
             <Route path="/dashboard/production-summary" element={<ProductionSummaryPage />} />
             <Route path="/dashboard/production-forecast" element={<ProductionForecastPage />} />
             <Route path="/dashboard/material-readiness" element={<MaterialReadinessPage />} />

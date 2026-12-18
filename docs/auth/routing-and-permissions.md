@@ -72,7 +72,6 @@ A user may open a page when their `allowedMenus` is unrestricted (`null`), conta
 | `/api/dashboard/years` | any signed-in user | year list metadata |
 | `/api/dashboard` (`/`), `/detail/:cardType` | `home` | Factory Overview |
 | `/api/dashboard/customer-summary` | `dash-cust` / `dash-matrix` / `sales-dashboard` | Sales Summary + Customer Report Matrix |
-| `/api/dashboard/sales-orders` | `dash-cust` / `sales-dashboard` | Order List (`/dashboard/sales-customer-detail` web route mapped the same) |
 | `/api/items/*` | `dash-top-orders` / `dash-top-orders-analytics` / `sales-dashboard` | Top Item Gallery + Top Items Qty |
 | `/api/search` | any signed-in user | PO / Order / Customer results only searched and returned for users with `po-tracker` / `order-tracker`; Item results for everyone |
 

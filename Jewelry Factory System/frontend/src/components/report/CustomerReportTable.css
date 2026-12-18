@@ -258,48 +258,14 @@
   text-align: left;
 }
 
-.customer-matrix-customer-link {
+.customer-matrix-customer-name {
   display: block;
   max-width: 100%;
   overflow: hidden;
-  border: 0;
-  background: none;
-  padding: 0;
-  color: var(--color-brand-600);
-  cursor: pointer;
-  font-family: inherit;
-  font-size: inherit;
+  color: var(--color-text-primary);
   font-weight: 900;
-  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.customer-matrix-customer-link:hover {
-  text-decoration: underline;
-}
-
-/* A value that opens the Order List: looks like plain text until hovered (no transition: table cell) */
-.customer-matrix-drill {
-  border: 0;
-  background: none;
-  margin: 0;
-  padding: 0;
-  font: inherit;
-  color: inherit;
-  text-align: inherit;
-  cursor: pointer;
-}
-
-.customer-matrix-drill:hover {
-  color: var(--color-brand-600);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.customer-matrix-drill:focus-visible {
-  outline: 2px solid var(--color-brand-600);
-  outline-offset: 1px;
 }
 
 .customer-matrix-td--number,

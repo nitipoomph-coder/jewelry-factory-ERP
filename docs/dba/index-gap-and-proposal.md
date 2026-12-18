@@ -35,7 +35,7 @@ Server `CLLDBS`, database `dbGeneration`, Enterprise Edition (64-bit), version `
 
 **Production step tables:** every `{XX}SenHD` / `{XX}RecHD` has only its `*ID` primary key; every `{XX}SenDT` / `{XX}RecDT` has **no index at all**. Largest: `PTSenDT` 767,624 rows (212 MB), `PLSenDT` 632,066 rows (158 MB), `FLSenDT` 101,522 rows (27 MB).
 
-The web views `VW_Web_SalesDashboard` and `VW_Web_SalesAllOrders` exist (`VW_Web_OrderTrends` was dropped on 2026-12-18).
+The web views `VW_Web_SalesDashboard`, `VW_Web_SalesAllOrders` and `VW_Web_SalesAllOrdersHD` exist (`VW_Web_OrderTrends` was dropped on 2026-12-18).
 
 ## 3. Observed impact
 

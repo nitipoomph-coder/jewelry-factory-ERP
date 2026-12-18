@@ -6,7 +6,7 @@ import PageHeader from '../components/layout/PageHeader';
 import { BREADCRUMBS } from '../config/breadcrumbs';
 import PeriodSetupPanel from '../components/period/PeriodSetupPanel';
 import { CustomerGroupFilter } from '../components/dashboard/customerSales/CustomerGroupFilter';
-import { SalesBasisSwitch } from '../components/dashboard/customerSales/SalesBasisSwitch';
+import { OrderExcludeFilter } from '../components/dashboard/customerSales/OrderExcludeFilter';
 import { FilterX } from 'lucide-react';
 import CustomerReportTable from '../components/report/CustomerReportTable';
 import { useCustomerReportData } from '../hooks/useCustomerReportData';
@@ -46,8 +46,7 @@ export default function CustomerReportPage() {
     setSelGroups,
     toggleGroup,
     dynamicActiveGroups,
-    basis,
-    setBasis,
+    poExclusion,
     isFiltered,
     resetFilters,
     availableYears
@@ -110,6 +109,7 @@ export default function CustomerReportPage() {
                 dynamicActiveGroups={dynamicActiveGroups}
                 toggleGroup={toggleGroup}
               />
+              <OrderExcludeFilter excluded={poExclusion.excluded} onApply={poExclusion.setExcluded} />
               {isFiltered && (
                 <button
                   type="button"
@@ -135,7 +135,6 @@ export default function CustomerReportPage() {
                 </button>
               )}
             </div>
-            <SalesBasisSwitch value={basis} onChange={setBasis} />
           </div>
         }
       />

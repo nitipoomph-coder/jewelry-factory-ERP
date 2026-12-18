@@ -43,7 +43,6 @@ Overview page calls:
 - /api/dashboard/top-items?limit=30 for item/order-line rows sorted by active metric.
 
 Detail page calls:
-- /api/dashboard/sales-orders for order-level rows.
 
 Sales endpoint vocabulary:
 - Keep Sales pages limited to customer, item, amount, qty, shipped qty, due date, and Sales status.

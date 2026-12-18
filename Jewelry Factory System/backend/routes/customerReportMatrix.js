@@ -1,14 +1,18 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 // 📌 MODULE: Customer Report Matrix (routes/customerReportMatrix.js)
 // ═══════════════════════════════════════════════════════════════════════════════
-// Handles yearly aggregated sales data per customer directly querying OrdHD/OrdDT.
+// Handles yearly aggregated sales data per customer, read from the Web views (SELECT only).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const express = require('express');
 const router = express.Router();
 const { getPool, sql } = require('../db');
-const { buildSalesFilters, salesDateBasis } = require('../utils/dateFilters');
-const { resolveSalesBasis } = require('../utils/salesBasis');
+const { buildSalesFilters, buildPoExclusion, salesDateBasis } = require('../utils/dateFilters');
+
+// Amount source: one row per order (header total, same as the legacy system).
+const AMOUNT_VIEW = 'dbo.VW_Web_SalesAllOrdersHD';
+// Quantity and Top Item source: one row per order line.
+const LINE_VIEW = 'dbo.VW_Web_SalesAllOrders';
 
 /*
  * =============================================================================
@@ -19,21 +23,24 @@ const { resolveSalesBasis } = require('../utils/salesBasis');
  * GET /api/dashboard/customer-summary   | Customer Dashboard  | Sales by customer/year
  * GET /api/dashboard/customer-summary   | Top Orders          | First-load ranking source
  *
- * Filter policy:
+ * Filter policy (one data basis, the same as the legacy VB.NET system, FrmSalesYear_SumCust):
  * - years selects the dashboard period; months narrows customer totals and top item ranking.
- * - Uses legacy NOT IN OrdNo blocklist: BBP, BBK, BBS, BBL, BBT, BBD.
- * - Active customers only: CustStatus = 'Y'.
+ * - Legacy NOT IN OrdNo blocklist: BBP, BBK, BBS, BBL, BBT, BBD. Active customers only: CustStatus = 'Y'.
+ * - No PO filter by default: orders with a blank PO, TOP, Test or Stock count too. The optional
+ *   excludePo=blank,top,test,stock leaves those out (same condition on both sources).
+ * - Amount = header total (SumOrdExchAmnt) once per order, from VW_Web_SalesAllOrdersHD. Cancelled orders
+ *   count, as in the legacy system.
+ * - Quantity and Top Item come from the order lines (VW_Web_SalesAllOrders), which skip cancelled orders.
  * - Date basis: dateField=ordDate (default, OrdDate) or dueDate (DueDate), for every grouping below.
- * - Data basis: basis=po (default, VW_Web_SalesDashboard, orders with a PO number) or basis=all
- *   (VW_Web_SalesAllOrders, every order, same as the legacy system). Other value = 400.
  * - Day period (startDate + endDate): also returns daily / dailyQty per customer, keyed 'MM-DD'
  *   (Customer Report Matrix Day view).
+ * - The item-type filter (`types`, first 3 letters of ItemNo) is not supported: the amount has no item.
  * =============================================================================
  */
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // [CUSTOMER DASHBOARD] GET /api/dashboard/customer-summary?years=2024,2025
-// Used by: the Customer Dashboard page (CustomerDashboard.tsx)
+// Used by: the Customer Dashboard page (CustomerDashboard.tsx) and the Customer Report Matrix
 // Job: total sales (SumOrdExchAmnt) grouped by customer and year / month
 //      for the bar chart, the monthly breakdown and the breakdown table
 //
@@ -44,29 +51,32 @@ const { resolveSalesBasis } = require('../utils/salesBasis');
 // Customer Summary cards and Top Orders first ranking source.
 router.get('/customer-summary', async (req, res) => {
   try {
-    // Data basis: the view name comes from the fixed list in utils/salesBasis.js
-    const { view: salesView } = resolveSalesBasis(req);
     const pool = await getPool();
     const request = pool.request();
-    
+
     const typeParam = req.query.type || 'ALL';
     // Day period (startDate + endDate, at most 31 days): the Matrix Day view also needs one total per day
     const isDayPeriod = Boolean(req.query.startDate && req.query.endDate);
     const { dateExpr: dateColumn } = salesDateBasis(req, '');
-    const { whereSql: sargableDateCondition } = buildSalesFilters(req, request, '', dateColumn);
-    
+    // The item-type filter needs an item; the amount source has none, so it is left out for both sources
+    const filterReq = { query: { ...req.query, types: '' } };
+    const { whereSql: sargableDateCondition } = buildSalesFilters(filterReq, request, '', dateColumn);
+    // Optional: leave out orders by PO value (blank / TOP / Test / Stock); '' when nothing is excluded
+    const { whereSql: poExclusion } = buildPoExclusion(req, request);
+    const poCondition = poExclusion ? ` AND ${poExclusion}` : '';
+
     let typeCondition = '';
     if (typeParam !== 'ALL') {
       typeCondition = ` AND ProductType = @productType`;
       request.input('productType', sql.NVarChar, typeParam);
     }
 
-    // ✅ OPTIMIZED: fill a temporary table, then read 4 result sets in one batch
+    // ✅ OPTIMIZED: fill two temporary tables, then read the result sets in one batch
     const multiQuery = `
-      -- 1. Put only the requested period into a temporary table (#FilteredSales)
-      IF OBJECT_ID('tempdb..#FilteredSales') IS NOT NULL DROP TABLE #FilteredSales;
+      -- 1a. Amount: one row per order (#FilteredAmt)
+      IF OBJECT_ID('tempdb..#FilteredAmt') IS NOT NULL DROP TABLE #FilteredAmt;
 
-      SELECT 
+      SELECT
         CustCode,
         CustName,
         CustStatus,
@@ -75,19 +85,37 @@ router.get('/customer-summary', async (req, res) => {
         MONTH(${dateColumn}) AS OrdMonth,
         DATEPART(isowk, ${dateColumn}) AS OrdWeek,
         DAY(${dateColumn}) AS OrdDay,
-        ItemAmnt,
+        OrderAmnt
+      INTO #FilteredAmt
+      FROM ${AMOUNT_VIEW} WITH (NOLOCK)
+      WHERE ${sargableDateCondition}
+        AND ISNULL(CustStatus, 'Y') = 'Y'
+        ${typeCondition}${poCondition};
+
+      -- 1b. Quantity and items: one row per order line (#FilteredSales)
+      IF OBJECT_ID('tempdb..#FilteredSales') IS NOT NULL DROP TABLE #FilteredSales;
+
+      SELECT
+        CustCode,
+        CustName,
+        CustStatus,
+        SalesName,
+        YEAR(${dateColumn}) AS OrdYear,
+        MONTH(${dateColumn}) AS OrdMonth,
+        DATEPART(isowk, ${dateColumn}) AS OrdWeek,
+        DAY(${dateColumn}) AS OrdDay,
         ItemQty,
         ItemNo,
         ProductType
       INTO #FilteredSales
-      FROM ${salesView} WITH (NOLOCK)
+      FROM ${LINE_VIEW} WITH (NOLOCK)
       WHERE ${sargableDateCondition}
         AND ISNULL(CustStatus, 'Y') = 'Y'
-        ${typeCondition};
+        ${typeCondition}${poCondition};
 
-      -- 2. Read 4 result sets from the temporary table
+      -- 2. Read the result sets from the temporary tables
 
-      -- [Recordset 0] General Sales
+      -- [Recordset 0] Amount per customer / year / month / week
       SELECT
         CustCode AS id,
         MAX(CustName) AS name,
@@ -96,12 +124,24 @@ router.get('/customer-summary', async (req, res) => {
         OrdYear AS yr,
         OrdMonth AS mth,
         OrdWeek AS wk,
-        SUM(ItemAmnt) AS totalSales,
+        SUM(OrderAmnt) AS totalSales
+      FROM #FilteredAmt
+      GROUP BY CustCode, OrdYear, OrdMonth, OrdWeek;
+
+      -- [Recordset 1] Quantity per customer / year / month / week
+      SELECT
+        CustCode AS id,
+        MAX(CustName) AS name,
+        MAX(CustStatus) AS custStatus,
+        MAX(SalesName) AS salesName,
+        OrdYear AS yr,
+        OrdMonth AS mth,
+        OrdWeek AS wk,
         SUM(ItemQty) AS totalQty
       FROM #FilteredSales
       GROUP BY CustCode, OrdYear, OrdMonth, OrdWeek;
 
-      -- [Recordset 1] Top Item All-time
+      -- [Recordset 2] Top Item All-time
       WITH ItemTotals AS (
         SELECT CustCode, ItemNo, SUM(ItemQty) as totalQty
         FROM #FilteredSales
@@ -115,7 +155,7 @@ router.get('/customer-summary', async (req, res) => {
       SELECT CustCode as id, ItemNo as topItem, totalQty as topItemQty
       FROM RankedItems WHERE rn = 1;
 
-      -- [Recordset 2] Top Item By Year
+      -- [Recordset 3] Top Item By Year
       WITH ItemTotals AS (
         SELECT CustCode, OrdYear AS yr, ItemNo, SUM(ItemQty) as totalQty
         FROM #FilteredSales
@@ -129,7 +169,7 @@ router.get('/customer-summary', async (req, res) => {
       SELECT CustCode as id, yr, ItemNo as topItem, totalQty as topItemQty
       FROM RankedItems WHERE rn = 1;
 
-      -- [Recordset 3] Top Item By Year & Type
+      -- [Recordset 4] Top Item By Year & Type
       WITH ItemTotals AS (
         SELECT CustCode, OrdYear AS yr, ProductType, ItemNo, SUM(ItemQty) as totalQty
         FROM #FilteredSales
@@ -143,25 +183,32 @@ router.get('/customer-summary', async (req, res) => {
       SELECT CustCode as id, yr, ProductType as productType, ItemNo as topItem, totalQty as topItemQty
       FROM RankedItems WHERE rn = 1;
 
-      ${isDayPeriod ? `-- [Recordset 4] Daily totals (Day period only)
-      SELECT CustCode AS id, OrdYear AS yr, OrdMonth AS mth, OrdDay AS dy,
-        SUM(ItemAmnt) AS totalSales, SUM(ItemQty) AS totalQty
+      ${isDayPeriod ? `-- [Recordset 5] Daily amount (Day period only)
+      SELECT CustCode AS id, OrdYear AS yr, OrdMonth AS mth, OrdDay AS dy, SUM(OrderAmnt) AS totalSales
+      FROM #FilteredAmt
+      GROUP BY CustCode, OrdYear, OrdMonth, OrdDay;
+
+      -- [Recordset 6] Daily quantity (Day period only)
+      SELECT CustCode AS id, OrdYear AS yr, OrdMonth AS mth, OrdDay AS dy, SUM(ItemQty) AS totalQty
       FROM #FilteredSales
       GROUP BY CustCode, OrdYear, OrdMonth, OrdDay;` : ''}
 
-      -- 3. Drop the temporary table
+      -- 3. Drop the temporary tables
+      DROP TABLE #FilteredAmt;
       DROP TABLE #FilteredSales;
     `;
 
     // One round trip
     const multiResult = await request.query(multiQuery);
-    
-    // The 4 recordsets
-    const resultRows = multiResult.recordsets[0] || [];
-    const topItemRows = multiResult.recordsets[1] || [];
-    const topItemByYearRows = multiResult.recordsets[2] || [];
-    const topItemByYearTypeRows = multiResult.recordsets[3] || [];
-    const dailyRows = isDayPeriod ? (multiResult.recordsets[4] || []) : [];
+
+    // The result sets (see the numbers in the query above)
+    const amountRows = multiResult.recordsets[0] || [];
+    const qtyRows = multiResult.recordsets[1] || [];
+    const topItemRows = multiResult.recordsets[2] || [];
+    const topItemByYearRows = multiResult.recordsets[3] || [];
+    const topItemByYearTypeRows = multiResult.recordsets[4] || [];
+    const dailyAmountRows = isDayPeriod ? (multiResult.recordsets[5] || []) : [];
+    const dailyQtyRows = isDayPeriod ? (multiResult.recordsets[6] || []) : [];
 
     const topItemMap = {};
     topItemRows.forEach(r => {
@@ -195,7 +242,8 @@ router.get('/customer-summary', async (req, res) => {
     const curYear = new Date().getFullYear();
     const curMonth = new Date().getMonth() + 1;
 
-    resultRows.forEach(row => {
+    // One customer record; created by the first amount or quantity row of that customer
+    const ensureCustomer = row => {
       if (!custMap[row.id]) {
         custMap[row.id] = {
           id: row.id,
@@ -218,70 +266,69 @@ router.get('/customer-summary', async (req, res) => {
           topItemsByYearByType: topItemsByYearByTypeMap[row.id] || {}
         };
       }
+      return custMap[row.id];
+    };
 
+    // Amount (header total per order)
+    amountRows.forEach(row => {
+      const cust = ensureCustomer(row);
       const yrStr = row.yr.toString();
       const mthStr = row.mth.toString();
-
-      if (!custMap[row.id].data[yrStr]) {
-        custMap[row.id].data[yrStr] = 0;
-      }
-      custMap[row.id].data[yrStr] += row.totalSales;
-
-      if (!custMap[row.id].monthly[yrStr]) {
-        custMap[row.id].monthly[yrStr] = {};
-      }
-      if (!custMap[row.id].monthly[yrStr][mthStr]) {
-        custMap[row.id].monthly[yrStr][mthStr] = 0;
-      }
-      custMap[row.id].monthly[yrStr][mthStr] += row.totalSales;
-
-      if (!custMap[row.id].dataQty[yrStr]) {
-        custMap[row.id].dataQty[yrStr] = 0;
-      }
-      custMap[row.id].dataQty[yrStr] += row.totalQty;
-
-      if (!custMap[row.id].monthlyQty[yrStr]) {
-        custMap[row.id].monthlyQty[yrStr] = {};
-      }
-      if (!custMap[row.id].monthlyQty[yrStr][mthStr]) {
-        custMap[row.id].monthlyQty[yrStr][mthStr] = 0;
-      }
-      custMap[row.id].monthlyQty[yrStr][mthStr] += row.totalQty;
-
-      // Weekly Data
       const wkStr = row.wk ? row.wk.toString() : 'Unknown';
-      if (!custMap[row.id].weekly[yrStr]) custMap[row.id].weekly[yrStr] = {};
-      if (!custMap[row.id].weekly[yrStr][wkStr]) custMap[row.id].weekly[yrStr][wkStr] = 0;
-      custMap[row.id].weekly[yrStr][wkStr] += row.totalSales;
 
-      if (!custMap[row.id].weeklyQty[yrStr]) custMap[row.id].weeklyQty[yrStr] = {};
-      if (!custMap[row.id].weeklyQty[yrStr][wkStr]) custMap[row.id].weeklyQty[yrStr][wkStr] = 0;
-      custMap[row.id].weeklyQty[yrStr][wkStr] += row.totalQty;
+      cust.data[yrStr] = (cust.data[yrStr] || 0) + row.totalSales;
+      if (!cust.monthly[yrStr]) cust.monthly[yrStr] = {};
+      cust.monthly[yrStr][mthStr] = (cust.monthly[yrStr][mthStr] || 0) + row.totalSales;
+      if (!cust.weekly[yrStr]) cust.weekly[yrStr] = {};
+      cust.weekly[yrStr][wkStr] = (cust.weekly[yrStr][wkStr] || 0) + row.totalSales;
 
       if (row.yr === curYear && row.mth === curMonth) {
-        custMap[row.id].currentMonthSales += row.totalSales;
+        cust.currentMonthSales += row.totalSales;
       }
+    });
+
+    // Quantity (order lines)
+    qtyRows.forEach(row => {
+      const cust = ensureCustomer(row);
+      const yrStr = row.yr.toString();
+      const mthStr = row.mth.toString();
+      const wkStr = row.wk ? row.wk.toString() : 'Unknown';
+
+      cust.dataQty[yrStr] = (cust.dataQty[yrStr] || 0) + row.totalQty;
+      if (!cust.monthlyQty[yrStr]) cust.monthlyQty[yrStr] = {};
+      cust.monthlyQty[yrStr][mthStr] = (cust.monthlyQty[yrStr][mthStr] || 0) + row.totalQty;
+      if (!cust.weeklyQty[yrStr]) cust.weeklyQty[yrStr] = {};
+      cust.weeklyQty[yrStr][wkStr] = (cust.weeklyQty[yrStr][wkStr] || 0) + row.totalQty;
     });
 
     // Daily Data (Day period): key 'MM-DD', the same key the Matrix Day columns use
-    dailyRows.forEach(row => {
+    const dayKeyOf = row => `${String(row.mth).padStart(2, '0')}-${String(row.dy).padStart(2, '0')}`;
+    dailyAmountRows.forEach(row => {
       const cust = custMap[row.id];
       if (!cust) return;
       const yrStr = row.yr.toString();
-      const dayKey = `${String(row.mth).padStart(2, '0')}-${String(row.dy).padStart(2, '0')}`;
+      const dayKey = dayKeyOf(row);
       if (!cust.daily[yrStr]) cust.daily[yrStr] = {};
-      if (!cust.dailyQty[yrStr]) cust.dailyQty[yrStr] = {};
       cust.daily[yrStr][dayKey] = (cust.daily[yrStr][dayKey] || 0) + row.totalSales;
+    });
+    dailyQtyRows.forEach(row => {
+      const cust = custMap[row.id];
+      if (!cust) return;
+      const yrStr = row.yr.toString();
+      const dayKey = dayKeyOf(row);
+      if (!cust.dailyQty[yrStr]) cust.dailyQty[yrStr] = {};
       cust.dailyQty[yrStr][dayKey] = (cust.dailyQty[yrStr][dayKey] || 0) + row.totalQty;
     });
 
-    // Sort: highest current-month sales first → ties by the year total
+    // Sort: highest current-month sales first → ties by the year total, then customer code
     const curYearStr = curYear.toString();
     const data = Object.values(custMap).sort((a, b) => {
       if (b.currentMonthSales !== a.currentMonthSales) {
         return (b.currentMonthSales || 0) - (a.currentMonthSales || 0);
       }
-      return (b.data[curYearStr] || 0) - (a.data[curYearStr] || 0);
+      const byYear = (b.data[curYearStr] || 0) - (a.data[curYearStr] || 0);
+      if (byYear !== 0) return byYear;
+      return String(a.id).localeCompare(String(b.id));
     });
 
     res.json({ ok: true, data });

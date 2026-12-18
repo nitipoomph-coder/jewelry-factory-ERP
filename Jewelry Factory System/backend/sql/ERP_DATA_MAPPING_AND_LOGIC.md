@@ -1,6 +1,6 @@
 # Backend Data Mapping & Business Logic Reference (ERP)
 
-This document details data lineage, field-level data entry origins from the back-office ERP (Order Entry), and business calculation rules reflected across the **Customer Dashboard**, **Matrix Report** (with its **Order List** drill-down), and **Top Item Gallery**.
+This document details data lineage, field-level data entry origins from the back-office ERP (Order Entry), and business calculation rules reflected across the **Customer Dashboard**, **Matrix Report**, and **Top Item Gallery**.
 
 ---
 
@@ -80,7 +80,7 @@ Core customer profiles registered in the system:
 
 ## 3. Business Filtering Rules
 
-Centralized views **`dbo.VW_Web_SalesDashboard`** (web rule) and **`dbo.VW_Web_SalesAllOrders`** (legacy VB rule) extract data adhering strictly to factory Stored Procedure standards (`dbo.PC_Show_OrdTrack_Sum_OrdDate`):
+Centralized views **`dbo.VW_Web_SalesDashboard`** (web rule, Top Item Gallery), **`dbo.VW_Web_SalesAllOrders`** (legacy VB rule, one row per order line) and **`dbo.VW_Web_SalesAllOrdersHD`** (legacy VB rule, one row per order) extract data adhering strictly to factory Stored Procedure standards (`dbo.PC_Show_OrdTrack_Sum_OrdDate`):
 
 ```sql
 WHERE 
@@ -98,9 +98,13 @@ WHERE
     AND (LTRIM(RTRIM(ISNULL(HD.PONo, ''))) NOT IN ('', 'TOP', 'Test', 'Testing', 'Stock', 'STOCK'));
 ```
 
-> **Note:** The PO rule (4) is the only filter that differs between the two views. `VW_Web_SalesAllOrders` has the same 42 columns (names and types) as `VW_Web_SalesDashboard`, so a route can switch view by changing only the view name. Files: `sql/views/VW_Web_SalesDashboard.sql`, `sql/views/VW_Web_SalesAllOrders.sql`.
+> **Note:** The PO rule (4) is the only filter that differs between `VW_Web_SalesDashboard` and `VW_Web_SalesAllOrders` (same 42 columns). Files: `sql/views/VW_Web_SalesDashboard.sql`, `sql/views/VW_Web_SalesAllOrders.sql`.
 >
-> **Checked 2026-12-18 (1 to 18 Dec 2026, order date):** `VW_Web_SalesAllOrders` = 817 orders, 1,638,007.77 USD, equal to the sum of the header total `OrdHD.SumOrdExchAmnt` (same filters). `VW_Web_SalesDashboard` = 783 orders, 1,223,513.08 USD. The gap (414,494.69, 34 orders) is the orders without a real PO number. Never SUM the `SumOrdExchAmnt` column of a view (it repeats on every line); SUM `ItemAmnt`.
+> **The legacy yearly sales rule (`FrmSalesYear_SumCust`) is different from both line views, and the Sales pages use it since 2026-12-18:** the amount is the header total `OrdHD.SumOrdExchAmnt` once per order; only the prefix rule (2, 3) and active customers apply; there is **no PO filter and cancelled orders are counted** (rule 1 is not applied). View: `VW_Web_SalesAllOrdersHD`, one row per order (`sql/views/VW_Web_SalesAllOrdersHD.sql`). Verified against the legacy screen on 2026-12-17: 2026 total 33,561,289.55 USD over 22,443 orders; customers N055 1,060,568.90, N066 5,780,535.42, N051 3,125,505.33.
+>
+> **Why the line views do not match the legacy report:** in 2026, 79 of 21,796 orders have a header total different from the sum of their lines (net about -34,169 USD: USD -33,290.88, EUR -878.50), and a cancelled order such as BBC2601303 still has a header amount that the legacy report counts. An earlier note here said the line view equals the header total; that was true only for 1 to 18 Dec 2026 and is not true for a whole year. Never SUM the `SumOrdExchAmnt` column of a line view (it repeats on every line).
+>
+> Quantity and Top Item still come from the lines (`VW_Web_SalesAllOrders`, cancelled orders not counted).
 
 ### 💡 Why `ISNULL(DT.ItemExchAmnt, DT.ItemAmnt)`?
 For overseas clients invoiced in foreign currencies (e.g. EUR, GBP), `ItemExchAmnt` holds the converted **USD** amount based on transaction-date exchange rates. This normalizes all customer revenue into a single standardized currency ($ USD), aligning 100% with corporate financial statements.
@@ -140,23 +144,23 @@ Customers are classified into **7 Standard Customer Groups** based on `CustCode`
 ## 6. Summary of Metrics by Application Screen
 
 1. **Customer Dashboard (`/dashboard/customer`):**
-   - **Sales ($):** `SUM(ItemAmnt)` from analytical view
-   - **Qty (PCS):** `SUM(ItemQty)` from analytical view
+   - **Sales ($):** `SUM(OrderAmnt)` from `VW_Web_SalesAllOrdersHD` (header total once per order, the legacy rule)
+   - **Qty (PCS):** `SUM(ItemQty)` from `VW_Web_SalesAllOrders` (order lines)
    - **YoY Growth (%):** `((Current Year Value - Prior Year Value) ÷ Prior Year Value) × 100`
 
 2. **Customer Matrix Report (`/dashboard/customer/matrix`):**
    - 12-month calendar matrix and annual totals broken down by individual accounts and customer groups.
 
-3. **Order List (`/dashboard/sales-customer-detail`):**
-   - Order line drill-down opened from the Customer Matrix; reads `VW_Web_SalesDashboard` via `/api/dashboard/sales-orders` with the same filters as `/api/dashboard/customer-summary`, so its totals reconcile with Sales Summary / Customer Report.
 
-4. **Top Item Gallery (`/dashboard/top-orders`):**
+3. **Top Item Gallery (`/dashboard/top-orders`):**
    - Identifies items with the highest **`SUM(ItemQty)`** for each customer account in the selected year, streaming imagery dynamically from the Photo Server bridge (`/api/photos/ps/:itemNo`).
 
 ---
 
-## 7. Database View Schema: `dbo.VW_Web_SalesAllOrders`
+## 7. Database View Schema: `dbo.VW_Web_SalesAllOrders` and `dbo.VW_Web_SalesAllOrdersHD`
 
-Created by the owner in SSMS on 2026-12-18 (an agent never runs DDL). It carries the same columns as `dbo.VW_Web_SalesDashboard` (section 6 pages read that one). Difference: the PO filter is missing, so orders without a real PO number are counted, as in the legacy VB.NET yearly sales form (`FrmSalesYear_SumCust`). Still excluded: cancelled orders, inactive customers, prefixes BBP/BBK/BBS/BBL/BBT/BBD.
+`dbo.VW_Web_SalesAllOrdersHD` (one row per order, 20 columns: OrdID, OrdNo, OrdDate, OrdYear, OrdMonth, OrdWeek, DueDate, CustDueDate, CustCode, CustName, CustStatus, SalesName, EmpType, SalesLV, PONo, Currency, ProductType, OrderAmnt, OrdStatus, CloseStatus) was created by the owner the same day. Rule: see the note in section 3 (cancelled orders included, header total).
+
+Created by the owner in SSMS on 2026-12-18 (an agent never runs DDL). `dbo.VW_Web_SalesAllOrders` carries the same columns as `dbo.VW_Web_SalesDashboard` (section 6 pages read that one). Difference: the PO filter is missing, so orders without a real PO number are counted, as in the legacy VB.NET yearly sales form (`FrmSalesYear_SumCust`). Still excluded: cancelled orders, inactive customers, prefixes BBP/BBK/BBS/BBL/BBT/BBD.
 
 `dbo.VW_Web_OrderTrends` was dropped by the owner on 2026-12-18 (no page had read it since 2026-11-19). The `VW_Web_OrderTrends` entry in `docs/debug-history.md` is history only.

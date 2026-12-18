@@ -1,0 +1,168 @@
+/* Exclude Orders filter (Sales Summary + Customer Report Matrix filter bar) */
+.order-exclude-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  font-weight: 900;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.order-exclude-trigger:hover,
+.order-exclude-trigger[aria-expanded='true'] {
+  background: var(--color-surface-1);
+}
+
+.order-exclude-trigger[aria-expanded='true'] {
+  background: var(--color-surface-2);
+}
+
+/* Something is left out: the whole control reads as an active filter */
+.order-exclude-trigger[data-active='true'] {
+  color: var(--color-brand-600);
+  background: var(--color-brand-50);
+}
+
+.sales-summary-popover.order-exclude-popover {
+  width: 280px;
+  max-width: calc(100vw - 24px);
+}
+
+.order-exclude-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.order-exclude-title {
+  font-size: var(--erp-text-control);
+  font-weight: 900;
+  color: var(--color-text-primary);
+}
+
+.order-exclude-clear {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: var(--erp-text-meta);
+  font-weight: 800;
+  color: var(--color-ui-interactive);
+  cursor: pointer;
+}
+
+.order-exclude-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.order-exclude-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.order-exclude-option:hover {
+  background: var(--color-surface-1);
+}
+
+.order-exclude-option[aria-pressed='true'] {
+  background: var(--color-brand-50);
+  color: var(--color-brand-600);
+}
+
+/* The tick box is drawn by a Check icon, so the state never depends on colour alone */
+.order-exclude-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: 4px;
+}
+
+.order-exclude-option[aria-pressed='true'] .order-exclude-box {
+  border-color: var(--color-brand-500);
+  background: var(--color-brand-500);
+  color: var(--color-surface-0);
+}
+
+.order-exclude-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.order-exclude-label {
+  font-size: var(--erp-text-control);
+  font-weight: 800;
+}
+
+.order-exclude-hint {
+  font-size: var(--erp-text-meta);
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+
+.order-exclude-option[aria-pressed='true'] .order-exclude-hint {
+  color: inherit;
+}
+
+.order-exclude-note {
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border-light);
+  font-size: var(--erp-text-meta);
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+
+.order-exclude-apply {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: var(--color-ui-interactive);
+  color: var(--color-surface-0);
+  font-size: var(--erp-text-control);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.order-exclude-apply:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Narrow screens: the popover spans the screen so it never runs off the right edge
+   (fixed + top:auto keeps it right under the button) */
+@media (max-width: 620px) {
+  .sales-summary-popover.order-exclude-popover {
+    position: fixed;
+    top: auto;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+  }
+}

@@ -811,3 +811,20 @@ With Date = All Dates, one PO split into several rows (different Cust Due, ship-
 ### Prevention & Lessons Learned:
 1. When one SP of a family groups by fewer keys than the others, compare the totals row by row, not only the row count.
 2. Check that a row's Order No. list and its Detail page return the same orders.
+
+## Issue: Sales Summary / Matrix total did not match the legacy yearly report
+**Date:** 2026-12-18
+**Component:** `routes/customerReportMatrix.js`, `VW_Web_SalesAllOrders`, Sales Target mail
+
+### Symptoms:
+The legacy VB.NET "Yearly Sales Summary By Customer" showed 33,561,289.55 USD for 2026; the web showed 33,590,628.91 USD (All orders view). I had told the user the new view "matches the legacy system exactly" after checking only 1 to 18 Dec 2026.
+
+### Root Cause:
+The legacy report sums the order header total `OrdHD.SumOrdExchAmnt` once per order and does not exclude cancelled orders. The web summed the line amount `ISNULL(ItemExchAmnt, ItemAmnt)` over the lines and the view dropped cancelled orders. In 2026, 79 of 21,796 orders have a header total different from their line sum (net about -34,169 USD), and one cancelled order (BBC2601303, 4,830.00) is counted by the legacy report. A one-month check had hidden both.
+
+### Fix:
+The owner created `VW_Web_SalesAllOrdersHD` (one row per order, header total, cancelled included, no PO filter). Amount of `/api/dashboard/customer-summary` and the Friday sales-target mail now read it; quantity and Top Item still read the lines. The Orders with PO / All orders switch and the Order List page (its line totals could not match) were removed. `node scripts/test-sales-view.js` checks the view, the handler and the 2026-12-17 legacy reference (33,561,289.55 USD, 22,443 orders).
+
+### Prevention & Lessons Learned:
+1. Compare a new number with the legacy screen over a whole year and per customer, not one month, before saying it matches.
+2. When two totals should be equal, find the one order that differs (here a cancelled order and orders whose header and lines disagree) instead of accepting a small gap.

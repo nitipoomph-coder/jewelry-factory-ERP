@@ -226,7 +226,7 @@ async function main() {
 
   if (process.argv.includes('--db')) {
     const day = (process.argv.find((a) => a.startsWith('--day=')) || '').slice(6) || new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
-    console.log(`\n--db: reading the real month-to-date up to ${day} (SELECT on dbo.VW_Web_SalesAllOrders only)`);
+    console.log(`\n--db: reading the real month-to-date up to ${day} (SELECT on dbo.VW_Web_SalesAllOrdersHD only)`);
     const sales = await realReadMonthSales({ dateThai: day });
     console.log(sales);
     console.log('owner check 1-18 Dec 2026: 817 orders, 1,638,007.77 USD (orders keyed since then can move the total)');

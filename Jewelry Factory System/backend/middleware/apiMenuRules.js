@@ -9,8 +9,8 @@ const SALES_GROUP = 'sales-dashboard';      // Sales Analytics group
 const SUBCONTRACT_GROUP = 'subcontract';    // Subcontract Management group
 
 /**
- * /api/dashboard is shared by three routers (productionDashboard, customerReportMatrix,
- * orderVolumeSummary) and several pages → per-path rules. First match wins; an unmatched
+ * /api/dashboard is shared by two routers (productionDashboard, customerReportMatrix)
+ * and several pages → per-path rules. First match wins; an unmatched
  * path is denied, so add a rule here whenever a new /api/dashboard endpoint is added.
  */
 const DASHBOARD_MENU_RULES = [

@@ -149,11 +149,33 @@ function buildSalesFilters(req, request, viewAlias = 'v', customDateExpr = null)
   return { years, months, customers, excludeCustomers, types, wStart, wEnd, startDate, endDate, whereSql: filters.join('\n        AND '), effectiveDateExpr };
 }
 
+// "Exclude orders by PO" filter (Sales Summary and Matrix). The page sends excludePo=blank,top,test,stock;
+// each key maps to the PO values it leaves out. Nothing sent = nothing left out (same as the legacy system).
+const PO_EXCLUSIONS = {
+  blank: [''],
+  top: ['TOP'],
+  test: ['Test', 'Testing'],
+  stock: ['Stock', 'STOCK']
+};
+
+// Returns { keys, whereSql }; whereSql is '' when nothing is excluded. An unknown key is a 400.
+function buildPoExclusion(req, request, poCol = 'PONo') {
+  const keys = [...new Set(parseCsvStrings(req.query.excludePo).map(v => v.toLowerCase()))];
+  const unknown = keys.filter(k => !Object.prototype.hasOwnProperty.call(PO_EXCLUSIONS, k));
+  if (unknown.length > 0) throw badRequest('Invalid excludePo: expected blank, top, test or stock');
+  if (keys.length === 0) return { keys, whereSql: '' };
+  const values = keys.flatMap(k => PO_EXCLUSIONS[k]);
+  const params = addInParams(request, 'xp', values, sql.NVarChar);
+  return { keys, whereSql: `LTRIM(RTRIM(ISNULL(${poCol}, ''))) NOT IN (${params})` };
+}
+
 module.exports = {
   parseCsvInts,
   parseCsvStrings,
   addInParams,
   salesDateBasis,
   buildDateRangeCondition,
-  buildSalesFilters
+  buildSalesFilters,
+  buildPoExclusion,
+  PO_EXCLUSIONS
 };

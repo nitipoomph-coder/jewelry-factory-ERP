@@ -9,7 +9,7 @@ import PageHeader from '../components/layout/PageHeader';
 import { BREADCRUMBS } from '../config/breadcrumbs';
 import PeriodSetupPanel from '../components/period/PeriodSetupPanel';
 import { CustomerGroupFilter } from '../components/dashboard/customerSales/CustomerGroupFilter';
-import { SalesBasisSwitch } from '../components/dashboard/customerSales/SalesBasisSwitch';
+import { OrderExcludeFilter } from '../components/dashboard/customerSales/OrderExcludeFilter';
 import { useCustomerPageFilters } from '../hooks/useCustomerPageFilters';
 import { useGroupSelection } from '../hooks/useGroupSelection';
 import { FilterX } from 'lucide-react';
@@ -31,8 +31,7 @@ export default function CustomerDashboard({ metric: propMetric = 'amount' }: { m
   const {
     periodSetup,
     groupSelection,
-    basis,
-    setBasis,
+    poExclusion,
     isFiltered,
     resetFilters
   } = useCustomerPageFilters(availableYears); // Year / Month / Week / Day, the same Period as the Matrix
@@ -114,7 +113,7 @@ export default function CustomerDashboard({ metric: propMetric = 'amount' }: { m
       wStart: isWeekMode ? periodSetup.committed.weekFrom : undefined,
       wEnd: isWeekMode ? periodSetup.committed.weekTo : undefined,
       dateField: periodSetup.committed.dateField,
-      basis
+      excludePo: poExclusion.excluded
     });
 
     Promise.all([fetchWork, minDelay])
@@ -135,7 +134,7 @@ export default function CustomerDashboard({ metric: propMetric = 'amount' }: { m
     return () => {
       cancelled = true;
     };
-  }, [availableYears, refreshCounter, periodSetup.committed, basis, setIsChildLoading, setIsRefreshing]);
+  }, [availableYears, refreshCounter, periodSetup.committed, poExclusion.excluded, setIsChildLoading, setIsRefreshing]);
 
   // Keep groups in ALL_GROUPS order for consistent colors
   const sortedSel = useMemo(
@@ -171,7 +170,7 @@ export default function CustomerDashboard({ metric: propMetric = 'amount' }: { m
       customEvent.preventDefault();
 
       const keys = Object.keys(chartData[0] || {}).filter(k => k !== 'sortKey');
-      const filename = `Sales_Summary_${mode}_${metric}${basis === 'all' ? '_AllOrders' : ''}_${new Date().toISOString().slice(0, 10)}`;
+      const filename = `Sales_Summary_${mode}_${metric}_${new Date().toISOString().slice(0, 10)}`;
 
       if (exportType === 'csv') {
         const headerRow = keys.join(',');
@@ -224,7 +223,7 @@ export default function CustomerDashboard({ metric: propMetric = 'amount' }: { m
 
     window.addEventListener('app-export', handleExportEvent);
     return () => window.removeEventListener('app-export', handleExportEvent);
-  }, [chartData, mode, metric, basis]);
+  }, [chartData, mode, metric]);
 
   const switchMetric = (nextMetric: Metric) => {
     if (nextMetric === metric) return;
@@ -257,6 +256,7 @@ export default function CustomerDashboard({ metric: propMetric = 'amount' }: { m
                 dynamicActiveGroups={dynamicActiveGroups}
                 toggleGroup={toggleGroup}
               />
+              <OrderExcludeFilter excluded={poExclusion.excluded} onApply={poExclusion.setExcluded} />
               {isFiltered && (
                 <button
                   type="button"
@@ -282,7 +282,6 @@ export default function CustomerDashboard({ metric: propMetric = 'amount' }: { m
                 </button>
               )}
             </div>
-            <SalesBasisSwitch value={basis} onChange={setBasis} />
           </div>
         }
       />

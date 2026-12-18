@@ -69,12 +69,11 @@ Frontend:
 - `TopOrdersGalleryPage.tsx`
 - `TopOrdersAnalyticsPage.tsx`
 - `POTrackerAdvanced.tsx`
-- (Legacy: `SalesDashboard.tsx`, `SalesCustomerGroupDetail.tsx`)
+- (Legacy: `SalesDashboard.tsx`; the Order List page was closed on 2026-12-18)
 
 Backend routes currently querying sales/order data:
 - `backend/routes/customerSummary.js`
 - `backend/routes/customerReportMatrix.js`
-- `backend/routes/orderVolumeSummary.js`
 - `backend/routes/topOrdersGallery.js`
 - `backend/routes/topOrdersAnalytics.js`
 - `backend/routes/poTrackerAdvanced.js`

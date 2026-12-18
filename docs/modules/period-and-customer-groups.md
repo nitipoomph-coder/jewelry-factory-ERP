@@ -36,7 +36,7 @@
 
 - The Period Setup switch `Order Date` / `Due Date` (`allowDateFieldToggle`) was on Top Items only. It is now on in `useCustomerPageFilters`, so Sales Summary and the Customer Report Matrix have it too; the Order List follows the `dateField` in the URL.
 - `Order Date` = `OrdDate` (default), `Due Date` = `DueDate` (Factory Due). The choice applies to Year / Month / Week / Day and to every query of the page (`salesDateBasis` in `backend/utils/dateFilters.js`; no database change).
-- Saved in the URL as `dateField=dueDate` only when it is not the default, so it carries from Sales Summary to the Matrix to the Order List.
+- Saved in the URL as `dateField=dueDate` only when it is not the default, so it carries from Sales Summary to the Matrix.
 - The Period button shows `· Due Date` after the range when Due Date is in use (Order Date shows nothing extra).
 - `Reset` now also clears `dateField` from the URL (before, the state went back to Order Date while the URL kept `dueDate`).
 - Production pages (Production Summary, Production Forecast) keep their own date rules; the switch is not on there.
@@ -61,7 +61,7 @@ The customer group dropdown (`CustomerGroupFilter.tsx`, `TopOrdersFilterBar.tsx`
 
 - Helpers: `getActiveGroupIds(codes | null)` in `config/customerGroups.ts`; `getActiveCustomerCodes(rows, years)` in `hooks/useCustomerSalesData.ts`.
 
-### Group filter sent to the API (Order List)
-- Order List (`/dashboard/sales-customer-detail`, drill-down from Customer Report Matrix) filters on the server, so the selected groups are turned into customer codes by `getGroupCustomerFilter(groupIds)` (`config/customerGroups.ts`).
+### Group filter sent to the API (customers / excludeCustomers)
+- The API accepts `customers` / `excludeCustomers`, so a page can turn the selected groups into customer codes with `getGroupCustomerFilter(groupIds)` (`config/customerGroups.ts`). No page uses it since the Order List was closed on 2026-12-18.
 - General has no code list. When General is selected the API gets `excludeCustomers` = codes of the named groups that are **not** selected (`ISNULL(CustCode,'') NOT IN (...)` in `buildSalesFilters`), so new customer codes are included automatically. Without General it gets `customers` = codes of the selected named groups (`CustCode IN (...)`). Every group or no group selected → no customer filter.
-- This is not `GMCust.CustStatus`: every customer in the named groups is `Y`; all `N` customers are in General, and both views (`VW_Web_SalesDashboard`, `VW_Web_SalesAllOrders`) exclude `N` customers by their **current** status, which also removes their past sales from historical years (2015–2020 mainly; none since 2022).
+- This is not `GMCust.CustStatus`: every customer in the named groups is `Y`; all `N` customers are in General, and the Sales views (`VW_Web_SalesDashboard`, `VW_Web_SalesAllOrders`, `VW_Web_SalesAllOrdersHD`) exclude `N` customers by their **current** status, which also removes their past sales from historical years (2015–2020 mainly; none since 2022).

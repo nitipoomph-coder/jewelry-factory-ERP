@@ -3,7 +3,7 @@
  *
  * Replaces the mail the owner writes by hand, "SSA_PO_02_Sales Amount Weekly <date> $<amount>". Four figures, USD only:
  * Target (the month's target from jobs.salesTarget.targets["YYYY-MM"]), Achieved (sales from the 1st of the month up to and including the send
- * date, read from dbo.VW_Web_SalesAllOrders, see services/salesTargetService.js), Amount to achieve Target (Target minus Achieved, never below
+ * date, read from dbo.VW_Web_SalesAllOrdersHD, see services/salesTargetService.js), Amount to achieve Target (Target minus Achieved, never below
  * zero) and % to Target (Achieved / Target, whole percent, the real number even above 100).
  * Data boundary: database SELECT on one view only + email. This job never writes to the database. No customers appear in this mail.
  * Rules: the scheduled run sends on Fridays only (Thai date; a holiday Friday still sends). A month without a valid target is skipped (no mail).

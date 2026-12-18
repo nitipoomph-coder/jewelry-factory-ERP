@@ -6,7 +6,7 @@ Target: **SQL Server 2012 Enterprise (RTM `11.0.2100.60`)** · Database: `dbGene
 
 > [!IMPORTANT]
 > **Production Database State (verified 2026-11-09)**
-> - ✅ **Views** `VW_Web_SalesDashboard` and `VW_Web_SalesAllOrders` exist in production (`VW_Web_OrderTrends` was dropped by the owner on 2026-12-18; `VW_Web_SalesAllOrders` was created by the owner the same day).
+> - ✅ **Views** `VW_Web_SalesDashboard`, `VW_Web_SalesAllOrders` and `VW_Web_SalesAllOrdersHD` exist in production (`VW_Web_OrderTrends` was dropped by the owner on 2026-12-18; the other two were created by the owner the same day).
 > - ⚠️ **Indexes:** `OrdHD` and `OrdDT` have only `IX_OrdHD_Dashboard_Fast` / `IX_OrdDT_Dashboard_Fast`. The scripts in `indexes.sql` are a **planned set that is NOT deployed**; the two live `*_Dashboard_Fast` indexes have the same keys as `indexes-sales-analytics.sql` under different names. Live state and the DBA proposal: `docs/dba/index-gap-and-proposal.md`.
 > - ✅ **Stored Procedures `PC_Show_OrdTrack_Sum_*`:** production runs the original 2-parameter baseline (`@FromDate`, `@ToDate`); the Node.js backend passes only these two arguments. Adding parameters breaks the legacy VB.NET desktop application.
 > - Files in `stored-procedures/` are deprecated drafts — **NEVER EXECUTE THEM AGAINST DATABASE INSTANCES**.
@@ -22,7 +22,9 @@ sql/
 ├── indexes.sql                     # Planned covering indexes (NOT deployed)
 ├── indexes-sales-analytics.sql     # Sales analytics indexes — live as IX_OrdHD/OrdDT_Dashboard_Fast (same keys, different names)
 ├── views/                          # Production database views (SSOT)
-│   └── VW_Web_SalesDashboard.sql   # Central view for Customer Dashboard & Matrix
+│   ├── VW_Web_SalesDashboard.sql   # Web-rule view (Top Item Gallery)
+│   ├── VW_Web_SalesAllOrders.sql   # Legacy rule, one row per order line (quantity, items)
+│   └── VW_Web_SalesAllOrdersHD.sql # Legacy rule, one row per order (amount of Sales Summary / Matrix)
 ├── stored-procedures/              # ❌ Deprecated SP drafts (Do not execute on DB)
 │   ├── PC_Show_OrdTrack_Sum_OrdDate.sql      # @FromDate/@ToDate/@Status · 63 cols
 │   ├── PC_Show_OrdTrack_Sum_DueDate.sql      # @FromDate/@ToDate/@Status · 63 cols
@@ -93,10 +95,7 @@ In the original legacy stored procedures, each procedure performed `LEFT JOIN GM
 ## Central Analytical Database Views
 
 ### `dbo.VW_Web_SalesDashboard` (`sql/views/VW_Web_SalesDashboard.sql`)
-The authoritative Single Source of Truth view powering three key web modules:
-1. **Customer Dashboard (Chart)** (`/dashboard/customer`) — Trend projections and YoY KPIs.
-2. **Customer Matrix Report** (`/dashboard/customer/matrix`) — Monthly and annual dense reporting matrices.
-3. **Order List** (`/dashboard/sales-customer-detail`) — Order line drill-down from the Customer Matrix (same view and filters, so totals reconcile).
+The web-rule view (orders with a real PO number). Since 2026-12-18 only the Top Item Gallery reads it; Sales Summary and the Customer Matrix read `VW_Web_SalesAllOrdersHD` (amount, one row per order, cancelled orders counted, the legacy rule) and `VW_Web_SalesAllOrders` (quantity and items).
 
 #### 📌 Business Logic & Data Normalization:
 1. **Order Status:** Filters strictly for `ISNULL(OrdStatus, '') <> 'C'` (excludes canceled orders).

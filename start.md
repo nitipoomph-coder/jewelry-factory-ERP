@@ -21,7 +21,7 @@ The primary goal is to modernize the legacy system (originally built on Windows 
 
 **Current Database State:**
 - ⚠️ **Indexes:** production has only `IX_OrdHD_Dashboard_Fast` and `IX_OrdDT_Dashboard_Fast` (no order-number index). `backend/sql/indexes.sql` is a planned set, NOT deployed; index changes are a DBA decision — see `docs/dba/index-gap-and-proposal.md`.
-- ✅ **Views `VW_Web_SalesDashboard` and `VW_Web_SalesAllOrders`:** exist in production. Only the owner creates or drops views in SSMS (an agent writes the SQL for review and never runs it).
+- ✅ **Views `VW_Web_SalesDashboard`, `VW_Web_SalesAllOrders` and `VW_Web_SalesAllOrdersHD`:** exist in production. Only the owner creates or drops views in SSMS (an agent writes the SQL for review and never runs it).
 - ❌ **Stored Procedures `PC_Show_OrdTrack_Sum_*`:** Original legacy baseline definitions remain active (experimental modifications broke the legacy VB.NET app and were rolled back). Files in `backend/sql/stored-procedures/` are deprecated drafts—**do not execute them**.
 - If any document conflicts with this section, **this section takes precedence**.
 
