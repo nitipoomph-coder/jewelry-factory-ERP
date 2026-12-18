@@ -57,8 +57,8 @@ Job id `salesTarget`, label "Sales Target Mail", one run a day (`time`), state k
 
 ## Mail layout
 
-- **Subject:** `SSA_PO_02_Sales Amount Weekly 18 December 2026 $1,223,513.08` (Gregorian year; `$` before the amount in the subject = Achieved; a test mail starts with `[TEST] `). The pattern start is the constant `SUBJECT_PREFIX`.
-- **Page:** same style as the Approve mail: a navy heading bar `Sales Amount Weekly 1 – 18 December 2026` (the period shows the figure is cumulative; on the 1st it shows one day), then a strip of 4 cells (Target, Achieved, Amount to achieve Target, % to Target). Sign and unit after the number (`1,223,513.08 $`, `82 %`), numbers in blue. Table layout and inline styles only, no images (Outlook desktop). No greeting line.
+- **Subject:** `SSA_PO_02_Sales Amount Weekly 18 December 2026 1,223,513.08 $` (Gregorian year; the amount in the subject = Achieved, with `$` after it like the legacy app; a test mail starts with `[TEST] `). The pattern start is the constant `SUBJECT_PREFIX`.
+- **Page:** same style as the Approve mail: a navy heading bar `Sales Amount Weekly 01 – 18 December 2026` (the period shows the figure is cumulative, day numbers have two digits; on the 1st it shows one day, `01 December 2026`), then a strip of 4 cells (Target, Achieved, Amount to achieve Target, % to Target). Sign and unit after the number (`1,223,513.08 $`, `82 %`), numbers in blue. Table layout and inline styles only, no images (Outlook desktop). No greeting line.
 
 ## Data rule
 

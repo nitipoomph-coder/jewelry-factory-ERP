@@ -87,16 +87,16 @@ async function main() {
   await check('month start and dates are Gregorian', () => {
     assert.strictEqual(monthStart('2026-12-18'), '2026-12-01');
     assert.strictEqual(formatDay('2026-12-18'), '18 December 2026');
-    assert.strictEqual(formatPeriod('2026-12-18'), '1 – 18 December 2026');
-    assert.strictEqual(formatPeriod('2026-12-01'), '1 December 2026');
+    assert.strictEqual(formatPeriod('2026-12-18'), '01 – 18 December 2026');
+    assert.strictEqual(formatPeriod('2026-12-01'), '01 December 2026');
   });
 
   const figures = evaluate(1500000, 1223513.08);
   await check('mail: subject pattern, heading, four cells, signs after the numbers', () => {
     const m = buildEmail({ dateThai: FRIDAY, figures });
-    assert.strictEqual(m.subject, 'SSA_PO_02_Sales Amount Weekly 18 December 2026 $1,223,513.08');
+    assert.strictEqual(m.subject, 'SSA_PO_02_Sales Amount Weekly 18 December 2026 1,223,513.08 $');
     assert.strictEqual(buildEmail({ dateThai: FRIDAY, figures }, { test: true }).subject, `[TEST] ${m.subject}`);
-    assert(m.html.includes('Sales Amount Weekly 1 – 18 December 2026'), 'heading shows the period');
+    assert(m.html.includes('Sales Amount Weekly 01 – 18 December 2026'), 'heading shows the period');
     for (const label of ['Target', 'Achieved', 'Amount to achieve Target', '% to Target']) assert(m.html.includes(`>${label}</div>`), label);
     for (const value of ['1,500,000.00', '1,223,513.08', '276,486.92']) assert(m.html.includes(`>${value} <span style="font-size:16px;">$</span>`), value);
     assert(m.html.includes('>82 <span style="font-size:16px;">%</span>'));
@@ -122,7 +122,7 @@ async function main() {
     assert.strictEqual(r.status, 'ok');
     assert.strictEqual(calls.send.length, 1);
     assert.deepStrictEqual(calls.read, [FRIDAY]);
-    assert.strictEqual(calls.send[0].subject, 'SSA_PO_02_Sales Amount Weekly 18 December 2026 $1,223,513.08');
+    assert.strictEqual(calls.send[0].subject, 'SSA_PO_02_Sales Amount Weekly 18 December 2026 1,223,513.08 $');
     assert.strictEqual(calls.send[0].fromName, 'CLL Sales Target');
     assert.deepStrictEqual(calls.send[0].to, ['a@clljewelry.com']);
     assert.deepStrictEqual(steps, ['read:active', 'read:done', 'send:active', 'send:done', 'accepted:done']);
@@ -164,7 +164,7 @@ async function main() {
     assert(t.status === 'ok' && calls.send.length === 1 && calls.send[0].subject.startsWith('[TEST] '));
     reset();
     const d = await job.run({ ...base, dateThai: FRIDAY, dryRun: true });
-    assert(d.status === 'dry-run' && d.email.subject.includes('$1,223,513.08'));
+    assert(d.status === 'dry-run' && d.email.subject.includes('1,223,513.08 $'));
     const s = await job.run({ ...base, dateThai: FRIDAY, mode: 'save' });
     assert(s.status === 'skipped' && s.message.includes('no database save'));
     assert.strictEqual(calls.send.length, 0);

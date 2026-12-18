@@ -23,7 +23,7 @@ const steps = [
   { key: 'accepted', label: 'Mail server accepted' },
 ];
 
-// Start of the subject, in one place so it is easy to change. The mail adds the date and "$<Achieved>" after it.
+// Start of the subject, in one place so it is easy to change. The mail adds the date and "<Achieved> $" after it.
 const SUBJECT_PREFIX = 'SSA_PO_02_Sales Amount Weekly';
 const FRIDAY = 5;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -34,11 +34,11 @@ function formatDay(dateThai) {
   return `${Number(day)} ${MONTHS[Number(month) - 1]} ${year}`;
 }
 
-// "2026-12-18" -> "1 – 18 December 2026"; on the 1st just "1 December 2026"
+// "2026-12-18" -> "01 – 18 December 2026"; on the 1st just "01 December 2026" (day numbers have two digits)
 function formatPeriod(dateThai) {
   const [year, month, day] = dateThai.split('-');
-  const last = `${Number(day)} ${MONTHS[Number(month) - 1]} ${year}`;
-  return Number(day) === 1 ? last : `1 – ${last}`;
+  const last = `${day.padStart(2, '0')} ${MONTHS[Number(month) - 1]} ${year}`;
+  return Number(day) === 1 ? last : `01 – ${last}`;
 }
 
 // Thai calendar date 'YYYY-MM-DD' -> is it a Friday (computed from the date alone, never from the machine's time zone)
@@ -76,7 +76,7 @@ function kpiCell(name, value, unit, first, width) {
  * @returns {{ subject: string, html: string, text: string }}
  */
 function buildEmail({ dateThai, figures }, { test = false } = {}) {
-  const subject = `${test ? '[TEST] ' : ''}${SUBJECT_PREFIX} ${formatDay(dateThai)} $${money(figures.achieved)}`;
+  const subject = `${test ? '[TEST] ' : ''}${SUBJECT_PREFIX} ${formatDay(dateThai)} ${money(figures.achieved)} $`;
   const heading = `Sales Amount Weekly ${formatPeriod(dateThai)}`;
   const cells = [
     ['Target', money(figures.target), '$'],
