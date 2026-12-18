@@ -121,7 +121,7 @@ export interface ApprovePeek {
   window: { from: string; to: string };
   roundLabel: string;
   summary: Pick<ApproveSummary, 'orders' | 'qty' | 'usd' | 'eur' | 'silverG' | 'leftOutOfTotals' | 'excludedPrefixes' | 'leftOutOfQty' | 'qtyExcludedPrefixes'> | null;
-  orders: { orderNo: string; customer: string; qty: number; amountUsd: number }[];
+  orders: { orderNo: string; customer: string; qty: number; amountUsd: number; silverG: number }[];
   error: string | null;
 }
 

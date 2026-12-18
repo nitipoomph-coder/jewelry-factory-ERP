@@ -41,11 +41,11 @@ Job id `approveDate`, label "Approve Date Mail". Built to replace the legacy mai
 | `backend/jobs/approveWindow.js` | Pure round windows (chained, Sunday skipped) and round names |
 | `backend/services/approveOrdersService.js` | SELECT-only read of approved orders and the summary totals |
 | `backend/scripts/test-approve-date.js` | Checks of windows, totals, mail and the two-round scheduler; `--db` reads real orders |
-| `frontend/src/components/dashboard/autoJobs/ApproveDateCard.tsx`, `ApproveDateManualRun.tsx` | Approve Date page: one row per round, recipients, Run now panel |
+| `frontend/src/components/dashboard/autoJobs/ApproveDateCard.tsx`, `ApproveDateManualRun.tsx` | Approve Date page: status of one round at a time with a Morning / Evening switch (starts on the round that matters now: working, else retrying, else the next waiting one, else the last; the other round is one click away, decided 2026-12-18), recipients, Run now panel |
 
 ## Run now (manual panel)
 
-- **Panel:** window from the last round time until now, a report like the mail (summary strip of 5 cells, then one band per customer with its orders 4 per row; the panel still marks them with `*` / `†`, the mail does not; customer code and group only), Preview mail and **Send mail now** (asks first; it also takes orders the next scheduled round would take). Nothing is saved.
+- **Panel:** window from the last round time until now (shown in the panel header), a report like the mail (summary strip of 5 cells, then one band per customer with `Total Order`, `Total Quantity`, `Total Amount` and `Total Silver Weight`, signs and units after the number, numbers in blue; its orders 8 per row on a wide screen, every amount in dollars, a thin line after each order, no `*` / `†` marks; customer code and group only; decided 2026-12-18). The orders list scrolls inside the panel, its height follows the window height and **Send mail now** sits in the panel header next to Preview mail and Check orders (its question, and the answer after a send, open in one line under the list only when needed; decided 2026-12-18), so it stays on the first screen, Preview mail and **Send mail now** (asks first; it also takes orders the next scheduled round would take). Nothing is saved.
 
 ## Mail layout
 

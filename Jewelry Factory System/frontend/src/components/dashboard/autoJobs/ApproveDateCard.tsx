@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { Mail } from 'lucide-react';
+import { ErpSegmentedControl } from '../../ui/ErpButtons';
 import type { ApprovePeek, AutoJobRoundView, AutoJobRunAction, AutoJobView, MailPreview } from '../../../types/autoJobs';
 import { TODAY_STATUS_META, fmtCountdown, fmtMoney, fmtStamp, fmtThaiDateTime, fmtWhole, roundName } from './autoJobFormat';
 import { ApproveDateManualRun } from './ApproveDateManualRun';
@@ -22,14 +24,14 @@ function RoundResult({ round }: { round: AutoJobRoundView }) {
   const s = round.summary;
   if (!s) return null;
   return (
-    <p className="m-0 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)]">
+    <span className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)]">
       <span>Orders <strong className="text-[var(--color-text-primary)]">{fmtWhole(s.orders)}</strong></span>
       <span>Pieces <strong className="text-[var(--color-text-primary)]">{fmtWhole(s.qty)}</strong></span>
       <span>Amount <strong className="text-[var(--color-text-primary)]">${fmtMoney(s.usd)}</strong></span>
       {s.eur > 0 && <span>Amount <strong className="text-[var(--color-text-primary)]">€{fmtMoney(s.eur)}</strong></span>}
       {s.silverG != null && <span>Silver <strong className="text-[var(--color-text-primary)]">{fmtMoney(s.silverG)} g</strong></span>}
       <span className="text-[var(--color-text-tertiary)]">Window {fmtStamp(s.from)} – {fmtStamp(s.to)}</span>
-    </p>
+    </span>
   );
 }
 
@@ -38,7 +40,7 @@ function RoundRow({ round, now }: { round: AutoJobRoundView; now: number }) {
   const meta = TODAY_STATUS_META[round.status];
   const nextMs = round.nextAt ? Date.parse(round.nextAt) - now : null;
   return (
-    <section aria-label={`${roundName(round.time)} round`} className="flex flex-col gap-2 py-3 border-b border-[var(--color-border-light)]">
+    <section aria-label={`${roundName(round.time)} round`} className="flex flex-col gap-2 py-2 border-b border-[var(--color-border-light)]">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h3 className="m-0 flex items-baseline gap-2 text-[length:var(--erp-text-body)] font-bold text-[var(--color-text-primary)]">
           {roundName(round.time)} round
@@ -50,7 +52,7 @@ function RoundRow({ round, now }: { round: AutoJobRoundView; now: number }) {
         </span>
       </div>
       <PipelineSteps steps={round.steps} />
-      <div style={{ minHeight: 44 }} className="flex flex-col gap-1">
+      <div style={{ minHeight: 24 }} className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
         <RoundResult round={round} />
         <p className="m-0 text-[length:var(--erp-text-body)]" style={{ minHeight: 20, color: round.status === 'gave_up' || round.status === 'retrying' ? meta.color : 'var(--color-text-secondary)' }}>
           {round.status === 'ok' && round.summary ? 'Sent' : round.message}
@@ -64,11 +66,23 @@ function RoundRow({ round, now }: { round: AutoJobRoundView; now: number }) {
   );
 }
 
-/** Approve Date job: one row per round (morning, evening), the recipients, and the Run now panel. */
+/** The round that matters now (same rule as the backend): one that is working, else retrying, else the next waiting one, else the last of the day */
+function focusRound(rounds: AutoJobRoundView[]): AutoJobRoundView {
+  return rounds.find(r => r.status === 'running')
+    ?? rounds.find(r => r.status === 'retrying')
+    ?? rounds.find(r => r.status === 'waiting')
+    ?? rounds[rounds.length - 1];
+}
+
+/** Approve Date job: the status of one round at a time (the one that matters now, the other is one click away), the recipients, and the Run now panel. */
 export function ApproveDateCard({ job, now, manual }: ApproveDateCardProps) {
   // Show the mail server answers of the latest round that sent; before any round sent, the round that matters now
   const sent = [...job.rounds].reverse().find(r => r.recipients.some(rc => rc.result !== 'not_sent'));
   const recipients = (sent ?? job.rounds[0]).recipients;
+
+  // Only one round is drawn so the page stays short; it follows the round that matters now until someone picks a round
+  const [picked, setPicked] = useState<string | null>(null);
+  const shown = job.rounds.find(r => r.time === picked) ?? focusRound(job.rounds);
 
   return (
     <section aria-label={job.label} className="flex flex-col gap-1">
@@ -76,10 +90,20 @@ export function ApproveDateCard({ job, now, manual }: ApproveDateCardProps) {
         <Mail size={16} aria-hidden="true" className="shrink-0 text-[var(--color-text-secondary)]" />
         <h2 className="m-0 text-[length:var(--erp-text-section)] font-bold text-[var(--color-text-primary)]">{job.label}</h2>
         <span className="text-[length:var(--erp-text-body)] text-[var(--color-text-tertiary)]">Daily {job.times.join(' and ')} (Thailand time)</span>
+        {job.rounds.length > 1 && (
+          <div className="ml-auto">
+            <ErpSegmentedControl
+              ariaLabel="Round"
+              value={shown.time}
+              onChange={setPicked}
+              options={job.rounds.map(r => ({ value: r.time, label: `${roundName(r.time)} ${r.time}` }))}
+            />
+          </div>
+        )}
       </div>
 
       <div className="flex flex-col border-t border-[var(--color-border-light)] mt-2">
-        {job.rounds.map(round => <RoundRow key={round.time} round={round} now={now} />)}
+        <RoundRow key={shown.time} round={shown} now={now} />
       </div>
 
       <JobRecipients recipients={recipients} />
