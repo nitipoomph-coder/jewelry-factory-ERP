@@ -68,9 +68,12 @@ async function main() {
     assert.strictEqual(mail.subject, 'SSA_PO_01_Order Approve Daily 10 December 2026');
     assert(mail.html.includes('ออเดอร์ Approve Date 10 December 2026 (รอบเย็น)'));
     assert(mail.html.includes('Total Order') && mail.html.includes('BBC2619536') && mail.html.includes('7,920.00'));
-    assert(mail.html.includes('A003') && mail.html.includes('1 order ') && mail.html.includes('BBT2600002 *'), 'customer bands, excluded order marked');
-    assert(mail.html.includes('BBP2600668 †') && mail.text.includes('† Left out of quantity only (prefix BBP)'), 'BBP marked and explained');
-    assert(mail.text.includes('A003  1 order, 100 pcs, $ 7,920.00') && mail.text.includes('BBT2600002 * / 364.00'));
+    assert(mail.html.includes('A003') && mail.html.includes('Total Quantity') && mail.html.includes('BBT2600002'), 'customer bands, excluded order listed');
+    assert(!mail.html.includes('†') && !mail.html.includes('BBT2600002 *') && mail.text.includes('Left out of quantity only (prefix BBP)'), 'no marks after order numbers, BBP explained in the note');
+    assert(mail.text.includes('A003  Total Order 1 Order, Total Quantity 100 PCS, Total Amount 7,920.00 $, Total Silver Weight 811.90 g'), 'customer line: units after the numbers, silver weight per customer');
+    assert(mail.text.includes('BBT2600002 / 364.00 $') && mail.text.includes('BBQ2600001 / 1,100.50 $') && !mail.text.includes('/ €'), 'every order amount in dollars, sign after the number');
+    const two = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', orders: [ORDERS[0], { ...ORDERS[0], orderNo: 'BBC2619537' }], summary: summarize(ORDERS.slice(0, 1)) });
+    assert.strictEqual(two.html.split('border-right:1px solid #e6ebf2;').length - 1, 2, 'a line after each of the two filled order cells (also the last one), empty cells stay blank');
     assert(mail.html.includes('Total Silver Weight') && mail.html.includes('831.95') && mail.text.includes('Total Silver Weight : 831.95 g'));
     assert(!/<script|<style|<img/i.test(mail.html), 'table layout and inline styles only');
     const timed = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', roundTime: '18:00', orders: ORDERS, summary: summarize(ORDERS) });

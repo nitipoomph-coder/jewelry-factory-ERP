@@ -52,15 +52,17 @@ function esc(value) {
 const FONT = "font-family:Calibri,Tahoma,Arial,sans-serif;";
 const NAVY = '#1f3864';
 const BLUE = '#2f5597';
-const TINT = '#e8eff8';
+const HEAD = '#d3e0f2'; // customer header band, deeper than the page tint
 const LINE = '#d0d7e2';
+const INK = '#1f2933'; // dark text for labels
 const MUTE = '#4f5b69'; // secondary text, dark enough to read on white
 const ROWLINE = '#e6ebf2'; // hairline between order rows
-const PER_ROW = 4; // orders per row under a customer
+const VALUE = '#0b5cad'; // numbers: a clear blue that stands out from the dark grey labels
+const PER_ROW = 8; // orders per row under a customer
 
 function kpiCell(name, value, unit, first) {
   const edge = first ? '' : `border-left:1px solid ${LINE};`;
-  return `<td width="20%" valign="top" style="padding:14px 12px 16px 12px;${edge}"><div style="font-size:12px;color:${MUTE};">${name}</div><div style="padding-top:4px;font-size:20px;font-weight:bold;line-height:1.25;color:${NAVY};white-space:nowrap;">${value} <span style="font-size:13px;">${unit}</span></div></td>`;
+  return `<td width="20%" valign="top" style="padding:14px 12px 16px 12px;${edge}"><div style="font-size:13px;font-weight:bold;color:${INK};">${name}</div><div style="padding-top:4px;font-size:20px;font-weight:bold;line-height:1.25;color:${VALUE};white-space:nowrap;">${value} <span style="font-size:16px;">${unit}</span></div></td>`;
 }
 
 function isExcluded(orderNo, prefixes) {
@@ -72,39 +74,43 @@ function isExcluded(orderNo, prefixes) {
 function groupByCustomer(orders, prefixes, qtyPrefixes) {
   const groups = new Map();
   for (const o of orders) {
-    if (!groups.has(o.customer)) groups.set(o.customer, { code: o.customer, list: [], count: 0, qty: 0, usd: 0 });
+    if (!groups.has(o.customer)) groups.set(o.customer, { code: o.customer, list: [], count: 0, qty: 0, usd: 0, silverG: 0 });
     const g = groups.get(o.customer);
     g.list.push(o);
     if (isExcluded(o.orderNo, prefixes)) continue;
     g.count += 1;
     if (!isExcluded(o.orderNo, qtyPrefixes)) g.qty += o.qty || 0;
     g.usd += o.amountUsd || 0;
+    g.silverG += o.silverG || 0;
   }
   return [...groups.values()];
 }
 
-// * = left out of every total (BBT), † = left out of the quantity only (BBP)
-function markFor(orderNo, prefixes, qtyPrefixes) {
-  if (isExcluded(orderNo, prefixes)) return ' *';
-  return isExcluded(orderNo, qtyPrefixes) ? ' †' : '';
+// Every order shows its amount in dollars (so a customer's rows add up to the customer's Total Amount); signs and units always come after the number
+function orderAmount(o) {
+  return `${money(o.amountUsd)} $`;
 }
 
-function orderCell(o, prefixes, qtyPrefixes) {
-  if (!o) return `<td width="25%" style="border-bottom:1px solid ${ROWLINE};">&nbsp;</td>`;
-  const mark = markFor(o.orderNo, prefixes, qtyPrefixes);
-  return `<td width="25%" valign="top" style="padding:6px 10px;border-bottom:1px solid ${ROWLINE};font-size:12px;">${esc(o.orderNo)}${mark}<br><span style="color:${MUTE};">${money(o.amountUsd)}</span></td>`;
+// Order no on top, its amount below (easier to read than one line); a thin line closes every order (also the last one of a customer), empty cells stay blank
+function orderCell(o, k) {
+  const width = `${Math.floor((10000 / PER_ROW)) / 100}%`;
+  if (!o) return `<td width="${width}" style="border-bottom:1px solid ${ROWLINE};">&nbsp;</td>`;
+  return `<td width="${width}" valign="top" style="border-right:1px solid ${ROWLINE};padding:6px 8px;border-bottom:1px solid ${ROWLINE};font-size:12px;"><span style="white-space:nowrap;">${esc(o.orderNo)}</span><br><span style="white-space:nowrap;color:${MUTE};">${orderAmount(o)}</span></td>`;
 }
 
 // One tinted header row per customer, then its orders PER_ROW to a row (rows of the one list table, no box around each customer)
-function customerBlock(g, prefixes, qtyPrefixes) {
+function customerBlock(g) {
   const lines = [];
   for (let i = 0; i < g.list.length; i += PER_ROW) {
     const cells = [];
-    for (let k = 0; k < PER_ROW; k += 1) cells.push(orderCell(g.list[i + k], prefixes, qtyPrefixes));
+    for (let k = 0; k < PER_ROW; k += 1) cells.push(orderCell(g.list[i + k], k));
     lines.push(`<tr>${cells.join('')}</tr>`);
   }
-  const sub = `${g.count} ${g.count === 1 ? 'order' : 'orders'} &nbsp;·&nbsp; ${whole(g.qty)} pcs &nbsp;·&nbsp; $ ${money(g.usd)}`;
-  return `<tr><td colspan="${PER_ROW}" style="padding:8px 10px;background:${TINT};border-top:1px solid ${LINE};border-bottom:1px solid ${LINE};font-size:13px;font-weight:bold;color:${NAVY};">${esc(g.code)} <span style="font-weight:normal;color:${MUTE};">&nbsp;${sub}</span></td></tr>\n${lines.join('\n')}`;
+  const label = (t) => `<span style="font-size:13px;font-weight:bold;color:${INK};">${t}</span>`;
+  const value = (t) => `<span style="font-size:15px;font-weight:bold;color:${VALUE};">${t}</span>`;
+  const gap = '&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;';
+  const sub = `${label('Total Order')} ${value(`${g.count} Order`)}${gap}${label('Total Quantity')} ${value(`${whole(g.qty)} PCS`)}${gap}${label('Total Amount')} ${value(`${money(g.usd)} $`)}${gap}${label('Total Silver Weight')} ${value(`${money(g.silverG)} g`)}`;
+  return `<tr><td colspan="${PER_ROW}" style="padding:10px 10px;background:${HEAD};border-top:1px solid ${LINE};border-bottom:1px solid ${LINE};"><span style="font-size:17px;font-weight:bold;color:${NAVY};">${esc(g.code)}</span>${gap}${sub}</td></tr>\n${lines.join('\n')}`;
 }
 
 /**
@@ -128,11 +134,11 @@ function buildEmail({ dateThai, roundLabel, roundTime, orders, summary }, { test
   const kpiHtml = summaryRows.map(([name, value, unit], i) => kpiCell(name.replace(' :', ''), value, unit, i === 0)).join('');
   const groups = groupByCustomer(orders, prefixes, qtyPrefixes);
   const bodyHtml = groups.length
-    ? groups.map((g) => customerBlock(g, prefixes, qtyPrefixes)).join('\n')
+    ? groups.map((g) => customerBlock(g)).join('\n')
     : `<tr><td colspan="${PER_ROW}" style="padding:10px;font-size:13px;color:${MUTE};font-style:italic;">No orders in this round</td></tr>`;
   const noteLines = [];
-  if (summary.leftOutOfTotals) noteLines.push(`* Quantity, silver weight and amounts leave out ${summary.leftOutOfTotals} order(s) with prefix ${esc(prefixes.join(', '))}. Total Order counts every order.`);
-  if (summary.leftOutOfQty) noteLines.push(`† Quantity leaves out ${summary.leftOutOfQty} order(s) with prefix ${esc(qtyPrefixes.join(', '))}.`);
+  if (summary.leftOutOfTotals) noteLines.push(`Quantity, silver weight and amounts leave out ${summary.leftOutOfTotals} order(s) with prefix ${esc(prefixes.join(', '))}. Total Order counts every order.`);
+  if (summary.leftOutOfQty) noteLines.push(`Quantity leaves out ${summary.leftOutOfQty} order(s) with prefix ${esc(qtyPrefixes.join(', '))}.`);
   const note = noteLines.length ? `<p style="margin:10px 0 0 0;font-size:11px;line-height:1.5;color:${MUTE};">${noteLines.join('<br>')}</p>` : '';
 
   const html = [
@@ -150,19 +156,19 @@ function buildEmail({ dateThai, roundLabel, roundTime, orders, summary }, { test
   ].filter(Boolean).join('\n');
 
   const textBody = groups.flatMap((g) => [
-    `${g.code}  ${g.count} ${g.count === 1 ? 'order' : 'orders'}, ${whole(g.qty)} pcs, $ ${money(g.usd)}`,
-    ...g.list.map((o) => `  ${o.orderNo}${markFor(o.orderNo, prefixes, qtyPrefixes)} / ${money(o.amountUsd)}`),
+    `${g.code}  Total Order ${g.count} Order, Total Quantity ${whole(g.qty)} PCS, Total Amount ${money(g.usd)} $, Total Silver Weight ${money(g.silverG)} g`,
+    ...g.list.map((o) => `  ${o.orderNo} / ${orderAmount(o)}`),
   ]);
   const text = [
     heading,
     '',
     ...summaryRows.map(([name, value, unit]) => `${name} ${value} ${unit}`),
     '',
-    'Orders ( Order No / Total Amt $ )',
+    'Orders ( Order No / Amount )',
     ...textBody,
     groups.length ? null : 'No orders in this round',
-    summary.leftOutOfTotals ? `* Left out of quantity, silver weight and amounts (prefix ${prefixes.join(', ')}). Total Order counts every order.` : null,
-    summary.leftOutOfQty ? `† Left out of quantity only (prefix ${qtyPrefixes.join(', ')}).` : null,
+    summary.leftOutOfTotals ? `Left out of quantity, silver weight and amounts (prefix ${prefixes.join(', ')}). Total Order counts every order.` : null,
+    summary.leftOutOfQty ? `Left out of quantity only (prefix ${qtyPrefixes.join(', ')}).` : null,
     '',
     'Sent automatically, please do not reply',
   ].filter((line) => line !== null).join('\n');
