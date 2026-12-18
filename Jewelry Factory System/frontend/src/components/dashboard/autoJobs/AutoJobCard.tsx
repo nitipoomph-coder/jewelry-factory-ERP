@@ -48,10 +48,9 @@ export function AutoJobCard({ job, now, manual }: AutoJobCardProps) {
             <span className="text-[var(--color-text-tertiary)]"> · in {fmtCountdown(nextMs)}</span>
           </span>
         )}
-      </p>
-
-      <p className="m-0 text-[length:var(--erp-text-body)]" style={{ minHeight: 20, color: job.status === 'gave_up' || job.status === 'retrying' ? meta.color : 'var(--color-text-secondary)' }}>
-        {job.message}
+        {job.message && (
+          <span style={{ color: job.status === 'gave_up' || job.status === 'retrying' ? meta.color : undefined }}>{job.message}</span>
+        )}
       </p>
 
       <JobRecipients recipients={job.recipients} />

@@ -22,10 +22,11 @@ interface SilverRateManualRunProps {
   onPreview: () => Promise<MailPreview>;
 }
 
-const ACTIONS: { action: AutoJobRunAction; label: string }[] = [
-  { action: 'mail', label: 'Send mail' },
-  { action: 'save', label: 'Save to database' },
-  { action: 'both', label: 'Save and send mail' },
+/** The colour says how hard the press is to undo: blue = only a mail, light red = writes a database row, solid red = writes a row and sends a mail */
+const ACTIONS: { action: AutoJobRunAction; label: string; hint: string; variant: 'primary' | 'secondary' | 'danger'; risk: string }[] = [
+  { action: 'mail', label: 'Send mail', hint: 'Sends the real mail. Nothing is saved.', variant: 'secondary', risk: 'erp-btn--risk-low' },
+  { action: 'save', label: 'Save to database', hint: 'Adds a row to Info_UpMatCurr. No mail is sent.', variant: 'danger', risk: 'erp-btn--risk-mid' },
+  { action: 'both', label: 'Save and send mail', hint: 'Adds a row to Info_UpMatCurr and sends the real mail.', variant: 'danger', risk: 'erp-btn--risk-high' },
 ];
 
 const MOOD_MS = 6000; // how long Clawd keeps the result pose after a run
@@ -145,6 +146,7 @@ export function SilverRateManualRun({ disabled, disabledReason, recipientCount, 
   const dim = peeking ? 'opacity-50' : ''; // only the price and the table dim while reading, never the buttons or the result
   const question = pending ? confirmText(pending, kitco ? kitco.price : null, recipientCount, peek?.rows.length ?? 0) : null;
   const whyOff = disabled ? disabledReason : running ? 'A run is working now.' : peeking ? 'Reading the price…' : '';
+  const pendingAction = ACTIONS.find(a => a.action === pending);
 
   return (
     <div className="flex flex-col gap-2" onKeyDown={onKeyDown}>
@@ -154,13 +156,30 @@ export function SilverRateManualRun({ disabled, disabledReason, recipientCount, 
           <h3 className="m-0 text-[length:var(--erp-text-section)] font-bold text-[var(--color-text-primary)]" title="Works at any time of day: uses the latest Kitco price (same as the Kitco website) and the current Thai time. The 08:00 run is not changed.">Run now</h3>
           <span className="text-[length:var(--erp-text-body)] text-[var(--color-text-tertiary)]">{runMoodLabel(mood)}</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <ErpButton variant="ghost" size="sm" icon={<Eye size={14} aria-hidden="true" />} loading={previewing} disabled={running} onClick={() => void openPreview()}>
             Preview mail
           </ErpButton>
           <ErpButton variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden="true" />} disabled={peeking || running} onClick={() => void loadPeek()}>
             Check price
           </ErpButton>
+          <div ref={actionsRef} className="ml-1 flex flex-wrap items-center gap-2 border-l border-[var(--color-border-light)] pl-3">
+            {ACTIONS.map(({ action, label, hint, variant, risk }) => (
+              <ErpButton
+                key={action}
+                variant={variant}
+                className={risk}
+                size="sm"
+                data-action={action}
+                title={whyOff || hint}
+                icon={action === 'mail' ? <Mail size={14} aria-hidden="true" /> : <Database size={14} aria-hidden="true" />}
+                disabled={disabled || running || peeking || !!pending}
+                onClick={() => { setResult(null); setPending(action); }}
+              >
+                {label}
+              </ErpButton>
+            ))}
+          </div>
         </div>
       </div>
       <p className={`m-0 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)] ${dim}`} style={{ minHeight: 40 }} aria-busy={peeking}>
@@ -180,7 +199,7 @@ export function SilverRateManualRun({ disabled, disabledReason, recipientCount, 
         )}
       </p>
 
-      <div className={`overflow-auto ${dim}`} style={{ minHeight: 112, maxHeight: 144 }} aria-busy={peeking}>
+      <div className={`overflow-auto ${dim}`} style={{ minHeight: 80, maxHeight: 'clamp(112px, calc(100dvh - 560px), 240px)' }} aria-busy={peeking}>
         <table className="w-full border-collapse text-[length:var(--erp-text-body)]" style={{ minWidth: 520 }}>
           <caption className="sr-only">Today's rows in Info_UpMatCurr</caption>
           <thead>
@@ -214,42 +233,27 @@ export function SilverRateManualRun({ disabled, disabledReason, recipientCount, 
         </table>
       </div>
 
-      {/* Two lines are reserved, so opening the question never moves the page */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1" style={{ minHeight: 48 }}>
-        {!pending && (
-          <div ref={actionsRef} className="flex flex-wrap items-center gap-3">
-            {ACTIONS.map(({ action, label }) => (
-              <ErpButton
-                key={action}
-                variant="secondary"
-                size="sm"
-                data-action={action}
-                icon={action === 'mail' ? <Mail size={14} aria-hidden="true" /> : <Database size={14} aria-hidden="true" />}
-                disabled={disabled || running || peeking}
-                onClick={() => { setResult(null); setPending(action); }}
-              >
-                {label}
+      {/* Only drawn when there is something to say: the question before a run, the answer after it, or why the buttons are off */}
+      {(pending || result || disabled) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {pending && question && (
+            <div ref={confirmRef} tabIndex={-1} role="group" aria-label="Confirm" aria-describedby={confirmId} className="flex flex-wrap items-center gap-x-3 gap-y-1 outline-none">
+              <span id={confirmId} className="text-[length:var(--erp-text-body)] text-[var(--color-text-primary)]">
+                {question.danger && <strong style={{ color: 'var(--color-danger-600)' }}>{question.danger} </strong>}
+                {question.text}
+              </span>
+              <ErpButton variant={pendingAction?.variant === 'secondary' ? 'primary' : pendingAction?.variant} className={pendingAction?.risk === 'erp-btn--risk-low' ? '' : pendingAction?.risk} size="sm" loading={running} onClick={() => void run()}>
+                {pendingAction?.label}
               </ErpButton>
-            ))}
-            {whyOff && <span className="text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">{whyOff}</span>}
-          </div>
-        )}
-        {pending && question && (
-          <div ref={confirmRef} tabIndex={-1} role="group" aria-label="Confirm" aria-describedby={confirmId} className="flex flex-wrap items-center gap-x-3 gap-y-1 outline-none">
-            <span id={confirmId} className="text-[length:var(--erp-text-body)] text-[var(--color-text-primary)]">
-              {question.danger && <strong style={{ color: 'var(--color-danger-600)' }}>{question.danger} </strong>}
-              {question.text}
-            </span>
-            <ErpButton variant={pending === 'mail' ? 'primary' : 'danger'} size="sm" loading={running} onClick={() => void run()}>
-              {ACTIONS.find(a => a.action === pending)?.label}
-            </ErpButton>
-            <ErpButton variant="ghost" size="sm" disabled={running} onClick={closeQuestion}>Cancel</ErpButton>
-          </div>
-        )}
-        <span role="status" aria-live="polite" className="text-[length:var(--erp-text-body)] font-semibold" style={{ color: result?.ok ? 'var(--color-success-600)' : 'var(--color-danger-600)' }}>
-          {result?.text}
-        </span>
-      </div>
+              <ErpButton variant="ghost" size="sm" disabled={running} onClick={closeQuestion}>Cancel</ErpButton>
+            </div>
+          )}
+          {!pending && disabled && whyOff && <span className="text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">{whyOff}</span>}
+          <span role="status" aria-live="polite" className="text-[length:var(--erp-text-body)] font-semibold" style={{ color: result?.ok ? 'var(--color-success-600)' : 'var(--color-danger-600)' }}>
+            {result?.text}
+          </span>
+        </div>
+      )}
       {preview && <MailPreviewDialog preview={preview} onClose={() => setPreview(null)} />}
     </div>
   );

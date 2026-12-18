@@ -210,6 +210,8 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
             <ErpButton
               data-action="send"
               variant="secondary"
+              className="erp-btn--risk-low"
+              title={whyOff || 'Sends the real mail. Nothing is saved.'}
               size="sm"
               icon={<Mail size={14} aria-hidden="true" />}
               disabled={disabled || running || peeking || empty || !!peek?.error || pending}

@@ -48,6 +48,43 @@
   color: var(--color-danger-500);
 }
 
+/* Severity ramp for buttons that really send or write (Auto Jobs): low = sends a mail, mid = writes a row, high = writes a row and sends a mail */
+.erp-btn--risk-low {
+  border-color: color-mix(in srgb, var(--color-info-500) 45%, var(--color-border-light));
+  background: color-mix(in srgb, var(--color-info-500) 10%, var(--color-surface-0));
+  color: var(--color-info-600);
+}
+
+.erp-btn--risk-mid {
+  border-color: color-mix(in srgb, var(--color-danger-500) 55%, var(--color-border-light));
+  background: color-mix(in srgb, var(--color-danger-500) 14%, var(--color-surface-0));
+  color: var(--color-danger-500);
+}
+
+.erp-btn--risk-high {
+  border-color: var(--color-danger-500);
+  background: var(--color-danger-500);
+  color: var(--color-text-inverse);
+}
+
+.erp-btn--risk-low:hover:not(:disabled) {
+  border-color: var(--color-info-500);
+  background: color-mix(in srgb, var(--color-info-500) 20%, var(--color-surface-0));
+  color: var(--color-info-600);
+}
+
+.erp-btn--risk-mid:hover:not(:disabled) {
+  border-color: var(--color-danger-500);
+  background: color-mix(in srgb, var(--color-danger-500) 24%, var(--color-surface-0));
+  color: var(--color-danger-500);
+}
+
+.erp-btn--risk-high:hover:not(:disabled) {
+  border-color: var(--color-danger-500);
+  background: color-mix(in srgb, var(--color-danger-500) 82%, var(--color-text-primary));
+  color: var(--color-text-inverse);
+}
+
 .erp-btn:hover:not(:disabled),
 .erp-icon-btn:hover:not(:disabled),
 .erp-segment:hover {
