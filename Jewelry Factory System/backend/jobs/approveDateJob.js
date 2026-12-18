@@ -3,7 +3,7 @@
  *
  * Lists the orders Production approved since the previous round (window by OrdHD.CreateDate, see jobs/approveWindow.js),
  * with a summary strip (orders, pieces, USD, EUR, silver weight), and emails it to jobs.approveDate (to / cc / bcc). Same subject as the
- * legacy mail "SSA_PO_01_Order Approve Daily"; the body is short: a full-width report (title band, summary strip, then one band per customer with its orders 4 per row).
+ * legacy mail "SSA_PO_01_Order Approve Daily"; the body is short: a full-width report (title band, summary strip, then one band per customer with its orders 8 per row).
  * Data boundary: database SELECT on OrdHD only (services/approveOrdersService.js) + email. This job never writes to the database.
  * Customers appear by code only. Sunday is skipped. A round with no orders is skipped (no mail) unless jobs.approveDate.sendWhenEmpty is true.
  */
@@ -23,7 +23,7 @@ const steps = [
 ];
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const SUBJECT_BASE = 'SSA_PO_01_Order Approve Daily';
+const SUBJECT_BASE = 'FW: SSA_PO_01_Order Approve Daily';
 
 // "2026-12-10" -> "10 December 2026"
 function formatDay(dateThai) {
@@ -281,7 +281,7 @@ async function peek() {
   const result = { dateThai: now.date, nowThai: now.hhmm, window: { from: window.from, to: window.to }, roundLabel: window.roundLabel, summary: null, orders: [], error: null };
   try {
     const orders = await readApprovedOrders(window);
-    result.orders = orders.map((o) => ({ orderNo: o.orderNo, customer: o.customer, qty: o.qty, amountUsd: o.amountUsd }));
+    result.orders = orders.map((o) => ({ orderNo: o.orderNo, customer: o.customer, qty: o.qty, amountUsd: o.amountUsd, silverG: o.silverG }));
     result.summary = summarize(orders, configFor(jobConfig).exclude, configFor(jobConfig).excludeQty);
   } catch (err) {
     result.error = 'Could not read the orders from the database';

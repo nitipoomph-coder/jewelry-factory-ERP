@@ -46,6 +46,7 @@ interface CustomerGroup {
   count: number;
   qty: number;
   usd: number;
+  silverG: number;
 }
 
 const startsWithAny = (orderNo: string, prefixes: string[]): boolean => {
@@ -58,21 +59,24 @@ function groupByCustomer(orders: PeekOrder[], excluded: string[], qtyExcluded: s
   const groups = new Map<string, CustomerGroup>();
   for (const o of orders) {
     let g = groups.get(o.customer);
-    if (!g) { g = { code: o.customer, orders: [], count: 0, qty: 0, usd: 0 }; groups.set(o.customer, g); }
+    if (!g) { g = { code: o.customer, orders: [], count: 0, qty: 0, usd: 0, silverG: 0 }; groups.set(o.customer, g); }
     g.orders.push(o);
     if (startsWithAny(o.orderNo, excluded)) continue;
     g.count += 1;
     if (!startsWithAny(o.orderNo, qtyExcluded)) g.qty += o.qty || 0;
     g.usd += o.amountUsd || 0;
+    g.silverG += o.silverG || 0;
   }
   return [...groups.values()];
 }
 
-/** * = left out of every total, † = left out of the quantity only (same marks as the mail) */
-const markFor = (orderNo: string, excluded: string[], qtyExcluded: string[]): string => {
-  if (startsWithAny(orderNo, excluded)) return ' *';
-  return startsWithAny(orderNo, qtyExcluded) ? ' †' : '';
-};
+/** Customer band, same fields and order as the mail: the sign or unit always comes after the number */
+const BAND_FIELDS: { label: string; unit: string; value: (g: CustomerGroup) => string }[] = [
+  { label: 'Total Order', unit: 'Order', value: g => fmtWhole(g.count) },
+  { label: 'Total Quantity', unit: 'PCS', value: g => fmtWhole(g.qty) },
+  { label: 'Total Amount', unit: '$', value: g => fmtMoney(g.usd) },
+  { label: 'Total Silver Weight', unit: 'g', value: g => fmtMoney(g.silverG) },
+];
 
 const SUMMARY_CELLS: { label: string; unit: string; value: (s: NonNullable<ApprovePeek['summary']>) => string }[] = [
   { label: 'Total Order', unit: 'Order', value: s => fmtWhole(s.orders) },
@@ -192,23 +196,34 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
           <h3 className="m-0 text-[length:var(--erp-text-section)] font-bold text-[var(--color-text-primary)]" title="Works at any time of day: takes the orders approved since the last round time. The scheduled rounds are not changed.">Run now</h3>
           <span className="text-[length:var(--erp-text-body)] text-[var(--color-text-tertiary)]">{runMoodLabel(mood)}</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {!peekError && peek && !peek.error && (
+            <span className={`mr-2 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)] ${dim}`}>Window <strong className="text-[var(--color-text-primary)]">{fmtStamp(peek.window.from)} – {fmtStamp(peek.window.to)}</strong></span>
+          )}
           <ErpButton variant="ghost" size="sm" icon={<Eye size={14} aria-hidden="true" />} loading={previewing} disabled={running} onClick={() => void openPreview()}>
             Preview mail
           </ErpButton>
           <ErpButton variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden="true" />} disabled={peeking || running} onClick={() => void loadPeek()}>
             Check orders
           </ErpButton>
+          <span ref={actionsRef} title={whyOff || undefined}>
+            <ErpButton
+              data-action="send"
+              variant="secondary"
+              size="sm"
+              icon={<Mail size={14} aria-hidden="true" />}
+              disabled={disabled || running || peeking || empty || !!peek?.error || pending}
+              onClick={() => { setResult(null); setPending(true); }}
+            >
+              Send mail now
+            </ErpButton>
+          </span>
         </div>
       </div>
 
-      <p className={`m-0 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)] ${dim}`} style={{ minHeight: 20 }} aria-busy={peeking}>
-        {peekError && <span style={{ color: 'var(--color-danger-600)' }}>{peekError}</span>}
-        {!peekError && peek?.error && <span style={{ color: 'var(--color-danger-600)' }}>{peek.error}</span>}
-        {!peekError && peek && !peek.error && (
-          <span>Window <strong className="text-[var(--color-text-primary)]">{fmtStamp(peek.window.from)} – {fmtStamp(peek.window.to)}</strong></span>
-        )}
-      </p>
+      {(peekError || peek?.error) && (
+        <p role="alert" className="m-0 text-[length:var(--erp-text-body)]" style={{ color: 'var(--color-danger-600)' }}>{peekError ?? peek?.error}</p>
+      )}
 
       <div className={`grid grid-cols-2 gap-y-1 border-y border-[var(--color-border-light)] py-1 sm:grid-cols-5 ${dim}`} aria-busy={peeking}>
         {SUMMARY_CELLS.map(cell => (
@@ -222,21 +237,26 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
         ))}
       </div>
 
-      <div className={`overflow-auto ${dim}`} style={{ minHeight: 112, maxHeight: 260 }} aria-busy={peeking}>
+      <div className={`overflow-auto ${dim}`} style={{ minHeight: 80, maxHeight: 'clamp(112px, calc(100dvh - 520px), 260px)' }} aria-busy={peeking}>
         {customers.map(g => (
           <section key={g.code} className="mb-2" aria-label={`Customer ${g.code}`}>
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-[var(--color-border-light)] bg-[var(--color-table-header)] px-3 py-1.5 text-[length:var(--erp-text-body)]">
               <strong className="text-[var(--color-text-primary)]">{g.code}</strong>
               {groupLabel(g.code) !== g.code && <span className="text-[var(--color-text-secondary)]">{groupLabel(g.code)}</span>}
-              <span className="tabular-nums text-[var(--color-text-secondary)]">
-                {fmtWhole(g.count)} {g.count === 1 ? 'order' : 'orders'} · {fmtWhole(g.qty)} pcs · $ {fmtMoney(g.usd)}
+              <span className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 tabular-nums">
+                {BAND_FIELDS.map(f => (
+                  <span key={f.label} className="whitespace-nowrap">
+                    <span className="font-bold text-[var(--color-text-secondary)]">{f.label}</span>{' '}
+                    <strong className="text-[var(--color-info-600)]">{f.value(g)} {f.unit}</strong>
+                  </span>
+                ))}
               </span>
             </div>
-            <ul className="m-0 grid list-none grid-cols-2 p-0 sm:grid-cols-4">
+            <ul className="m-0 grid list-none grid-cols-2 p-0 sm:grid-cols-4 xl:grid-cols-8">
               {g.orders.map((o, i) => (
-                <li key={`${o.orderNo}:${i}`} className="border-b border-[var(--color-border-light)] px-3 py-1.5 text-[length:var(--erp-text-body)]">
-                  <div className="tabular-nums text-[var(--color-text-primary)]">{o.orderNo}{markFor(o.orderNo, excludedPrefixes, qtyExcludedPrefixes)}</div>
-                  <div className="tabular-nums text-[var(--color-text-secondary)]">{fmtMoney(o.amountUsd)}</div>
+                <li key={`${o.orderNo}:${i}`} className="border-b border-r border-[var(--color-border-light)] px-2 py-1.5 text-[length:var(--erp-text-body)]">
+                  <div className="whitespace-nowrap tabular-nums text-[var(--color-text-primary)]">{o.orderNo}</div>
+                  <div className="whitespace-nowrap tabular-nums text-[var(--color-text-secondary)]">{fmtMoney(o.amountUsd)} $</div>
                 </li>
               ))}
             </ul>
@@ -247,46 +267,34 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
         )}
         {summary && summary.leftOutOfTotals > 0 && (
           <p className="m-0 px-3 py-1 text-[length:var(--erp-text-dense)] text-[var(--color-text-secondary)]">
-            * Quantity, silver weight and amounts leave out {summary.leftOutOfTotals} order{summary.leftOutOfTotals === 1 ? '' : 's'} ({excludedPrefixes.join(', ')}). Total Order counts every order.
+            Quantity, silver weight and amounts leave out {summary.leftOutOfTotals} order{summary.leftOutOfTotals === 1 ? '' : 's'} ({excludedPrefixes.join(', ')}). Total Order counts every order.
           </p>
         )}
         {summary && !!summary.leftOutOfQty && (
           <p className="m-0 px-3 py-1 text-[length:var(--erp-text-dense)] text-[var(--color-text-secondary)]">
-            † Quantity leaves out {summary.leftOutOfQty} order{summary.leftOutOfQty === 1 ? '' : 's'} ({qtyExcludedPrefixes.join(', ')}).
+            Quantity leaves out {summary.leftOutOfQty} order{summary.leftOutOfQty === 1 ? '' : 's'} ({qtyExcludedPrefixes.join(', ')}).
           </p>
         )}
       </div>
 
-      {/* Two lines are reserved, so opening the question never moves the page */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1" style={{ minHeight: 48 }}>
-        {!pending && (
-          <div ref={actionsRef} className="flex flex-wrap items-center gap-3">
-            <ErpButton
-              data-action="send"
-              variant="secondary"
-              size="sm"
-              icon={<Mail size={14} aria-hidden="true" />}
-              disabled={disabled || running || peeking || empty || !!peek?.error}
-              onClick={() => { setResult(null); setPending(true); }}
-            >
-              Send mail now
-            </ErpButton>
-            {whyOff && <span className="text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">{whyOff}</span>}
-          </div>
-        )}
-        {pending && (
-          <div ref={confirmRef} tabIndex={-1} role="group" aria-label="Confirm" aria-describedby={confirmId} className="flex flex-wrap items-center gap-x-3 gap-y-1 outline-none">
-            <span id={confirmId} className="text-[length:var(--erp-text-body)] text-[var(--color-text-primary)]">
-              Send the real mail to {addresses} with the {summary ? fmtWhole(summary.orders) : ''} orders above. Nothing is saved.
-            </span>
-            <ErpButton variant="primary" size="sm" loading={running} onClick={() => void run()}>Send mail now</ErpButton>
-            <ErpButton variant="ghost" size="sm" disabled={running} onClick={closeQuestion}>Cancel</ErpButton>
-          </div>
-        )}
-        <span role="status" aria-live="polite" className="text-[length:var(--erp-text-body)] font-semibold" style={{ color: result?.ok ? 'var(--color-success-600)' : 'var(--color-danger-600)' }}>
-          {result?.text}
-        </span>
-      </div>
+      {/* Only drawn when there is something to say: the question before a send, the answer after it, or why sending is off */}
+      {(pending || result || disabled) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {pending && (
+            <div ref={confirmRef} tabIndex={-1} role="group" aria-label="Confirm" aria-describedby={confirmId} className="flex flex-wrap items-center gap-x-3 gap-y-1 outline-none">
+              <span id={confirmId} className="text-[length:var(--erp-text-body)] text-[var(--color-text-primary)]">
+                Send the real mail to {addresses} with the {summary ? fmtWhole(summary.orders) : ''} orders above. Nothing is saved.
+              </span>
+              <ErpButton variant="primary" size="sm" loading={running} onClick={() => void run()}>Send mail now</ErpButton>
+              <ErpButton variant="ghost" size="sm" disabled={running} onClick={closeQuestion}>Cancel</ErpButton>
+            </div>
+          )}
+          {!pending && disabled && whyOff && <span className="text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">{whyOff}</span>}
+          <span role="status" aria-live="polite" className="text-[length:var(--erp-text-body)] font-semibold" style={{ color: result?.ok ? 'var(--color-success-600)' : 'var(--color-danger-600)' }}>
+            {result?.text}
+          </span>
+        </div>
+      )}
       {preview && <MailPreviewDialog preview={preview} onClose={() => setPreview(null)} />}
     </div>
   );
