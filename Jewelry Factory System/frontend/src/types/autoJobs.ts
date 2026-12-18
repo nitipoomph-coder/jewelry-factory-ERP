@@ -34,6 +34,9 @@ export interface ApproveSummary {
   /** Orders counted in `orders` but left out of qty and amounts (prefixes in `excludedPrefixes`) */
   leftOutOfTotals: number;
   excludedPrefixes: string[];
+  /** Orders whose pieces alone are left out of qty (prefixes in `qtyExcludedPrefixes`); rounds saved before this was added have none */
+  leftOutOfQty?: number;
+  qtyExcludedPrefixes?: string[];
   from: string;
   to: string;
   round: string;
@@ -117,7 +120,7 @@ export interface ApprovePeek {
   nowThai: string;
   window: { from: string; to: string };
   roundLabel: string;
-  summary: Pick<ApproveSummary, 'orders' | 'qty' | 'usd' | 'eur' | 'silverG' | 'leftOutOfTotals' | 'excludedPrefixes'> | null;
+  summary: Pick<ApproveSummary, 'orders' | 'qty' | 'usd' | 'eur' | 'silverG' | 'leftOutOfTotals' | 'excludedPrefixes' | 'leftOutOfQty' | 'qtyExcludedPrefixes'> | null;
   orders: { orderNo: string; customer: string; qty: number; amountUsd: number }[];
   error: string | null;
 }

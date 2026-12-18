@@ -6,14 +6,20 @@
  * because ProAppvDate holds a date only. Money is the header total: SumOrdExchAmnt = the amount in USD,
  * SumOrdAmnt = the amount in the order currency (EUR orders: CurrCode = 'EUR').
  * Data boundary: no write, no stored procedure, no new SQL object. Grouping and totals are calculated here in Node.
- * Silver weight: the lines of those orders (OrdDT, joined by OrdID) with ItemMat = 'S' (silver items), ItemQty x SilverWeight added up per order
- * (matches the legacy mail: 811.90 g on 17 Dec 2026 and 4,858.98 g on 10 Dec 2026). The sum is done here in Node.
+ * Silver weight: the lines of those orders in OrdRecDT (the table before approval, found by order number) with ItemMat = 'S' (silver items),
+ * ItemQty x SilverWeight added up per order. This is what the legacy mail reads (15 Dec 2026: 95,620.78 g and 560.83 g, exact). OrdDT is not used
+ * first, because the legacy approve step re-reads SilverWeight from the item master when it copies the lines, so OrdDT can be higher (98,727.77 g).
+ * An order with no OrdRecDT line falls back to its OrdDT lines. The sum is done here in Node.
  * Customers are shown by code only (never the name).
  */
 const { getPool, sql } = require('../db');
 const { queryWithDeadlockRetry } = require('../utils/deadlockRetry');
 
 const DEFAULT_EXCLUDE_FROM_TOTALS = ['BBT']; // BBT = goods returned by the customer, not new demand (docs/database/order-prefixes.md)
+// BBP = pre-production orders: the legacy mail lists them and counts them in Total Order but leaves their pieces out of Total Quantity (16 Dec 2026: 5 orders, 1,738 pcs)
+const DEFAULT_EXCLUDE_FROM_QTY = ['BBP'];
+
+const SILVER_CHUNK = 500; // order numbers per OrdRecDT query (SQL Server allows 2,100 parameters)
 
 const cents = (value) => Math.round(value * 100) / 100;
 
@@ -42,20 +48,46 @@ async function readApprovedOrders({ from, to }) {
         AND h.CreateDate <= CONVERT(datetime, @toAt, 120)`,
     'approve date orders',
   );
-  // Silver items of the same orders: one row per line, added up per order below
-  const lines = await queryWithDeadlockRetry(
-    bind,
-    `SELECT d.OrdID, d.ItemQty, d.SilverWeight
-       FROM OrdHD h WITH (NOLOCK)
-       JOIN OrdDT d WITH (NOLOCK) ON d.OrdID = h.OrdID
-      WHERE h.ProAppvStatus = 'Y'
-        AND h.CreateDate >  CONVERT(datetime, @fromAt, 120)
-        AND h.CreateDate <= CONVERT(datetime, @toAt, 120)
-        AND d.ItemMat = 'S'`,
-    'approve date silver lines',
-  );
-  const silverByOrder = new Map();
-  for (const l of lines.recordset) silverByOrder.set(l.OrdID, (silverByOrder.get(l.OrdID) || 0) + num(l.ItemQty) * num(l.SilverWeight));
+  // Silver of the orders, first source: OrdRecDT (what the legacy mail reads), found by order number, added up per order in SQL
+  const orderNos = [...new Set(result.recordset.map((r) => String(r.OrdNo || '').trim()).filter(Boolean))];
+  const silverByNo = new Map();
+  for (let i = 0; i < orderNos.length; i += SILVER_CHUNK) {
+    const part = orderNos.slice(i, i + SILVER_CHUNK);
+    const marks = part.map((no, k) => `@o${k}`);
+    const rec = await queryWithDeadlockRetry(
+      () => {
+        const req = pool.request();
+        part.forEach((no, k) => req.input(`o${k}`, sql.VarChar(20), no));
+        return req;
+      },
+      `SELECT OrdNo, SUM(SilverWeight * ItemQty) AS SilverG
+         FROM OrdRecDT WITH (NOLOCK)
+        WHERE ItemMat = 'S'
+          AND OrdNo IN (${marks.join(', ')})
+        GROUP BY OrdNo`,
+      'approve date silver (OrdRecDT)',
+    );
+    for (const r of rec.recordset) silverByNo.set(String(r.OrdNo || '').trim(), num(r.SilverG));
+  }
+  // Second source, only for orders OrdRecDT has no silver line for: the OrdDT lines of the approved order
+  const missing = new Set(result.recordset.filter((r) => !silverByNo.has(String(r.OrdNo || '').trim())).map((r) => r.OrdID));
+  const silverById = new Map();
+  if (missing.size > 0) {
+    const lines = await queryWithDeadlockRetry(
+      bind,
+      `SELECT d.OrdID, d.ItemQty, d.SilverWeight
+         FROM OrdHD h WITH (NOLOCK)
+         JOIN OrdDT d WITH (NOLOCK) ON d.OrdID = h.OrdID
+        WHERE h.ProAppvStatus = 'Y'
+          AND h.CreateDate >  CONVERT(datetime, @fromAt, 120)
+          AND h.CreateDate <= CONVERT(datetime, @toAt, 120)
+          AND d.ItemMat = 'S'`,
+      'approve date silver lines (OrdDT fallback)',
+    );
+    for (const l of lines.recordset) {
+      if (missing.has(l.OrdID)) silverById.set(l.OrdID, (silverById.get(l.OrdID) || 0) + num(l.ItemQty) * num(l.SilverWeight));
+    }
+  }
   return result.recordset
     .map((r) => ({
       orderNo: String(r.OrdNo || '').trim(),
@@ -64,7 +96,7 @@ async function readApprovedOrders({ from, to }) {
       qty: num(r.SumOrdQty),
       amountOrder: num(r.SumOrdAmnt),
       amountUsd: num(r.SumOrdExchAmnt),
-      silverG: cents(silverByOrder.get(r.OrdID) || 0),
+      silverG: cents(silverByNo.has(String(r.OrdNo || '').trim()) ? silverByNo.get(String(r.OrdNo || '').trim()) : (silverById.get(r.OrdID) || 0)),
       createdAt: r.CreatedAt,
     }))
     .sort((a, b) => a.orderNo.localeCompare(b.orderNo) || a.createdAt.localeCompare(b.createdAt));
@@ -73,23 +105,27 @@ async function readApprovedOrders({ from, to }) {
 /**
  * Totals of the summary block. "Total Order" counts every order; quantity, silver weight and the amounts leave out the order prefixes in
  * `excludeFromTotals` (default BBT), which is how the legacy mail of 10 Dec 2026 adds up (29 orders, 9,004 pcs, $134,987.55).
+ * Quantity alone also leaves out the prefixes in `excludeFromQty` (default BBP); their amounts and silver weight still count (16 Dec 2026: 41 orders, 3,660 pcs).
  * USD total = SumOrdExchAmnt; EUR total = SumOrdAmnt of the orders whose CurrCode is EUR.
  */
-function summarize(orders, excludeFromTotals = DEFAULT_EXCLUDE_FROM_TOTALS) {
+function summarize(orders, excludeFromTotals = DEFAULT_EXCLUDE_FROM_TOTALS, excludeFromQty = DEFAULT_EXCLUDE_FROM_QTY) {
   const excluded = excludeFromTotals.map((p) => String(p).toUpperCase());
+  const qtyExcluded = excludeFromQty.map((p) => String(p).toUpperCase());
   let qty = 0;
   let usd = 0;
   let eur = 0;
   let silver = 0;
   let leftOut = 0;
+  let leftOutQty = 0;
   for (const o of orders) {
     if (excluded.some((p) => o.orderNo.toUpperCase().startsWith(p))) { leftOut += 1; continue; }
-    qty += o.qty;
+    if (qtyExcluded.some((p) => o.orderNo.toUpperCase().startsWith(p))) leftOutQty += 1;
+    else qty += o.qty;
     silver += o.silverG || 0;
     usd += o.amountUsd;
     if (o.currency === 'EUR') eur += o.amountOrder;
   }
-  return { orders: orders.length, qty: Math.round(qty), usd: cents(usd), eur: cents(eur), silverG: cents(silver), leftOutOfTotals: leftOut, excludedPrefixes: excluded };
+  return { orders: orders.length, qty: Math.round(qty), usd: cents(usd), eur: cents(eur), silverG: cents(silver), leftOutOfTotals: leftOut, excludedPrefixes: excluded, leftOutOfQty: leftOutQty, qtyExcludedPrefixes: qtyExcluded };
 }
 
-module.exports = { readApprovedOrders, summarize, DEFAULT_EXCLUDE_FROM_TOTALS };
+module.exports = { readApprovedOrders, summarize, DEFAULT_EXCLUDE_FROM_TOTALS, DEFAULT_EXCLUDE_FROM_QTY };

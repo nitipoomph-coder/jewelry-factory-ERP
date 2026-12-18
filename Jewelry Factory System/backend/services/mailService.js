@@ -156,6 +156,19 @@ async function sendPinned(cfg, mail) {
   }
 }
 
+/**
+ * The From header with another display name: the address stays the one in MAIL_FROM, only the name shown changes.
+ * An empty or missing name keeps MAIL_FROM as it is. The name is cleaned (no line breaks, quotes or angle brackets).
+ * @param {string} from   MAIL_FROM, "Name <a@x.com>" or "a@x.com"
+ * @param {string} [name] display name for one job (jobs.<id>.fromName in config/autoJobs.json)
+ */
+function senderWithName(from, name) {
+  const clean = String(name || '').replace(/[\r\n\t<>"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!clean) return from;
+  const match = /<([^>]+)>/.exec(from);
+  return { name: clean, address: (match ? match[1] : from).trim() };
+}
+
 // Accepts a string ("a@x.com, b@x.com") or an array; returns clean, unique addresses.
 function toAddressList(value) {
   const parts = Array.isArray(value) ? value : String(value || '').split(/[;,]/);
@@ -172,13 +185,14 @@ function toAddressList(value) {
 
 /**
  * Send one email.
- * @param {{ to: string|string[], cc?: string|string[], bcc?: string|string[], subject: string, html?: string, text?: string,
+ * @param {{ to: string|string[], cc?: string|string[], bcc?: string|string[], subject: string, html?: string, text?: string, fromName?: string,
  *           attachments?: { filename: string, content: Buffer, cid?: string, contentType?: string, contentDisposition?: string }[] }} message
  * attachments: with a cid, the file is an inline image shown through <img src="cid:..."> in the html.
  * bcc: hidden copy; receives the mail but is not shown in the message headers.
+ * fromName: display name of the sender for this mail (the address stays MAIL_FROM); without it MAIL_FROM is used as it is.
  * @returns {Promise<{ messageId: string, accepted: string[], rejected: string[] }>}
  */
-async function sendMail({ to, cc, bcc, subject, html, text, attachments }) {
+async function sendMail({ to, cc, bcc, subject, html, text, attachments, fromName }) {
   const toList = toAddressList(to);
   const ccList = toAddressList(cc);
   const bccList = toAddressList(bcc);
@@ -187,7 +201,7 @@ async function sendMail({ to, cc, bcc, subject, html, text, attachments }) {
 
   const cfg = readConfig();
   const mail = {
-    from: cfg.from,
+    from: senderWithName(cfg.from, fromName),
     to: toList,
     cc: ccList.length ? ccList : undefined,
     bcc: bccList.length ? bccList : undefined,
@@ -226,4 +240,4 @@ async function verifyConnection() {
   return true;
 }
 
-module.exports = { sendMail, verifyConnection, toAddressList };
+module.exports = { sendMail, verifyConnection, toAddressList, senderWithName };

@@ -12,7 +12,8 @@ const path = require('path');
 const { roundWindow, openWindow, roundName, previousWorkingDay } = require('../jobs/approveWindow');
 const { jobSlots } = require('../jobs/jobConfig');
 const { summarize } = require('../services/approveOrdersService');
-const { buildEmail } = require('../jobs/approveDateJob');
+const { buildEmail, clock12 } = require('../jobs/approveDateJob');
+const { senderWithName } = require('../services/mailService');
 const { createScheduler } = require('../jobs/scheduler');
 const { buildStatus } = require('../jobs/statusView');
 
@@ -25,6 +26,7 @@ const ORDERS = [
   { orderNo: 'BBC2619536', customer: 'A003', currency: 'USD', qty: 100, amountOrder: 7920, amountUsd: 7920, silverG: 811.9, createdAt: '' },
   { orderNo: 'BBQ2600001', customer: 'N080', currency: 'EUR', qty: 50, amountOrder: 1000, amountUsd: 1100.5, silverG: 20.05, createdAt: '' },
   { orderNo: 'BBT2600002', customer: 'Q037', currency: 'USD', qty: 7, amountOrder: 364, amountUsd: 364, silverG: 5, createdAt: '' },
+  { orderNo: 'BBP2600668', customer: 'N044', currency: 'USD', qty: 210, amountOrder: 0, amountUsd: 0, silverG: 0, createdAt: '' },
 ];
 
 async function main() {
@@ -53,7 +55,13 @@ async function main() {
   });
   await check('summary: Total Order counts all, qty and amounts leave out BBT, EUR from the order currency', () => {
     const s = summarize(ORDERS);
-    assert.deepStrictEqual({ o: s.orders, q: s.qty, u: s.usd, e: s.eur, g: s.silverG, l: s.leftOutOfTotals }, { o: 3, q: 150, u: 9020.5, e: 1000, g: 831.95, l: 1 });
+    assert.deepStrictEqual({ o: s.orders, q: s.qty, u: s.usd, e: s.eur, g: s.silverG, l: s.leftOutOfTotals }, { o: 4, q: 150, u: 9020.5, e: 1000, g: 831.95, l: 1 });
+  });
+  await check('summary: BBP pieces are left out of Total Quantity only (legacy mail 16 Dec 2026: 41 orders, 3,660 pcs)', () => {
+    const s = summarize(ORDERS);
+    assert.strictEqual(s.orders, 4);
+    assert.strictEqual(s.leftOutOfQty, 1);
+    assert.strictEqual(summarize(ORDERS, ['BBT'], []).qty, 360, 'without the BBP rule the 210 pieces count');
   });
   await check('mail: subject, heading, summary, table, customer codes only', () => {
     const mail = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', orders: ORDERS, summary: summarize(ORDERS) });
@@ -61,10 +69,25 @@ async function main() {
     assert(mail.html.includes('ออเดอร์ Approve Date 10 December 2026 (รอบเย็น)'));
     assert(mail.html.includes('Total Order') && mail.html.includes('BBC2619536') && mail.html.includes('7,920.00'));
     assert(mail.html.includes('A003') && mail.html.includes('1 order ') && mail.html.includes('BBT2600002 *'), 'customer bands, excluded order marked');
+    assert(mail.html.includes('BBP2600668 †') && mail.text.includes('† Left out of quantity only (prefix BBP)'), 'BBP marked and explained');
     assert(mail.text.includes('A003  1 order, 100 pcs, $ 7,920.00') && mail.text.includes('BBT2600002 * / 364.00'));
     assert(mail.html.includes('Total Silver Weight') && mail.html.includes('831.95') && mail.text.includes('Total Silver Weight : 831.95 g'));
     assert(!/<script|<style|<img/i.test(mail.html), 'table layout and inline styles only');
+    const timed = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', roundTime: '18:00', orders: ORDERS, summary: summarize(ORDERS) });
+    assert(timed.html.includes('(รอบเย็น 06:00 PM)'), 'round time in the heading, 12-hour clock');
+    assert.strictEqual(clock12('12:00'), '12:00 PM', 'noon is PM');
+    assert.strictEqual(clock12('00:30'), '12:30 AM');
+    assert.strictEqual(clock12('13:10'), '01:10 PM');
     assert(buildEmail({ dateThai: '2026-12-10', roundLabel: 'x', orders: [], summary: summarize([]) }, { test: true }).subject.startsWith('[TEST] '));
+  });
+
+  await check('sender name: a job can show its own name, the address stays MAIL_FROM', () => {
+    const from = 'CLL Silver Rate <hello@clljewelry.com>';
+    assert.strictEqual(senderWithName(from), from, 'no name set keeps MAIL_FROM');
+    assert.strictEqual(senderWithName(from, '   '), from, 'blank name keeps MAIL_FROM');
+    assert.deepStrictEqual(senderWithName(from, 'CLL Approve Date'), { name: 'CLL Approve Date', address: 'hello@clljewelry.com' });
+    assert.deepStrictEqual(senderWithName('hello@clljewelry.com', 'CLL Approve Date'), { name: 'CLL Approve Date', address: 'hello@clljewelry.com' });
+    assert.strictEqual(senderWithName(from, 'Bad\r\nBcc: x@y.com <a>"').name, 'Bad Bcc: x@y.com a', 'line breaks, quotes and brackets are removed');
   });
 
   // Scheduler with two rounds, a fake clock and a fake job (temporary state file)

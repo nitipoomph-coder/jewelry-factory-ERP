@@ -38,6 +38,50 @@ const groupLabel = (customer: string): string => {
   return ALL_GROUPS.find(g => g.id === id)?.id ?? id;
 };
 
+type PeekOrder = ApprovePeek['orders'][number];
+
+interface CustomerGroup {
+  code: string;
+  orders: PeekOrder[];
+  count: number;
+  qty: number;
+  usd: number;
+}
+
+const startsWithAny = (orderNo: string, prefixes: string[]): boolean => {
+  const no = orderNo.toUpperCase();
+  return prefixes.some(p => no.startsWith(p));
+};
+
+/** Same rule as the mail: customers in order of first appearance; an order left out of the totals stays listed but is not counted in its customer line */
+function groupByCustomer(orders: PeekOrder[], excluded: string[], qtyExcluded: string[]): CustomerGroup[] {
+  const groups = new Map<string, CustomerGroup>();
+  for (const o of orders) {
+    let g = groups.get(o.customer);
+    if (!g) { g = { code: o.customer, orders: [], count: 0, qty: 0, usd: 0 }; groups.set(o.customer, g); }
+    g.orders.push(o);
+    if (startsWithAny(o.orderNo, excluded)) continue;
+    g.count += 1;
+    if (!startsWithAny(o.orderNo, qtyExcluded)) g.qty += o.qty || 0;
+    g.usd += o.amountUsd || 0;
+  }
+  return [...groups.values()];
+}
+
+/** * = left out of every total, † = left out of the quantity only (same marks as the mail) */
+const markFor = (orderNo: string, excluded: string[], qtyExcluded: string[]): string => {
+  if (startsWithAny(orderNo, excluded)) return ' *';
+  return startsWithAny(orderNo, qtyExcluded) ? ' †' : '';
+};
+
+const SUMMARY_CELLS: { label: string; unit: string; value: (s: NonNullable<ApprovePeek['summary']>) => string }[] = [
+  { label: 'Total Order', unit: 'Order', value: s => fmtWhole(s.orders) },
+  { label: 'Total Quantity', unit: 'PCS', value: s => fmtWhole(s.qty) },
+  { label: 'Total Amount', unit: '$', value: s => fmtMoney(s.usd) },
+  { label: 'Total Amount', unit: '€', value: s => fmtMoney(s.eur) },
+  { label: 'Total Silver Weight', unit: 'g', value: s => fmtMoney(s.silverG ?? 0) },
+];
+
 /**
  * Approve Date job: send the mail by hand at any time of day. The window runs from the last round time until now, so it holds the orders
  * the next scheduled round would also take (the scheduled rounds are unchanged). Read only: the job never writes to the database.
@@ -60,17 +104,22 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
 
   useEffect(() => () => { if (moodTimer.current) clearTimeout(moodTimer.current); }, []);
 
+  // The parent passes a new onPeek on every render (the page clock ticks each second), so keep it in a ref:
+  // the orders are read once when the panel opens and again only when "Check orders" is pressed.
+  const onPeekRef = useRef(onPeek);
+  useEffect(() => { onPeekRef.current = onPeek; });
+
   const loadPeek = useCallback(async () => {
     setPeeking(true);
     try {
-      setPeek(await onPeek());
+      setPeek(await onPeekRef.current());
       setPeekError(null);
     } catch (err) {
       setPeekError(err instanceof Error ? err.message : 'Could not read the orders');
     } finally {
       setPeeking(false);
     }
-  }, [onPeek]);
+  }, []);
 
   useEffect(() => {
     void Promise.resolve().then(loadPeek); // start after the effect body, so state is set outside it
@@ -129,6 +178,9 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
   const dim = peeking ? 'opacity-50' : ''; // only the numbers and the table dim while reading, never the buttons or the result
   const summary = peek?.summary ?? null;
   const empty = !!peek && !peek.error && peek.orders.length === 0;
+  const excludedPrefixes = summary?.excludedPrefixes ?? [];
+  const qtyExcludedPrefixes = summary?.qtyExcludedPrefixes ?? [];
+  const customers = peek ? groupByCustomer(peek.orders, excludedPrefixes, qtyExcludedPrefixes) : [];
   const whyOff = disabled ? disabledReason : running ? 'A run is working now.' : peeking ? 'Reading the orders…' : empty ? 'No orders in this window, so no mail is sent.' : '';
   const addresses = `${recipientCount} address${recipientCount === 1 ? '' : 'es'}`;
 
@@ -150,51 +202,59 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
         </div>
       </div>
 
-      <p className={`m-0 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)] ${dim}`} style={{ minHeight: 40 }} aria-busy={peeking}>
+      <p className={`m-0 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)] ${dim}`} style={{ minHeight: 20 }} aria-busy={peeking}>
         {peekError && <span style={{ color: 'var(--color-danger-600)' }}>{peekError}</span>}
         {!peekError && peek?.error && <span style={{ color: 'var(--color-danger-600)' }}>{peek.error}</span>}
         {!peekError && peek && !peek.error && (
-          <>
-            <span>Window <strong className="text-[var(--color-text-primary)]">{fmtStamp(peek.window.from)} – {fmtStamp(peek.window.to)}</strong></span>
-            <span>Orders <strong className="text-[var(--color-text-primary)]">{summary ? fmtWhole(summary.orders) : '—'}</strong></span>
-            <span>Pieces <strong className="text-[var(--color-text-primary)]">{summary ? fmtWhole(summary.qty) : '—'}</strong></span>
-            <span>Amount <strong className="text-[var(--color-text-primary)]">{summary ? `$${fmtMoney(summary.usd)}` : '—'}</strong></span>
-            {summary && summary.eur > 0 && <span>Amount <strong className="text-[var(--color-text-primary)]">€{fmtMoney(summary.eur)}</strong></span>}
-            {summary && summary.silverG != null && <span>Silver <strong className="text-[var(--color-text-primary)]">{fmtMoney(summary.silverG)} g</strong></span>}
-            {summary && summary.leftOutOfTotals > 0 && (
-              <span className="text-[var(--color-text-tertiary)]">Pieces and amounts leave out {summary.leftOutOfTotals} order{summary.leftOutOfTotals === 1 ? '' : 's'} ({summary.excludedPrefixes.join(', ')})</span>
-            )}
-          </>
+          <span>Window <strong className="text-[var(--color-text-primary)]">{fmtStamp(peek.window.from)} – {fmtStamp(peek.window.to)}</strong></span>
         )}
       </p>
 
-      <div className={`overflow-auto ${dim}`} style={{ minHeight: 112, maxHeight: 220 }} aria-busy={peeking}>
-        <table className="w-full border-collapse text-[length:var(--erp-text-body)]" style={{ minWidth: 520 }}>
-          <caption className="sr-only">Orders approved in the open window</caption>
-          <thead>
-            <tr className="bg-[var(--color-table-header)] text-left text-[length:var(--erp-text-control)] text-[var(--color-text-primary)]">
-              <th scope="col" className="px-3 py-2 font-bold sticky top-0 z-[1] bg-[var(--color-table-header)]">Order No</th>
-              <th scope="col" className="px-3 py-2 font-bold sticky top-0 z-[1] bg-[var(--color-table-header)]">Customer</th>
-              <th scope="col" className="px-3 py-2 font-bold sticky top-0 z-[1] bg-[var(--color-table-header)]">Group</th>
-              <th scope="col" className="px-3 py-2 font-bold sticky top-0 z-[1] bg-[var(--color-table-header)] text-right">Total Amt ( $ )</th>
-              <th scope="col" className="px-3 py-2 font-bold sticky top-0 z-[1] bg-[var(--color-table-header)] text-right">Pcs</th>
-            </tr>
-          </thead>
-          <tbody>
-            {peek?.orders.map((o, i) => (
-              <tr key={`${o.orderNo}:${i}`} className={`border-b border-[var(--color-border-light)] ${i % 2 ? 'bg-[var(--color-table-row-alt)]' : ''}`}>
-                <td className="px-3 py-2 tabular-nums">{o.orderNo}</td>
-                <td className="px-3 py-2">{o.customer}</td>
-                <td className="px-3 py-2 text-[var(--color-text-secondary)]">{groupLabel(o.customer)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{fmtMoney(o.amountUsd)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{fmtWhole(o.qty)}</td>
-              </tr>
-            ))}
-            {empty && (
-              <tr><td colSpan={5} className="px-3 py-2 text-[var(--color-text-tertiary)]">No approved orders in this window yet</td></tr>
-            )}
-          </tbody>
-        </table>
+      <div className={`grid grid-cols-2 gap-y-1 border-y border-[var(--color-border-light)] py-1 sm:grid-cols-5 ${dim}`} aria-busy={peeking}>
+        {SUMMARY_CELLS.map(cell => (
+          <div key={`${cell.label}:${cell.unit}`} className="border-[var(--color-border-light)] px-3 py-1 sm:border-l sm:first:border-l-0">
+            <div className="text-[length:var(--erp-text-control)] text-[var(--color-text-secondary)]">{cell.label}</div>
+            <div className="whitespace-nowrap font-bold tabular-nums text-[var(--color-text-primary)]">
+              <span className="text-[length:var(--erp-text-kpi)]">{summary ? cell.value(summary) : '—'}</span>{' '}
+              <span className="text-[length:var(--erp-text-body)]">{cell.unit}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className={`overflow-auto ${dim}`} style={{ minHeight: 112, maxHeight: 260 }} aria-busy={peeking}>
+        {customers.map(g => (
+          <section key={g.code} className="mb-2" aria-label={`Customer ${g.code}`}>
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-[var(--color-border-light)] bg-[var(--color-table-header)] px-3 py-1.5 text-[length:var(--erp-text-body)]">
+              <strong className="text-[var(--color-text-primary)]">{g.code}</strong>
+              {groupLabel(g.code) !== g.code && <span className="text-[var(--color-text-secondary)]">{groupLabel(g.code)}</span>}
+              <span className="tabular-nums text-[var(--color-text-secondary)]">
+                {fmtWhole(g.count)} {g.count === 1 ? 'order' : 'orders'} · {fmtWhole(g.qty)} pcs · $ {fmtMoney(g.usd)}
+              </span>
+            </div>
+            <ul className="m-0 grid list-none grid-cols-2 p-0 sm:grid-cols-4">
+              {g.orders.map((o, i) => (
+                <li key={`${o.orderNo}:${i}`} className="border-b border-[var(--color-border-light)] px-3 py-1.5 text-[length:var(--erp-text-body)]">
+                  <div className="tabular-nums text-[var(--color-text-primary)]">{o.orderNo}{markFor(o.orderNo, excludedPrefixes, qtyExcludedPrefixes)}</div>
+                  <div className="tabular-nums text-[var(--color-text-secondary)]">{fmtMoney(o.amountUsd)}</div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+        {empty && (
+          <p className="m-0 px-3 py-2 text-[length:var(--erp-text-body)] text-[var(--color-text-tertiary)]">No approved orders in this window yet</p>
+        )}
+        {summary && summary.leftOutOfTotals > 0 && (
+          <p className="m-0 px-3 py-1 text-[length:var(--erp-text-dense)] text-[var(--color-text-secondary)]">
+            * Quantity, silver weight and amounts leave out {summary.leftOutOfTotals} order{summary.leftOutOfTotals === 1 ? '' : 's'} ({excludedPrefixes.join(', ')}). Total Order counts every order.
+          </p>
+        )}
+        {summary && !!summary.leftOutOfQty && (
+          <p className="m-0 px-3 py-1 text-[length:var(--erp-text-dense)] text-[var(--color-text-secondary)]">
+            † Quantity leaves out {summary.leftOutOfQty} order{summary.leftOutOfQty === 1 ? '' : 's'} ({qtyExcludedPrefixes.join(', ')}).
+          </p>
+        )}
       </div>
 
       {/* Two lines are reserved, so opening the question never moves the page */}

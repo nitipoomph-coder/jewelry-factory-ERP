@@ -323,7 +323,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   }
 
   report('send', 'active');
-  const result = await sendMail({ ...recipientLists, subject: email.subject, html: email.html, text: email.text, attachments: email.attachments });
+  const result = await sendMail({ ...recipientLists, subject: email.subject, html: email.html, text: email.text, attachments: email.attachments, fromName: jobConfig.fromName });
   report('send', 'done');
 
   // Nothing accepted -> failure (safe to retry). Some accepted -> the mail went out, never retry (would duplicate).
