@@ -6,7 +6,7 @@ Target: **SQL Server 2012 Enterprise (RTM `11.0.2100.60`)** · Database: `dbGene
 
 > [!IMPORTANT]
 > **Production Database State (verified 2026-11-09)**
-> - ✅ **Views** `VW_Web_SalesDashboard` and `VW_Web_OrderTrends` exist in production.
+> - ✅ **Views** `VW_Web_SalesDashboard` and `VW_Web_SalesAllOrders` exist in production (`VW_Web_OrderTrends` was dropped by the owner on 2026-12-18; `VW_Web_SalesAllOrders` was created by the owner the same day).
 > - ⚠️ **Indexes:** `OrdHD` and `OrdDT` have only `IX_OrdHD_Dashboard_Fast` / `IX_OrdDT_Dashboard_Fast`. The scripts in `indexes.sql` are a **planned set that is NOT deployed**; the two live `*_Dashboard_Fast` indexes have the same keys as `indexes-sales-analytics.sql` under different names. Live state and the DBA proposal: `docs/dba/index-gap-and-proposal.md`.
 > - ✅ **Stored Procedures `PC_Show_OrdTrack_Sum_*`:** production runs the original 2-parameter baseline (`@FromDate`, `@ToDate`); the Node.js backend passes only these two arguments. Adding parameters breaks the legacy VB.NET desktop application.
 > - Files in `stored-procedures/` are deprecated drafts — **NEVER EXECUTE THEM AGAINST DATABASE INSTANCES**.

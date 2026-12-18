@@ -80,7 +80,7 @@ Core customer profiles registered in the system:
 
 ## 3. Business Filtering Rules
 
-Centralized views **`dbo.VW_Web_SalesDashboard`** and **`dbo.VW_Web_OrderTrends`** extract data adhering strictly to factory Stored Procedure standards (`dbo.PC_Show_OrdTrack_Sum_OrdDate`):
+Centralized views **`dbo.VW_Web_SalesDashboard`** (web rule) and **`dbo.VW_Web_SalesAllOrders`** (legacy VB rule) extract data adhering strictly to factory Stored Procedure standards (`dbo.PC_Show_OrdTrack_Sum_OrdDate`):
 
 ```sql
 WHERE 
@@ -90,15 +90,17 @@ WHERE
     -- 2. Include active customers only
     AND (ISNULL(CUST.CustStatus, 'Y') = 'Y') 
     
-    -- 3. Order prefix filter (differs per view, see note below)
-    --    VW_Web_OrderTrends:   SUBSTRING(HD.OrdNo, 1, 3) IN ('BBC', 'BBS', 'BBE', 'BBL', 'BBR', 'BBT', 'BBP')
-    --    VW_Web_SalesDashboard: SUBSTRING(HD.OrdNo, 1, 3) NOT IN ('BBP', 'BBK', 'BBS', 'BBL', 'BBT', 'BBD')
+    -- 3. Order prefix filter (same in both views)
+    AND SUBSTRING(HD.OrdNo, 1, 3) NOT IN ('BBP', 'BBK', 'BBS', 'BBL', 'BBT', 'BBD')
     
-    -- 4. Exclude test samples, R&D trials, and internal buffer stock (TOP, Test, Testing, Stock, Empty POs)
+    -- 4. VW_Web_SalesDashboard ONLY: exclude orders without a real PO number
+    --    (TOP, Test, Testing, Stock, blank PO). VW_Web_SalesAllOrders has no PO filter.
     AND (LTRIM(RTRIM(ISNULL(HD.PONo, ''))) NOT IN ('', 'TOP', 'Test', 'Testing', 'Stock', 'STOCK'));
 ```
 
-> **Note:** The prefix rule (3) is the only filter that differs between the two views. Verified against `sql/views/VW_Web_OrderTrends.sql` and `sql/views/VW_Web_SalesDashboard.sql`. Rules 1, 2 and 4 are identical in both.
+> **Note:** The PO rule (4) is the only filter that differs between the two views. `VW_Web_SalesAllOrders` has the same 42 columns (names and types) as `VW_Web_SalesDashboard`, so a route can switch view by changing only the view name. Files: `sql/views/VW_Web_SalesDashboard.sql`, `sql/views/VW_Web_SalesAllOrders.sql`.
+>
+> **Checked 2026-12-18 (1 to 18 Dec 2026, order date):** `VW_Web_SalesAllOrders` = 817 orders, 1,638,007.77 USD, equal to the sum of the header total `OrdHD.SumOrdExchAmnt` (same filters). `VW_Web_SalesDashboard` = 783 orders, 1,223,513.08 USD. The gap (414,494.69, 34 orders) is the orders without a real PO number. Never SUM the `SumOrdExchAmnt` column of a view (it repeats on every line); SUM `ItemAmnt`.
 
 ### 💡 Why `ISNULL(DT.ItemExchAmnt, DT.ItemAmnt)`?
 For overseas clients invoiced in foreign currencies (e.g. EUR, GBP), `ItemExchAmnt` holds the converted **USD** amount based on transaction-date exchange rates. This normalizes all customer revenue into a single standardized currency ($ USD), aligning 100% with corporate financial statements.
@@ -153,20 +155,8 @@ Customers are classified into **7 Standard Customer Groups** based on `CustCode`
 
 ---
 
-## 7. Database View Schema: `dbo.VW_Web_OrderTrends`
+## 7. Database View Schema: `dbo.VW_Web_SalesAllOrders`
 
-> Not read by any web page since 2026-11-19 (Order Trends was removed; Order List moved to `VW_Web_SalesDashboard`). The view still exists in the database — do not drop it (read-only policy).
+Created by the owner in SSMS on 2026-12-18 (an agent never runs DDL). It carries the same columns as `dbo.VW_Web_SalesDashboard` (section 6 pages read that one). Difference: the PO filter is missing, so orders without a real PO number are counted, as in the legacy VB.NET yearly sales form (`FrmSalesYear_SumCust`). Still excluded: cancelled orders, inactive customers, prefixes BBP/BBK/BBS/BBL/BBT/BBD.
 
-Order-line view with factory process quantities:
-
-```sql
--- Key Columns in dbo.VW_Web_OrderTrends
-- OrdNo             : Production order number (Filtered for BBC, BBS, BBE, BBL, BBR, BBT, BBP)
-- PONo              : Customer PO number (Excludes TOP, Test, Testing, Stock, and blank POs)
-- CustDueDate       : Customer due date (ISNULL(HD.CustDueDate, HD.DueDate))
-- DaysToCustDue     : Calendar days remaining until due date (DATEDIFF against GETDATE())
-- DueRiskBucket     : Risk tier ('Overdue', 'Due in 15 Days', 'Due in 16-30 Days', 'Future Due', 'Shipped')
-- CurrentDepartment : Current manufacturing department ('Wax / Preparation', 'Casting', 'Grinding', 'Filing', 'Setting', 'Polishing', 'Plating', 'QC', 'Packing')
-- OpenQty           : Net undelivered backlog (ItemQty - ExportQty)
-- CustCode          : Customer account code (Confidential client identifier)
-```
+`dbo.VW_Web_OrderTrends` was dropped by the owner on 2026-12-18 (no page had read it since 2026-11-19). The `VW_Web_OrderTrends` entry in `docs/debug-history.md` is history only.
