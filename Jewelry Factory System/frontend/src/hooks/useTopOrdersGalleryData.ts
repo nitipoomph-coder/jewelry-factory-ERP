@@ -5,6 +5,7 @@ import { fetchTopItemsGallery, fetchAvailableSalespersons, type TopGalleryItem, 
 import { ALL_GROUPS, ACTIVE_GROUP_IDS, type CustomerGroup } from '../config/customerGroups';
 import { usePeriodSetup } from './usePeriodSetup';
 import { useGroupSelection } from './useGroupSelection';
+import { parsePoExclusions, type PoExclusionId } from '../config/poExclusions';
 
 // --- Shared Constants & Types ---
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -99,6 +100,9 @@ export function useTopOrdersGalleryData() {
     return urlGroups.split(",").map(s => s.trim()).filter(Boolean);
   });
 
+  // Orders left out by PO value (blank / TOP / Test / Stock); empty = every order counts, as in the legacy system
+  const [excludedPo, setExcludedPo] = useState<PoExclusionId[]>(() => parsePoExclusions(searchParams.get('excludePo')));
+
   const [selTypes, setSelTypes] = useState<string[]>(() => {
     const urlType = searchParams.get("type");
     if (!urlType || urlType === 'ALL') return ALL_PRODUCT_TYPES;
@@ -175,6 +179,7 @@ export function useTopOrdersGalleryData() {
     if (periodSetup.committed.weekTo) params.set("wEnd", String(periodSetup.committed.weekTo));
     if (periodSetup.committed.dateField !== 'dueDate') params.set("dateField", periodSetup.committed.dateField);
     if (salesName && salesName !== 'ALL') params.set("salesName", salesName);
+    if (excludedPo.length > 0) params.set("excludePo", excludedPo.join(','));
     if (manualGroups && manualGroupsKey && manualGroups.length < ALL_GROUPS.length) params.set("groups", manualGroupsKey);
     if (selTypes.length > 0 && selTypes.length < ALL_PRODUCT_TYPES.length) {
       params.set("type", selTypes.join(','));
@@ -182,7 +187,7 @@ export function useTopOrdersGalleryData() {
       params.set("type", "NONE");
     }
     return `/dashboard/top-orders/analytics?${params.toString()}`;
-  }, [periodSetup.committed, metric, selTypes, manualGroups, manualGroupsKey, selectedMonthNumbers, salesName]);
+  }, [periodSetup.committed, metric, selTypes, manualGroups, manualGroupsKey, selectedMonthNumbers, salesName, excludedPo]);
 
   const startFilterTransition = (duration = 600) => {
     setFilterLoading(true);
@@ -278,6 +283,7 @@ export function useTopOrdersGalleryData() {
       // Automatic selection asks for every group: Inactive groups have no rows, so the result is the same
       groups: manualGroups === null || manualGroups.length === ALL_GROUPS.length ? ['all'] : manualGroups,
       salesName: salesName !== 'ALL' ? salesName : undefined,
+      excludePo: excludedPo,
       metric,
       search: searchQuery,
       limit: rowLimit === 'all' ? 1000 : rowLimit,
@@ -325,7 +331,7 @@ export function useTopOrdersGalleryData() {
     return () => {
       cancelled = true;
     };
-  }, [availableYears, periodSetup.committed, metric, perspectiveMode, productType, salesName, searchQuery, manualGroups, selectedMonthNumbers, refreshVersion, rowLimit]);
+  }, [availableYears, periodSetup.committed, metric, perspectiveMode, productType, salesName, searchQuery, manualGroups, selectedMonthNumbers, refreshVersion, rowLimit, excludedPo]);
 
   const items = galleryResponse?.items || [];
   // Group filter Active / Inactive split; before the first response every group counts as active
@@ -370,6 +376,18 @@ export function useTopOrdersGalleryData() {
     }, { replace: true });
   }, [setSearchParams]);
 
+  // Sync the exclusions to URL: nothing excluded → no param
+  useEffect(() => {
+    const targetValue = excludedPo.join(',');
+    if ((searchParams.get('excludePo') || '') === targetValue) return;
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      if (targetValue) next.set('excludePo', targetValue);
+      else next.delete('excludePo');
+      return next;
+    }, { replace: true });
+  }, [excludedPo, searchParams, setSearchParams]);
+
   const resetFilters = useCallback(() => {
     const defaultBase = availableYears[0] || String(CURRENT_YEAR);
     const defaultComp = getDefaultCompareYear(defaultBase, availableYears) || String(CURRENT_YEAR - 1);
@@ -377,6 +395,7 @@ export function useTopOrdersGalleryData() {
     startFilterTransition(400);
     setPerspectiveMode('combined');
     setSalesName('ALL');
+    setExcludedPo([]);
     setProductType('ALL');
     setSearchDraft('');
     setSearchQuery('');
@@ -416,8 +435,9 @@ export function useTopOrdersGalleryData() {
     const isSearchFiltered = searchQuery.trim() !== '' || searchDraft.trim() !== '';
     const isPeriodFiltered = (periodSetup.committed.preset !== 'full-year' || periodSetup.committed.monthFrom !== 1 || periodSetup.committed.monthTo !== 12 || (periodSetup.committed.baseYear !== '' && periodSetup.committed.baseYear !== defaultBase) || periodSetup.committed.dateField !== 'dueDate');
     const isGroupsFiltered = manualGroups !== null;
-    return isPerspectiveFiltered || isCompareFiltered || isProductTypeFiltered || isSalesFiltered || isSearchFiltered || isPeriodFiltered || isGroupsFiltered;
-  }, [periodSetup, perspectiveMode, productType, salesName, searchDraft, searchQuery, manualGroups]);
+    const isPoExcluded = excludedPo.length > 0;
+    return isPerspectiveFiltered || isCompareFiltered || isProductTypeFiltered || isSalesFiltered || isSearchFiltered || isPeriodFiltered || isGroupsFiltered || isPoExcluded;
+  }, [periodSetup, perspectiveMode, productType, salesName, searchDraft, searchQuery, manualGroups, excludedPo]);
 
   const refreshData = useCallback(() => {
     startFilterTransition(400);
@@ -439,6 +459,8 @@ export function useTopOrdersGalleryData() {
     dynamicActiveGroups,
     salesName,
     setSalesName: handleSetSalesName,
+    excludedPo,
+    setExcludedPo,
     availableSalespersons,
     productType,
     setProductType,

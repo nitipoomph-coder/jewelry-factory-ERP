@@ -22,7 +22,7 @@ sql/
 ├── indexes.sql                     # Planned covering indexes (NOT deployed)
 ├── indexes-sales-analytics.sql     # Sales analytics indexes — live as IX_OrdHD/OrdDT_Dashboard_Fast (same keys, different names)
 ├── views/                          # Production database views (SSOT)
-│   ├── VW_Web_SalesDashboard.sql   # Web-rule view (Top Item Gallery)
+│   ├── VW_Web_SalesDashboard.sql   # Web-rule view (orders with a real PO); no page reads it since 2026-12-18
 │   ├── VW_Web_SalesAllOrders.sql   # Legacy rule, one row per order line (quantity, items)
 │   └── VW_Web_SalesAllOrdersHD.sql # Legacy rule, one row per order (amount of Sales Summary / Matrix)
 ├── stored-procedures/              # ❌ Deprecated SP drafts (Do not execute on DB)
@@ -95,7 +95,7 @@ In the original legacy stored procedures, each procedure performed `LEFT JOIN GM
 ## Central Analytical Database Views
 
 ### `dbo.VW_Web_SalesDashboard` (`sql/views/VW_Web_SalesDashboard.sql`)
-The web-rule view (orders with a real PO number). Since 2026-12-18 only the Top Item Gallery reads it; Sales Summary and the Customer Matrix read `VW_Web_SalesAllOrdersHD` (amount, one row per order, cancelled orders counted, the legacy rule) and `VW_Web_SalesAllOrders` (quantity and items).
+The web-rule view (orders with a real PO number). Since 2026-12-18 no page reads it: the Top Item Gallery moved to `VW_Web_SalesAllOrders` (with the optional Exclude filter, which reproduces this view's numbers when all four PO values are excluded); Sales Summary and the Customer Matrix read `VW_Web_SalesAllOrdersHD` (amount, one row per order, cancelled orders counted, the legacy rule) and `VW_Web_SalesAllOrders` (quantity and items).
 
 #### 📌 Business Logic & Data Normalization:
 1. **Order Status:** Filters strictly for `ISNULL(OrdStatus, '') <> 'C'` (excludes canceled orders).

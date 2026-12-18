@@ -7,7 +7,11 @@
 const express = require('express');
 const router = express.Router();
 const { getPool, sql } = require('../db');
-const { buildDateRangeCondition } = require('../utils/dateFilters');
+const { buildDateRangeCondition, buildPoExclusion } = require('../utils/dateFilters');
+
+// Order lines, the legacy rule: no PO filter (orders with a blank PO, TOP, Test or Stock count; the page's Exclude
+// filter can leave them out). Cancelled orders and inactive customers are not in it. Same source as the quantity of Sales Summary.
+const LINE_VIEW = 'dbo.VW_Web_SalesAllOrders';
 
 /*
  * =============================================================================
@@ -359,7 +363,7 @@ router.get('/:styleNo/yearly-summary', async (req, res) => {
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // [TOP ITEM GALLERY] GET /api/items/top-gallery
-// Queries VW_Web_SalesDashboard for item-centric ranking, multi-year comparison,
+// Queries VW_Web_SalesAllOrders (order lines) for item-centric ranking, multi-year comparison,
 // product type classification, % share of portfolio,
 // and monthly/weekly breakdowns.
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -438,7 +442,7 @@ router.get('/salespersons', async (req, res) => {
         SELECT
           MAX(LTRIM(RTRIM(SalesName)) COLLATE Latin1_General_BIN) AS salesName,
           MIN(LTRIM(RTRIM(SalesName))) AS sortKey  -- database (case-insensitive) collation → same order as before
-        FROM VW_Web_SalesDashboard WITH (NOLOCK)
+        FROM ${LINE_VIEW} WITH (NOLOCK)
         WHERE SalesName IS NOT NULL AND LTRIM(RTRIM(SalesName)) <> ''
         GROUP BY LTRIM(RTRIM(SalesName))
       ) x
@@ -485,6 +489,10 @@ router.get('/top-gallery', async (req, res) => {
     const wEnd = req.query.wEnd ? parseInt(req.query.wEnd, 10) : null;
     const dateClause = buildDateRangeCondition(dateField, years, months, startDate, endDate, wStart, wEnd);
 
+    // Optional: leave out orders by PO value (blank / top / test / stock); '' when nothing is excluded
+    const { whereSql: poExclusion } = buildPoExclusion(req, request);
+    const poCondition = poExclusion ? ` AND ${poExclusion}` : '';
+
     const salesNameFilter = String(req.query.salesName || '').trim();
     let salesCondition = '';
     if (salesNameFilter && salesNameFilter.toUpperCase() !== 'ALL') {
@@ -502,10 +510,10 @@ router.get('/top-gallery', async (req, res) => {
         MONTH(${dateField}) AS OrdMonth,
         SUM(ISNULL(ItemQty, 0)) AS TotalQty,
         SUM(ISNULL(ItemAmnt, 0)) AS TotalAmnt
-      FROM VW_Web_SalesDashboard WITH (NOLOCK)
+      FROM ${LINE_VIEW} WITH (NOLOCK)
       WHERE ${dateClause}
         AND ItemNo IS NOT NULL AND LTRIM(RTRIM(ItemNo)) <> ''
-        ${salesCondition}
+        ${salesCondition}${poCondition}
       GROUP BY
         UPPER(LTRIM(RTRIM(ISNULL(LEFT(ItemNo, 8), '')))),
         UPPER(LTRIM(RTRIM(ISNULL(CustCode, '')))),

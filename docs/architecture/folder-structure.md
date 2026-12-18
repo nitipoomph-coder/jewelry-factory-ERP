@@ -281,6 +281,7 @@ gemstone-lifecycle-management/
         │   ├── test-silver-db.js      # Shows the row the silver rate save would write (--lf --usd); --write really saves (ITSP and CLLDBS only)
         │   ├── test-approve-date.js   # Checks of windows, totals, mail and the two-round scheduler (no mail, no DB write); --db also reads real orders (SELECT only)
         │   ├── test-sales-view.js     # Read-only check of the Sales amount rule: VW_Web_SalesAllOrdersHD vs OrdHD header total, and the customer-summary handler vs the view; exit 1 on failure
+        │   ├── test-top-gallery.js    # Read-only check of the Top Item Gallery source: handler totals vs VW_Web_SalesAllOrders, and with all four excludes vs the old VW_Web_SalesDashboard; exit 1 on failure
         │   ├── test-sales-target.js   # Checks of the Sales Target job with stubbed mail and database (no mail, no DB write); --db reads the real month to date (SELECT only)
         │   └── test-silver-mail.js    # Manual test of silverRateJob: [TEST] mail to config recipients or --to/--cc/--bcc (--dry-run prints, sends nothing; still reads Kitco and SELECTs the chart data)
         │

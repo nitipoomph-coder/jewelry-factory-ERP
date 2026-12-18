@@ -165,6 +165,8 @@ export interface TopGalleryParams {
   wStart?: number;
   wEnd?: number;
   salesName?: string;
+  // Orders to leave out by PO value (blank / top / test / stock); none = every order counts
+  excludePo?: string[];
 }
 
 export const fetchTopItemsGallery = async (params: TopGalleryParams): Promise<TopGalleryResponse> => {
@@ -181,6 +183,7 @@ export const fetchTopItemsGallery = async (params: TopGalleryParams): Promise<To
   if (params.rankBy) qs.set('rankBy', params.rankBy);
   if (params.dateField) qs.set('dateField', params.dateField);
   if (params.salesName && params.salesName !== 'ALL') qs.set('salesName', params.salesName);
+  if (params.excludePo?.length) qs.set('excludePo', params.excludePo.join(','));
   if (params.startDate && params.endDate) {
     qs.set('startDate', params.startDate);
     qs.set('endDate', params.endDate);

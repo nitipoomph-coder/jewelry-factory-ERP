@@ -2,6 +2,8 @@ import { useState, useRef, useEffect, useMemo, type KeyboardEvent } from 'react'
 import { Search, X, Users, Tag, ChevronDown, Layers, ArrowLeftRight, FilterX, UserCheck } from 'lucide-react';
 import { ALL_GROUPS, ACTIVE_GROUP_IDS } from '../../../config/customerGroups';
 import { PRODUCT_TYPE_OPTIONS, type PerspectiveMode } from '../../../hooks/useTopOrdersGalleryData';
+import { OrderExcludeFilter } from '../customerSales/OrderExcludeFilter';
+import type { PoExclusionId } from '../../../config/poExclusions';
 
 import { ErpSegmentedControl } from '../../ui/ErpButtons';
 import PeriodSetupPanel from '../../period/PeriodSetupPanel';
@@ -33,6 +35,8 @@ interface TopOrdersFilterBarProps {
   salesName?: string;
   setSalesName?: (sales: string) => void;
   availableSalespersons?: string[];
+  excludedPo?: PoExclusionId[];
+  setExcludedPo?: (next: PoExclusionId[]) => void;
   perspectiveMode: PerspectiveMode;
   setPerspectiveMode: (m: PerspectiveMode) => void;
   hidePerspectiveToggle?: boolean;
@@ -63,6 +67,8 @@ export function TopOrdersFilterBar({
   salesName = 'ALL',
   setSalesName,
   availableSalespersons = [],
+  excludedPo = [],
+  setExcludedPo,
   perspectiveMode,
   setPerspectiveMode,
   hidePerspectiveToggle = false,
@@ -503,6 +509,9 @@ export function TopOrdersFilterBar({
           </div>
         )}
       </div>
+
+      {/* Exclude orders by PO value (blank / TOP / Test / Stock) */}
+      {setExcludedPo && <OrderExcludeFilter excluded={excludedPo} onApply={setExcludedPo} />}
 
       {/* Salesperson Dropdown Popover */}
       <div className="relative z-[100]" ref={salesMenuRef}>

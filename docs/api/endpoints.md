@@ -36,7 +36,7 @@
 ### Dashboard and Sales Analytics Details
 Dashboard/report endpoint details moved to docs/sales/dashboard.md. Sales menu/navigation details moved to docs/sales/sales-menu.md.
 
-`GET /api/dashboard/customer-summary` has one data basis, the legacy VB.NET rule (2026-12-18): amount from `VW_Web_SalesAllOrdersHD` (header total once per order, cancelled orders included, no PO filter), quantity and top items from `VW_Web_SalesAllOrders` (lines). No `basis` parameter (ignored). Optional `excludePo=blank,top,test,stock` leaves orders out by PO value on both sources (default none; an unknown value is a 400). `GET /api/dashboard/sales-orders` (Order List) was removed on 2026-12-18. Details in docs/sales/dashboard.md.
+`GET /api/dashboard/customer-summary` has one data basis, the legacy VB.NET rule (2026-12-18): amount from `VW_Web_SalesAllOrdersHD` (header total once per order, cancelled orders included, no PO filter), quantity and top items from `VW_Web_SalesAllOrders` (lines). No `basis` parameter (ignored). Optional `excludePo=blank,top,test,stock` leaves orders out by PO value on both sources (default none; an unknown value is a 400). `GET /api/dashboard/sales-orders` (Order List) was removed on 2026-12-18. `GET /api/items/top-gallery` also takes `excludePo` (same values) and reads `VW_Web_SalesAllOrders` since 2026-12-18. Details in docs/sales/dashboard.md.
 
 ### Subcontract (Protected, admin + VMD)
 

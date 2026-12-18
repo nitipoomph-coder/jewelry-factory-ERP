@@ -28,6 +28,8 @@ export default function TopOrdersGalleryPage() {
     dynamicActiveGroups,
     salesName,
     setSalesName,
+    excludedPo,
+    setExcludedPo,
     availableSalespersons,
     periodSetup,
     productType,
@@ -229,6 +231,8 @@ export default function TopOrdersGalleryPage() {
               salesName={salesName}
               setSalesName={setSalesName}
               availableSalespersons={availableSalespersons}
+              excludedPo={excludedPo}
+              setExcludedPo={setExcludedPo}
               perspectiveMode={perspectiveMode}
               setPerspectiveMode={setPerspectiveMode}
               swapYears={swapYears}

@@ -80,7 +80,7 @@ Core customer profiles registered in the system:
 
 ## 3. Business Filtering Rules
 
-Centralized views **`dbo.VW_Web_SalesDashboard`** (web rule, Top Item Gallery), **`dbo.VW_Web_SalesAllOrders`** (legacy VB rule, one row per order line) and **`dbo.VW_Web_SalesAllOrdersHD`** (legacy VB rule, one row per order) extract data adhering strictly to factory Stored Procedure standards (`dbo.PC_Show_OrdTrack_Sum_OrdDate`):
+Centralized views **`dbo.VW_Web_SalesDashboard`** (web rule; no page reads it since 2026-12-18, the Top Item Gallery uses `VW_Web_SalesAllOrders`), **`dbo.VW_Web_SalesAllOrders`** (legacy VB rule, one row per order line) and **`dbo.VW_Web_SalesAllOrdersHD`** (legacy VB rule, one row per order) extract data adhering strictly to factory Stored Procedure standards (`dbo.PC_Show_OrdTrack_Sum_OrdDate`):
 
 ```sql
 WHERE 
