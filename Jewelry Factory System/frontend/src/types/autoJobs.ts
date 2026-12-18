@@ -29,6 +29,8 @@ export interface ApproveSummary {
   qty: number;
   usd: number;
   eur: number;
+  /** How many EUR orders were counted; the EUR amount shows only when this is above 0 (older saved rounds have no value) */
+  eurOrders?: number;
   /** Total Silver Weight in grams (silver items only); rounds saved before this was added have none */
   silverG?: number;
   /** Orders counted in `orders` but left out of qty and amounts (prefixes in `excludedPrefixes`) */
@@ -120,8 +122,8 @@ export interface ApprovePeek {
   nowThai: string;
   window: { from: string; to: string };
   roundLabel: string;
-  summary: Pick<ApproveSummary, 'orders' | 'qty' | 'usd' | 'eur' | 'silverG' | 'leftOutOfTotals' | 'excludedPrefixes' | 'leftOutOfQty' | 'qtyExcludedPrefixes'> | null;
-  orders: { orderNo: string; customer: string; qty: number; amountUsd: number; silverG: number }[];
+  summary: Pick<ApproveSummary, 'orders' | 'qty' | 'usd' | 'eur' | 'eurOrders' | 'silverG' | 'leftOutOfTotals' | 'excludedPrefixes' | 'leftOutOfQty' | 'qtyExcludedPrefixes'> | null;
+  orders: { orderNo: string; customer: string; qty: number; currency: string; amountOrder: number; amountUsd: number; silverG: number }[];
   error: string | null;
 }
 

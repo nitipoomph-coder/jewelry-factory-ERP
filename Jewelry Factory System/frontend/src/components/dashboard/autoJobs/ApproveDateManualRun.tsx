@@ -46,6 +46,9 @@ interface CustomerGroup {
   count: number;
   qty: number;
   usd: number;
+  eur: number;
+  usdCount: number;
+  eurCount: number;
   silverG: number;
 }
 
@@ -59,29 +62,41 @@ function groupByCustomer(orders: PeekOrder[], excluded: string[], qtyExcluded: s
   const groups = new Map<string, CustomerGroup>();
   for (const o of orders) {
     let g = groups.get(o.customer);
-    if (!g) { g = { code: o.customer, orders: [], count: 0, qty: 0, usd: 0, silverG: 0 }; groups.set(o.customer, g); }
+    if (!g) { g = { code: o.customer, orders: [], count: 0, qty: 0, usd: 0, eur: 0, usdCount: 0, eurCount: 0, silverG: 0 }; groups.set(o.customer, g); }
     g.orders.push(o);
     if (startsWithAny(o.orderNo, excluded)) continue;
     g.count += 1;
     if (!startsWithAny(o.orderNo, qtyExcluded)) g.qty += o.qty || 0;
-    g.usd += o.amountUsd || 0;
+    if (o.currency === 'EUR') { g.eur += o.amountOrder || 0; g.eurCount += 1; } else { g.usd += o.amountUsd || 0; g.usdCount += 1; }
     g.silverG += o.silverG || 0;
   }
   return [...groups.values()];
 }
 
-/** Customer band, same fields and order as the mail: the sign or unit always comes after the number */
-const BAND_FIELDS: { label: string; unit: string; value: (g: CustomerGroup) => string }[] = [
-  { label: 'Total Order', unit: 'Order', value: g => fmtWhole(g.count) },
-  { label: 'Total Quantity', unit: 'PCS', value: g => fmtWhole(g.qty) },
-  { label: 'Total Amount', unit: '$', value: g => fmtMoney(g.usd) },
-  { label: 'Total Silver Weight', unit: 'g', value: g => fmtMoney(g.silverG) },
-];
+/**
+ * Customer band, same fields and order as the mail: the sign or unit always comes after the number. Dollars and euros are never mixed or
+ * converted; the € amount shows only for a customer with EUR orders, and a customer with EUR orders only does not show a 0.00 $.
+ */
+function bandFields(g: CustomerGroup): { label: string; text: string }[] {
+  const fields = [
+    { label: 'Total Order', text: `${fmtWhole(g.count)} Order` },
+    { label: 'Total Quantity', text: `${fmtWhole(g.qty)} PCS` },
+  ];
+  if (!(g.eurCount > 0 && g.usdCount === 0)) fields.push({ label: 'Total Amount', text: `${fmtMoney(g.usd)} $` });
+  if (g.eurCount > 0) fields.push({ label: 'Total Amount', text: `${fmtMoney(g.eur)} €` });
+  fields.push({ label: 'Total Silver Weight', text: `${fmtMoney(g.silverG)} g` });
+  return fields;
+}
 
-const SUMMARY_CELLS: { label: string; unit: string; value: (s: NonNullable<ApprovePeek['summary']>) => string }[] = [
+/** Every order shows its amount in its own currency, never converted */
+const orderAmount = (o: PeekOrder): string => (o.currency === 'EUR' ? `${fmtMoney(o.amountOrder)} €` : `${fmtMoney(o.amountUsd)} $`);
+
+type Summary = NonNullable<ApprovePeek['summary']>;
+const SUMMARY_CELLS: { label: string; unit: string; value: (s: Summary) => string }[] = [
   { label: 'Total Order', unit: 'Order', value: s => fmtWhole(s.orders) },
   { label: 'Total Quantity', unit: 'PCS', value: s => fmtWhole(s.qty) },
   { label: 'Total Amount', unit: '$', value: s => fmtMoney(s.usd) },
+  // Always shown, 0.00 when the window has no EUR order
   { label: 'Total Amount', unit: '€', value: s => fmtMoney(s.eur) },
   { label: 'Total Silver Weight', unit: 'g', value: s => fmtMoney(s.silverG ?? 0) },
 ];
@@ -246,10 +261,10 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
               <strong className="text-[var(--color-text-primary)]">{g.code}</strong>
               {groupLabel(g.code) !== g.code && <span className="text-[var(--color-text-secondary)]">{groupLabel(g.code)}</span>}
               <span className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 tabular-nums">
-                {BAND_FIELDS.map(f => (
-                  <span key={f.label} className="whitespace-nowrap">
+                {bandFields(g).map(f => (
+                  <span key={`${f.label}:${f.text.split(' ').pop()}`} className="whitespace-nowrap">
                     <span className="font-bold text-[var(--color-text-secondary)]">{f.label}</span>{' '}
-                    <strong className="text-[var(--color-info-600)]">{f.value(g)} {f.unit}</strong>
+                    <strong className="text-[var(--color-info-600)]">{f.text}</strong>
                   </span>
                 ))}
               </span>
@@ -258,7 +273,7 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
               {g.orders.map((o, i) => (
                 <li key={`${o.orderNo}:${i}`} className="border-b border-r border-[var(--color-border-light)] px-2 py-1.5 text-[length:var(--erp-text-body)]">
                   <div className="whitespace-nowrap tabular-nums text-[var(--color-text-primary)]">{o.orderNo}</div>
-                  <div className="whitespace-nowrap tabular-nums text-[var(--color-text-secondary)]">{fmtMoney(o.amountUsd)} $</div>
+                  <div className="whitespace-nowrap tabular-nums text-[var(--color-text-secondary)]">{orderAmount(o)}</div>
                 </li>
               ))}
             </ul>

@@ -53,9 +53,9 @@ async function main() {
     assert.throws(() => jobSlots('x', { times: ['12:00', '12:00'] }));
     assert.throws(() => jobSlots('x', { times: ['25:00'] }));
   });
-  await check('summary: Total Order counts all, qty and amounts leave out BBT, EUR from the order currency', () => {
+  await check('summary: Total Order counts all, qty and amounts leave out BBT, USD and EUR are separate (no conversion)', () => {
     const s = summarize(ORDERS);
-    assert.deepStrictEqual({ o: s.orders, q: s.qty, u: s.usd, e: s.eur, g: s.silverG, l: s.leftOutOfTotals }, { o: 4, q: 150, u: 9020.5, e: 1000, g: 831.95, l: 1 });
+    assert.deepStrictEqual({ o: s.orders, q: s.qty, u: s.usd, e: s.eur, eo: s.eurOrders, g: s.silverG, l: s.leftOutOfTotals }, { o: 4, q: 150, u: 7920, e: 1000, eo: 1, g: 831.95, l: 1 });
   });
   await check('summary: BBP pieces are left out of Total Quantity only (legacy mail 16 Dec 2026: 41 orders, 3,660 pcs)', () => {
     const s = summarize(ORDERS);
@@ -65,13 +65,13 @@ async function main() {
   });
   await check('mail: subject, heading, summary, table, customer codes only', () => {
     const mail = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', orders: ORDERS, summary: summarize(ORDERS) });
-    assert.strictEqual(mail.subject, 'SSA_PO_01_Order Approve Daily 10 December 2026');
+    assert.strictEqual(mail.subject, 'FW: SSA_PO_01_Order Approve Daily 10 December 2026');
     assert(mail.html.includes('ออเดอร์ Approve Date 10 December 2026 (รอบเย็น)'));
     assert(mail.html.includes('Total Order') && mail.html.includes('BBC2619536') && mail.html.includes('7,920.00'));
     assert(mail.html.includes('A003') && mail.html.includes('Total Quantity') && mail.html.includes('BBT2600002'), 'customer bands, excluded order listed');
     assert(!mail.html.includes('†') && !mail.html.includes('BBT2600002 *') && mail.text.includes('Left out of quantity only (prefix BBP)'), 'no marks after order numbers, BBP explained in the note');
     assert(mail.text.includes('A003  Total Order 1 Order, Total Quantity 100 PCS, Total Amount 7,920.00 $, Total Silver Weight 811.90 g'), 'customer line: units after the numbers, silver weight per customer');
-    assert(mail.text.includes('BBT2600002 / 364.00 $') && mail.text.includes('BBQ2600001 / 1,100.50 $') && !mail.text.includes('/ €'), 'every order amount in dollars, sign after the number');
+    assert(mail.text.includes('BBT2600002 / 364.00 $') && mail.text.includes('BBQ2600001 / 1,000.00 €') && !mail.text.includes('1,100.50'), 'every order amount in its own currency, never converted, sign after the number');
     const two = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', orders: [ORDERS[0], { ...ORDERS[0], orderNo: 'BBC2619537' }], summary: summarize(ORDERS.slice(0, 1)) });
     assert.strictEqual(two.html.split('border-right:1px solid #e6ebf2;').length - 1, 2, 'a line after each of the two filled order cells (also the last one), empty cells stay blank');
     assert(mail.html.includes('Total Silver Weight') && mail.html.includes('831.95') && mail.text.includes('Total Silver Weight : 831.95 g'));
@@ -82,6 +82,19 @@ async function main() {
     assert.strictEqual(clock12('00:30'), '12:30 AM');
     assert.strictEqual(clock12('13:10'), '01:10 PM');
     assert(buildEmail({ dateThai: '2026-12-10', roundLabel: 'x', orders: [], summary: summarize([]) }, { test: true }).subject.startsWith('[TEST] '));
+  });
+
+  await check('mail: EUR amount is separate from the dollars, customer line shows it only with a EUR order', () => {
+    const mail = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', orders: ORDERS, summary: summarize(ORDERS) });
+    assert(mail.text.includes('Total Amount : 1,000.00 €') && mail.text.includes('Total Amount : 7,920.00 $'), 'strip has both cells');
+    assert(mail.html.includes('width="20%"'), 'five cells in the strip');
+    assert(mail.text.includes('N080  Total Order 1 Order, Total Quantity 50 PCS, Total Amount 1,000.00 €, Total Silver Weight 20.05 g'), 'EUR-only customer: only the EUR amount, no 0.00 $');
+    const mixed = [...ORDERS, { orderNo: 'BBC2600009', customer: 'N080', currency: 'USD', qty: 5, amountOrder: 200, amountUsd: 200, silverG: 1, createdAt: '' }];
+    const m = buildEmail({ dateThai: '2026-12-10', roundLabel: 'x', orders: mixed, summary: summarize(mixed) });
+    assert(m.text.includes('N080  Total Order 2 Order, Total Quantity 55 PCS, Total Amount 200.00 $, Total Amount 1,000.00 €, Total Silver Weight 21.05 g'), 'mixed customer: $ then €');
+    const none = buildEmail({ dateThai: '2026-12-10', roundLabel: 'x', orders: [ORDERS[0]], summary: summarize([ORDERS[0]]) });
+    assert(none.text.includes('Total Amount : 0.00 €') && none.html.includes('width="20%"'), 'no EUR order: the strip still has the EUR cell, 0.00');
+    assert(!none.text.includes('N080') && none.text.split('€').length - 1 === 1, 'no EUR order: customer lines carry no €');
   });
 
   await check('sender name: a job can show its own name, the address stays MAIL_FROM', () => {

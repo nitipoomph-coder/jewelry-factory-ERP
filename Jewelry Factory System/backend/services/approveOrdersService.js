@@ -106,7 +106,9 @@ async function readApprovedOrders({ from, to }) {
  * Totals of the summary block. "Total Order" counts every order; quantity, silver weight and the amounts leave out the order prefixes in
  * `excludeFromTotals` (default BBT), which is how the legacy mail of 10 Dec 2026 adds up (29 orders, 9,004 pcs, $134,987.55).
  * Quantity alone also leaves out the prefixes in `excludeFromQty` (default BBP); their amounts and silver weight still count (16 Dec 2026: 41 orders, 3,660 pcs).
- * USD total = SumOrdExchAmnt; EUR total = SumOrdAmnt of the orders whose CurrCode is EUR.
+ * The two currencies are never mixed (decided 2026-12-18, no conversion): USD total = SumOrdExchAmnt of the orders that are not EUR;
+ * EUR total = SumOrdAmnt (the order's own currency) of the orders whose CurrCode is EUR. eurOrders = how many EUR orders were counted,
+ * so the mail and the page show the EUR amount only when there is one.
  */
 function summarize(orders, excludeFromTotals = DEFAULT_EXCLUDE_FROM_TOTALS, excludeFromQty = DEFAULT_EXCLUDE_FROM_QTY) {
   const excluded = excludeFromTotals.map((p) => String(p).toUpperCase());
@@ -114,6 +116,7 @@ function summarize(orders, excludeFromTotals = DEFAULT_EXCLUDE_FROM_TOTALS, excl
   let qty = 0;
   let usd = 0;
   let eur = 0;
+  let eurOrders = 0;
   let silver = 0;
   let leftOut = 0;
   let leftOutQty = 0;
@@ -122,10 +125,9 @@ function summarize(orders, excludeFromTotals = DEFAULT_EXCLUDE_FROM_TOTALS, excl
     if (qtyExcluded.some((p) => o.orderNo.toUpperCase().startsWith(p))) leftOutQty += 1;
     else qty += o.qty;
     silver += o.silverG || 0;
-    usd += o.amountUsd;
-    if (o.currency === 'EUR') eur += o.amountOrder;
+    if (o.currency === 'EUR') { eur += o.amountOrder; eurOrders += 1; } else usd += o.amountUsd;
   }
-  return { orders: orders.length, qty: Math.round(qty), usd: cents(usd), eur: cents(eur), silverG: cents(silver), leftOutOfTotals: leftOut, excludedPrefixes: excluded, leftOutOfQty: leftOutQty, qtyExcludedPrefixes: qtyExcluded };
+  return { orders: orders.length, qty: Math.round(qty), usd: cents(usd), eur: cents(eur), eurOrders, silverG: cents(silver), leftOutOfTotals: leftOut, excludedPrefixes: excluded, leftOutOfQty: leftOutQty, qtyExcludedPrefixes: qtyExcluded };
 }
 
 module.exports = { readApprovedOrders, summarize, DEFAULT_EXCLUDE_FROM_TOTALS, DEFAULT_EXCLUDE_FROM_QTY };

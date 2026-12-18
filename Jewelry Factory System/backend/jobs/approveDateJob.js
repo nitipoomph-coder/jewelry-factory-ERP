@@ -2,7 +2,7 @@
  * Job: Approve Date mail (two rounds a day, set in config/autoJobs.json -> jobs.approveDate.times, e.g. ["12:00", "18:00"]).
  *
  * Lists the orders Production approved since the previous round (window by OrdHD.CreateDate, see jobs/approveWindow.js),
- * with a summary strip (orders, pieces, USD, EUR, silver weight), and emails it to jobs.approveDate (to / cc / bcc). Same subject as the
+ * with a summary strip (orders, pieces, USD, EUR only when there is a EUR order, silver weight; USD and EUR are never mixed or converted), and emails it to jobs.approveDate (to / cc / bcc). Same subject as the
  * legacy mail "SSA_PO_01_Order Approve Daily"; the body is short: a full-width report (title band, summary strip, then one band per customer with its orders 8 per row).
  * Data boundary: database SELECT on OrdHD only (services/approveOrdersService.js) + email. This job never writes to the database.
  * Customers appear by code only. Sunday is skipped. A round with no orders is skipped (no mail) unless jobs.approveDate.sendWhenEmpty is true.
@@ -60,9 +60,9 @@ const ROWLINE = '#e6ebf2'; // hairline between order rows
 const VALUE = '#0b5cad'; // numbers: a clear blue that stands out from the dark grey labels
 const PER_ROW = 8; // orders per row under a customer
 
-function kpiCell(name, value, unit, first) {
+function kpiCell(name, value, unit, first, width) {
   const edge = first ? '' : `border-left:1px solid ${LINE};`;
-  return `<td width="20%" valign="top" style="padding:14px 12px 16px 12px;${edge}"><div style="font-size:13px;font-weight:bold;color:${INK};">${name}</div><div style="padding-top:4px;font-size:20px;font-weight:bold;line-height:1.25;color:${VALUE};white-space:nowrap;">${value} <span style="font-size:16px;">${unit}</span></div></td>`;
+  return `<td width="${width}" valign="top" style="padding:14px 12px 16px 12px;${edge}"><div style="font-size:13px;font-weight:bold;color:${INK};">${name}</div><div style="padding-top:4px;font-size:20px;font-weight:bold;line-height:1.25;color:${VALUE};white-space:nowrap;">${value} <span style="font-size:16px;">${unit}</span></div></td>`;
 }
 
 function isExcluded(orderNo, prefixes) {
@@ -74,22 +74,33 @@ function isExcluded(orderNo, prefixes) {
 function groupByCustomer(orders, prefixes, qtyPrefixes) {
   const groups = new Map();
   for (const o of orders) {
-    if (!groups.has(o.customer)) groups.set(o.customer, { code: o.customer, list: [], count: 0, qty: 0, usd: 0, silverG: 0 });
+    if (!groups.has(o.customer)) groups.set(o.customer, { code: o.customer, list: [], count: 0, qty: 0, usd: 0, eur: 0, usdCount: 0, eurCount: 0, silverG: 0 });
     const g = groups.get(o.customer);
     g.list.push(o);
     if (isExcluded(o.orderNo, prefixes)) continue;
     g.count += 1;
     if (!isExcluded(o.orderNo, qtyPrefixes)) g.qty += o.qty || 0;
-    g.usd += o.amountUsd || 0;
+    if (o.currency === 'EUR') { g.eur += o.amountOrder || 0; g.eurCount += 1; } else { g.usd += o.amountUsd || 0; g.usdCount += 1; }
     g.silverG += o.silverG || 0;
   }
   return [...groups.values()];
 }
 
-// Every order shows its amount in dollars (so a customer's rows add up to the customer's Total Amount); signs and units always come after the number
+// Every order shows its amount in its own currency, never converted ($ for USD orders, € for EUR orders), so a customer's rows add up to
+// the customer's Total Amount of that currency; signs and units always come after the number
 function orderAmount(o) {
-  return `${money(o.amountUsd)} $`;
+  return o.currency === 'EUR' ? `${money(o.amountOrder)} €` : `${money(o.amountUsd)} $`;
 }
+
+// A EUR amount shows only when there is one; a customer with EUR orders only does not show a 0.00 $
+function amountFields(g) {
+  const fields = [];
+  if (!(g.eurCount > 0 && g.usdCount === 0)) fields.push(['Total Amount', `${money(g.usd)} $`]);
+  if (g.eurCount > 0) fields.push(['Total Amount', `${money(g.eur)} €`]);
+  return fields;
+}
+
+const hasEur = (summary) => (summary.eurOrders || 0) > 0 || (summary.eur || 0) > 0;
 
 // Order no on top, its amount below (easier to read than one line); a thin line closes every order (also the last one of a customer), empty cells stay blank
 function orderCell(o, k) {
@@ -109,7 +120,8 @@ function customerBlock(g) {
   const label = (t) => `<span style="font-size:13px;font-weight:bold;color:${INK};">${t}</span>`;
   const value = (t) => `<span style="font-size:15px;font-weight:bold;color:${VALUE};">${t}</span>`;
   const gap = '&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;';
-  const sub = `${label('Total Order')} ${value(`${g.count} Order`)}${gap}${label('Total Quantity')} ${value(`${whole(g.qty)} PCS`)}${gap}${label('Total Amount')} ${value(`${money(g.usd)} $`)}${gap}${label('Total Silver Weight')} ${value(`${money(g.silverG)} g`)}`;
+  const fields = [['Total Order', `${g.count} Order`], ['Total Quantity', `${whole(g.qty)} PCS`], ...amountFields(g), ['Total Silver Weight', `${money(g.silverG)} g`]];
+  const sub = fields.map(([name, text]) => `${label(name)} ${value(text)}`).join(gap);
   return `<tr><td colspan="${PER_ROW}" style="padding:10px 10px;background:${HEAD};border-top:1px solid ${LINE};border-bottom:1px solid ${LINE};"><span style="font-size:17px;font-weight:bold;color:${NAVY};">${esc(g.code)}</span>${gap}${sub}</td></tr>\n${lines.join('\n')}`;
 }
 
@@ -131,7 +143,8 @@ function buildEmail({ dateThai, roundLabel, roundTime, orders, summary }, { test
     ['Total Amount :', money(summary.eur), '€'],
     ['Total Silver Weight :', money(summary.silverG || 0), 'g'],
   ];
-  const kpiHtml = summaryRows.map(([name, value, unit], i) => kpiCell(name.replace(' :', ''), value, unit, i === 0)).join('');
+  const cellWidth = `${Math.floor(10000 / summaryRows.length) / 100}%`;
+  const kpiHtml = summaryRows.map(([name, value, unit], i) => kpiCell(name.replace(' :', ''), value, unit, i === 0, cellWidth)).join('');
   const groups = groupByCustomer(orders, prefixes, qtyPrefixes);
   const bodyHtml = groups.length
     ? groups.map((g) => customerBlock(g)).join('\n')
@@ -156,7 +169,7 @@ function buildEmail({ dateThai, roundLabel, roundTime, orders, summary }, { test
   ].filter(Boolean).join('\n');
 
   const textBody = groups.flatMap((g) => [
-    `${g.code}  Total Order ${g.count} Order, Total Quantity ${whole(g.qty)} PCS, Total Amount ${money(g.usd)} $, Total Silver Weight ${money(g.silverG)} g`,
+    `${g.code}  Total Order ${g.count} Order, Total Quantity ${whole(g.qty)} PCS, ${amountFields(g).map(([name, text]) => `${name} ${text}`).join(', ')}, Total Silver Weight ${money(g.silverG)} g`,
     ...g.list.map((o) => `  ${o.orderNo} / ${orderAmount(o)}`),
   ]);
   const text = [
@@ -263,7 +276,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   const warning = result.rejected.length ? ` | rejected: ${result.rejected.join(', ')}` : '';
   return {
     status: 'ok',
-    message: `${window.roundLabel}: ${summary.orders} order(s), ${whole(summary.qty)} pcs, $${money(summary.usd)} sent to ${result.accepted.length} address(es)${warning}`,
+    message: `${window.roundLabel}: ${summary.orders} order(s), ${whole(summary.qty)} pcs, $${money(summary.usd)}${hasEur(summary) ? ` and ${money(summary.eur)} EUR` : ''} sent to ${result.accepted.length} address(es)${warning}`,
     recipientLists,
     recipientResults,
     data,
@@ -281,7 +294,7 @@ async function peek() {
   const result = { dateThai: now.date, nowThai: now.hhmm, window: { from: window.from, to: window.to }, roundLabel: window.roundLabel, summary: null, orders: [], error: null };
   try {
     const orders = await readApprovedOrders(window);
-    result.orders = orders.map((o) => ({ orderNo: o.orderNo, customer: o.customer, qty: o.qty, amountUsd: o.amountUsd, silverG: o.silverG }));
+    result.orders = orders.map((o) => ({ orderNo: o.orderNo, customer: o.customer, qty: o.qty, currency: o.currency, amountOrder: o.amountOrder, amountUsd: o.amountUsd, silverG: o.silverG }));
     result.summary = summarize(orders, configFor(jobConfig).exclude, configFor(jobConfig).excludeQty);
   } catch (err) {
     result.error = 'Could not read the orders from the database';
