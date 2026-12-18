@@ -147,12 +147,12 @@ function historyRows(now: number): AutoJobHistoryItem[] {
     const weekend = weekday === 0 || weekday === 6;
     const date = thaiDate(day);
     if (weekend) {
-      rows.push({ at: new Date(day + 3000).toISOString(), jobId: 'silverRate', dateThai: date, status: 'skipped', message: messages.skipped });
+      rows.push({ at: new Date(day + 3000).toISOString(), jobId: 'silverRate', dateThai: date, round: null, status: 'skipped', message: messages.skipped });
       continue;
     }
-    rows.push({ at: new Date(day + 3000 + (i === 5 ? 10 * MINUTE : 0)).toISOString(), jobId: 'silverRate', dateThai: date, status: 'ok', message: messages.ok });
+    rows.push({ at: new Date(day + 3000 + (i === 5 ? 10 * MINUTE : 0)).toISOString(), jobId: 'silverRate', dateThai: date, round: null, status: 'ok', message: messages.ok });
     // One weekday needed a retry before it worked
-    if (i === 5) rows.push({ at: new Date(day + 5 * MINUTE).toISOString(), jobId: 'silverRate', dateThai: date, status: 'retrying', message: messages.retrying });
+    if (i === 5) rows.push({ at: new Date(day + 5 * MINUTE).toISOString(), jobId: 'silverRate', dateThai: date, round: null, status: 'retrying', message: messages.retrying });
   }
   return rows.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
@@ -163,7 +163,9 @@ export function buildPreviewStatus(scenario: PreviewScenario, now: number, activ
     id: 'silverRate',
     label: 'Silver Rate Mail',
     time: '08:00',
+    times: ['08:00'],
     enabled: true,
+    savesToDb: true,
     status: p.status,
     steps: buildSteps(p.states, p.times),
     attempts: p.attempts,
@@ -171,6 +173,8 @@ export function buildPreviewStatus(scenario: PreviewScenario, now: number, activ
     price: p.price,
     message: p.message,
     recipients: p.recipients,
+    rounds: [],
   };
+  job.rounds = [{ time: job.time, status: job.status, steps: job.steps, attempts: job.attempts, nextAt: job.nextAt, price: job.price, summary: null, message: job.message, recipients: job.recipients }];
   return { schedulerEnabled: scenario !== 'off', configError: null, jobs: [job], history: historyRows(now) };
 }

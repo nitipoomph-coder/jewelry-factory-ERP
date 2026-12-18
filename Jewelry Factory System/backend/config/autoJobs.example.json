@@ -1,8 +1,11 @@
 {
+  "_help": "Notes only, ignored. Copy to autoJobs.json. Backend must be running.",
   "allowedDomains": ["@clljewelry.com"],
   "jobs": {
     "silverRate": {
+      "_help": "Late start: still sends within giveUpAfterMinutes (to 10:00).",
       "enabled": true,
+      "fromName": "CLL Silver Rate",
       "time": "08:00",
       "priceTime": "08:00",
       "retryEveryMinutes": 5,
@@ -11,11 +14,25 @@
       "cc": [],
       "bcc": [],
       "dbWrite": {
+        "_help": "Never overwrites: today's row exists = skip the save, still mail.",
         "enabled": false,
         "allowedHosts": ["ITSP"],
         "offsetAboveFix": 0.42,
         "modifyUser": "B1002"
       }
+    },
+    "approveDate": {
+      "_help": "Late start: still sends within giveUpAfterMinutes (to 14:00). No orders = no mail. No Sunday.",
+      "enabled": false,
+      "fromName": "CLL Approve Date",
+      "times": ["12:00", "18:00"],
+      "retryEveryMinutes": 5,
+      "giveUpAfterMinutes": 120,
+      "to": ["name@clljewelry.com"],
+      "cc": [],
+      "bcc": [],
+      "excludeFromTotals": ["BBT"],
+      "sendWhenEmpty": false
     }
   }
 }

@@ -3,7 +3,7 @@
  * Pure function (no file or network access): the route passes everything in.
  */
 const { thaiClock, parseTime, thaiToEpoch, addDays } = require('./thaiTime');
-const { resolveRecipients } = require('./jobConfig');
+const { resolveRecipients, jobSlots } = require('./jobConfig');
 
 const ISO = (ms) => new Date(ms).toISOString();
 
@@ -19,12 +19,13 @@ function recipientRows(jobCfg, allowedDomains, results) {
     lists[field].map((address) => ({ address, field, result: answers.get(`${field}:${address}`) || 'not_sent' })));
 }
 
-function buildJobView({ id, job, jobCfg, allowedDomains, state, schedulerEnabled, nowMs }) {
+/** One run of a job today (one slot): status, steps, next run, mail server answers. */
+function buildRoundView({ id, job, jobCfg, slot, allowedDomains, state, schedulerEnabled, nowMs }) {
   const now = thaiClock(new Date(nowMs));
-  const scheduled = parseTime(jobCfg.time);
+  const scheduled = parseTime(slot.time);
   const retryEvery = Number(jobCfg.retryEveryMinutes) > 0 ? Number(jobCfg.retryEveryMinutes) : 5;
   const giveUpAfter = Number(jobCfg.giveUpAfterMinutes) > 0 ? Number(jobCfg.giveUpAfterMinutes) : 120;
-  const st = state.jobs[id] && state.jobs[id].date === now.date ? state.jobs[id] : null;
+  const st = state.jobs[slot.key] && state.jobs[slot.key].date === now.date ? state.jobs[slot.key] : null;
 
   let status;
   if (jobCfg.enabled === false) status = 'disabled';
@@ -59,18 +60,51 @@ function buildJobView({ id, job, jobCfg, allowedDomains, state, schedulerEnabled
   else if (status === 'waiting') message = 'Waiting for the scheduled time';
   else message = (st && st.message) || '';
 
+  const data = st && st.data ? st.data : {};
   return {
-    id,
-    label: job.label,
-    time: jobCfg.time,
-    enabled: jobCfg.enabled !== false,
+    time: slot.time,
     status,
     steps,
     attempts: st ? st.attempts || 0 : 0,
     nextAt: nextAt == null ? null : ISO(nextAt),
-    price: st && st.data && typeof st.data.price === 'number' ? st.data.price : null,
+    price: typeof data.price === 'number' ? data.price : null,
+    /** What the round sent (orders, totals, window), for jobs that report it; null otherwise */
+    summary: data.summary || null,
     message,
     recipients: recipientRows(jobCfg, allowedDomains, st ? st.recipients : []),
+  };
+}
+
+// The round the page shows first: one that is working, else the next waiting one, else the last one of the day
+function focusRound(rounds) {
+  return rounds.find((r) => r.status === 'running')
+    || rounds.find((r) => r.status === 'retrying')
+    || rounds.find((r) => r.status === 'waiting')
+    || rounds[rounds.length - 1];
+}
+
+function buildJobView({ id, job, jobCfg, allowedDomains, state, schedulerEnabled, nowMs }) {
+  const slots = jobSlots(id, jobCfg);
+  const rounds = slots.map((slot) => buildRoundView({ id, job, jobCfg, slot, allowedDomains, state, schedulerEnabled, nowMs }));
+  const focus = focusRound(rounds);
+  return {
+    id,
+    label: job.label,
+    /** First run time (kept for jobs with one daily time) and every run time of the day */
+    time: slots[0].time,
+    times: slots.map((slot) => slot.time),
+    enabled: jobCfg.enabled !== false,
+    /** The run also saves a value to the database (jobs.<id>.dbWrite.enabled is true). Only the flag, no host or login. */
+    savesToDb: Boolean(jobCfg.dbWrite && jobCfg.dbWrite.enabled === true),
+    status: focus.status,
+    steps: focus.steps,
+    attempts: focus.attempts,
+    nextAt: focus.nextAt,
+    price: focus.price,
+    message: focus.message,
+    recipients: focus.recipients,
+    /** One entry per run of the day; a job with one time has one entry */
+    rounds,
   };
 }
 
@@ -79,7 +113,7 @@ function buildJobView({ id, job, jobCfg, allowedDomains, state, schedulerEnabled
  */
 function buildStatus({ config, configError, state, jobs, schedulerEnabled, nowMs = Date.now() }) {
   const history = [...state.history].reverse().slice(0, 100).map((h) => ({
-    at: h.at, jobId: h.jobId, dateThai: h.date, status: h.status, message: h.message,
+    at: h.at, jobId: h.jobId, dateThai: h.date, round: h.round || null, status: h.status, message: h.message,
   }));
   if (!config) return { schedulerEnabled, configError, jobs: [], history };
 

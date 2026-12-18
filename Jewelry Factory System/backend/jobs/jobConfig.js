@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { toAddressList } = require('../services/mailService');
 const { parseWholeHour } = require('../services/silverPriceService');
+const { parseTime } = require('./thaiTime');
 
 const CONFIG_PATH = path.join(__dirname, '..', 'config', 'autoJobs.json');
 const ADDRESS_PATTERN = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
@@ -69,4 +70,20 @@ function resolveRecipients({ to, cc, bcc }, allowedDomains) {
   return lists;
 }
 
-module.exports = { loadConfig, resolveRecipients, readPriceTime, CONFIG_PATH };
+/**
+ * The runs of one job per day ("slots"). `times` (["12:00", "18:00"]) wins over `time` ("08:00").
+ * A job with `time` has one slot whose state key is the job id (state files written before rounds existed keep working).
+ * A job with `times` has one slot per time, state key `<id>#<HHMM>`, so every round has its own status, retries and history.
+ * Throws a clear message on a bad time or a repeated time.
+ */
+function jobSlots(id, jobCfg) {
+  if (Array.isArray(jobCfg.times) && jobCfg.times.length) {
+    const times = jobCfg.times.map((t) => { parseTime(t); return String(t); }).sort();
+    if (new Set(times).size !== times.length) throw new Error('"times" must not repeat a time');
+    return times.map((time, index) => ({ key: `${id}#${time.replace(':', '')}`, time, index, count: times.length, times, multi: true }));
+  }
+  parseTime(jobCfg.time);
+  return [{ key: id, time: jobCfg.time, index: 0, count: 1, times: [jobCfg.time], multi: false }];
+}
+
+module.exports = { loadConfig, resolveRecipients, readPriceTime, jobSlots, CONFIG_PATH };

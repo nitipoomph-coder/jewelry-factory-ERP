@@ -18,7 +18,7 @@
 >      1. Table `system_users` for web authentication management (Auth).
 >      2. Updating specific remark fields in `OrdDT` (`Recvmark`, `Enamark`, `Crysmark`, `Assemmark`, `Shelfmark`, `Packmark`, `Prodmark`) via the PO Tracker Remarks API.
 >      3. Updating specific procurement header fields (`BuyName`, `RefDocuNo`) via the Procurement API.
-      4. Auto Jobs silver rate save (**ITSP test server and CLLDBS production server only**): one `INSERT` into `CostDB.dbo.Info_UpMatCurr` plus `UPDATE CostDB.dbo.Mat_CllRange` (`Fixprc`, `Londonfix`) in one transaction, mirroring the legacy rate form. Off by default (`dbWrite.enabled` in `config/autoJobs.json`), refuses to run unless `DB_HOST` is listed in `dbWrite.allowedHosts` (the owner adds `CLLDBS` there by hand, never the code or an agent). Why production is allowed: the owner decided to replace the manual morning rate entry with this job (the task exists to reduce staff), it was tested end to end on ITSP, and nobody will key the rate by hand any more. Runs only from the 08:00 scheduler or from an admin pressing a manual button on the Auto Jobs page (never from the test mail, the web test button or a dry run). A manual save skips only the "day already has a row" check, because the legacy form allows several rows per day and the owner wants to save a later, higher rate on the same day (decided 2026-12-17); the 08:00 run still skips when the day has a row. See `docs/modules/auto-jobs.md`.
+      4. Auto Jobs silver rate save (**ITSP test server and CLLDBS production server only**): one `INSERT` into `CostDB.dbo.Info_UpMatCurr` plus `UPDATE CostDB.dbo.Mat_CllRange` (`Fixprc`, `Londonfix`) in one transaction, mirroring the legacy rate form. Off by default (`dbWrite.enabled` in `config/autoJobs.json`), refuses to run unless `DB_HOST` is listed in `dbWrite.allowedHosts` (the owner adds `CLLDBS` there by hand, never the code or an agent). Why production is allowed: the owner decided to replace the manual morning rate entry with this job (the task exists to reduce staff), it was tested end to end on ITSP, and nobody will key the rate by hand any more. Runs only from the 08:00 scheduler or from an admin pressing a manual button on the Auto Jobs page (never from the test mail, the web test button or a dry run). A manual save skips only the "day already has a row" check, because the legacy form allows several rows per day and the owner wants to save a later, higher rate on the same day (decided 2026-12-17); the 08:00 run still skips when the day has a row. See `docs/modules/auto-jobs-silver-rate.md`.
 >      *Strictly forbidden to create, delete, or modify any Tables, Views, Indexes, or Procedures outside these controlled exceptions.*
 
 ## Project Overview
@@ -48,7 +48,7 @@ Operated within the internal enterprise intranet, connected to live MSSQL (`<DB_
 | Spare Parts Stock      | SP-Order, SP-Issue, SP-Receive, …    | ⬜ Placeholder      |
 | Subcontract Management | —                                    | 🟡 Aging Report built (admin + VMD, read-only); Vendor Performance UI preview; Price History placeholder |
 | Audit — CCTV IT Audit Report | —                              | ✅ Live (admin only, Zero-DB) |
-| Auto Jobs (Scheduled Mail) | —                                | 🟡 Silver rate mail built (08:00 Thai, Kitco, 1 Week / month / 1 Year London Fix charts read with SELECT only; optional rate save to the DB, ITSP and CLLDBS only, off by default; admin only); Approve Date summary mail not built |
+| Auto Jobs (Scheduled Mail) | —                                | 🟡 Silver rate mail built (08:00 Thai, Kitco, 1 Week / month / 1 Year London Fix charts read with SELECT only; optional rate save to the DB, ITSP and CLLDBS only, off by default; admin only); Approve Date mail built (12:00 / 18:00 rounds, SELECT only on OrdHD; add `jobs.approveDate` to the config by hand; user testing) |
 
 ## Tech Stack (summary)
 
@@ -276,7 +276,9 @@ Open the file for the area you are working on. Together they hold everything tha
 | Period Setup, customer group Active/Inactive filter | `docs/modules/period-and-customer-groups.md` |
 | Production Summary table | `docs/modules/production-summary.md` |
 | CCTV IT Audit Report | `docs/modules/cctv-audit.md` |
-| Auto Jobs (scheduled mail, what to edit where, recipients, .env keys) | `docs/modules/auto-jobs.md` |
+| Auto Jobs, shared part (scheduler, switch, config, recipients, .env keys, page, adding a job) | `docs/modules/auto-jobs.md` |
+| Auto Jobs: Silver Rate mail (Kitco, charts, database save, Run now) | `docs/modules/auto-jobs-silver-rate.md` |
+| Auto Jobs: Approve Date mail (two rounds, totals, layout) | `docs/modules/auto-jobs-approve-date.md` |
 | Subcontract Management (Aging Report built; data survey, field map) | `docs/modules/subcontract.md` |
 | Routing, login return path, menu permissions (frontend + backend, API → menu table) | `docs/auth/routing-and-permissions.md` |
 | Sales dashboards, Sales menu, sales SQL views | `docs/sales/dashboard.md` · `docs/sales/sales-menu.md` · `docs/sales/sales-db-views.md` |

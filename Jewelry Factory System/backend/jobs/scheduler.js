@@ -4,12 +4,14 @@
  * The timer always runs (server.js starts it), but a tick does nothing while the scheduler switch is off.
  * Switch = the choice saved from the Auto Jobs page (data/auto-jobs-scheduler.json), else AUTO_JOBS_ENABLED in .env
  * (see schedulerSwitch.js). Turning it off never stops an attempt that is already running; it only stops new runs and retries.
- * Config: config/autoJobs.json (per job: enabled, time "HH:MM", retryEveryMinutes, giveUpAfterMinutes, to/cc/bcc).
+ * Config: config/autoJobs.json (per job: enabled, time "HH:MM" or times ["HH:MM", ...] for several rounds a day,
+ *         retryEveryMinutes, giveUpAfterMinutes, to/cc/bcc). Every (job, time) pair is a "slot" with its own state entry
+ *         and retries (see jobSlots in jobConfig.js); a job with one `time` keeps the plain job id as its state key.
  * State: data/auto-jobs-state.json = what the Auto Jobs page shows: per job today's status, step progress,
  *        price and per-address mail server answers, plus a short history. It survives restarts, so a
  *        restart never sends the same day's mail twice.
  *
- * Every 30 seconds each enabled job is checked:
+ * Every 30 seconds each slot of each enabled job is checked:
  *   - before its time today                      -> wait
  *   - already ok / skipped / gave up today       -> nothing
  *   - failed earlier today                       -> retry every retryEveryMinutes
@@ -18,7 +20,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { loadConfig } = require('./jobConfig');
+const { loadConfig, jobSlots } = require('./jobConfig');
 const { thaiClock, parseTime } = require('./thaiTime');
 const { isSchedulerEnabled } = require('./schedulerSwitch');
 
@@ -59,16 +61,18 @@ function createScheduler({ jobs, readConfig = loadConfig, statePath = DEFAULT_ST
     }
   }
 
-  function pushHistory(id, dateThai, status, message) {
-    state.history.push({ at: clock().toISOString(), jobId: id, date: dateThai, status, message });
+  function pushHistory(slot, id, dateThai, status, message) {
+    const entry = { at: clock().toISOString(), jobId: id, date: dateThai, status, message };
+    if (slot.multi) entry.round = slot.time;
+    state.history.push(entry);
     if (state.history.length > HISTORY_LIMIT) state.history = state.history.slice(-HISTORY_LIMIT);
   }
 
   // Final result of a check (ok / skipped / gave_up). Keeps the step progress and answers already stored.
-  function finish(id, dateThai, status, message, extra = {}) {
-    const previous = state.jobs[id] && state.jobs[id].date === dateThai ? state.jobs[id] : {};
-    state.jobs[id] = { ...previous, ...extra, date: dateThai, status, message, lastAttemptAt: clock().toISOString() };
-    pushHistory(id, dateThai, status, message);
+  function finish(slot, id, dateThai, status, message, extra = {}) {
+    const previous = state.jobs[slot.key] && state.jobs[slot.key].date === dateThai ? state.jobs[slot.key] : {};
+    state.jobs[slot.key] = { ...previous, ...extra, date: dateThai, status, message, lastAttemptAt: clock().toISOString() };
+    pushHistory(slot, id, dateThai, status, message);
     saveState();
   }
 
@@ -78,38 +82,40 @@ function createScheduler({ jobs, readConfig = loadConfig, statePath = DEFAULT_ST
     log.error(message);
   }
 
-  async function runJob(id, job, cfg, jobCfg, now, previous) {
-    running.add(id);
+  async function runJob(id, slot, job, cfg, jobCfg, now, previous) {
+    const key = slot.key;
+    running.add(id); // by job id: two rounds of one job never run at the same time
     const attempts = (previous && previous.date === now.date ? previous.attempts : 0) + 1;
     const startedAt = clock().toISOString();
-    state.jobs[id] = {
+    state.jobs[key] = {
       date: now.date, status: 'running', attempts, startedAt, lastAttemptAt: startedAt,
       message: 'Running', steps: freshSteps(job), data: {}, recipients: [],
     };
     saveState();
 
     // The job reports each step; the page shows it live
-    const report = (key, stepState) => {
-      const current = state.jobs[id];
-      if (!current || !current.steps || !current.steps[key]) return;
-      current.steps[key] = { state: stepState, at: stepState === 'active' ? null : clock().toISOString() };
+    const report = (stepKey, stepState) => {
+      const current = state.jobs[key];
+      if (!current || !current.steps || !current.steps[stepKey]) return;
+      current.steps[stepKey] = { state: stepState, at: stepState === 'active' ? null : clock().toISOString() };
       saveState();
     };
 
     try {
-      const result = await job.run({ jobConfig: jobCfg, allowedDomains: cfg.allowedDomains, dateThai: now.date, report });
-      const steps = { ...state.jobs[id].steps };
-      if (result.status === 'skipped') for (const key of Object.keys(steps)) steps[key] = { state: 'skipped', at: null };
-      finish(id, now.date, result.status, result.message, { steps, data: result.data || {}, recipients: result.recipientResults || [], attempts });
-      log.log(`${result.status === 'ok' ? '✅' : 'ℹ️'} [AUTO JOBS] ${id} ${now.date}: ${result.message}`);
+      const round = slot.multi ? { time: slot.time, index: slot.index, count: slot.count, times: slot.times } : undefined;
+      const result = await job.run({ jobConfig: jobCfg, allowedDomains: cfg.allowedDomains, dateThai: now.date, report, round });
+      const steps = { ...state.jobs[key].steps };
+      if (result.status === 'skipped') for (const stepKey of Object.keys(steps)) steps[stepKey] = { state: 'skipped', at: null };
+      finish(slot, id, now.date, result.status, result.message, { steps, data: result.data || {}, recipients: result.recipientResults || [], attempts });
+      log.log(`${result.status === 'ok' ? '✅' : 'ℹ️'} [AUTO JOBS] ${key} ${now.date}: ${result.message}`);
     } catch (err) {
-      const current = state.jobs[id];
+      const current = state.jobs[key];
       const at = clock().toISOString();
-      for (const [key, step] of Object.entries(current.steps || {})) {
-        if (step.state === 'active') current.steps[key] = { state: 'failed', at };
+      for (const [stepKey, step] of Object.entries(current.steps || {})) {
+        if (step.state === 'active') current.steps[stepKey] = { state: 'failed', at };
       }
-      finish(id, now.date, 'retrying', err.message, { attempts });
-      log.error(`❌ [AUTO JOBS] ${id} ${now.date} attempt ${attempts} failed: ${err.message}`);
+      finish(slot, id, now.date, 'retrying', err.message, { attempts });
+      log.error(`❌ [AUTO JOBS] ${key} ${now.date} attempt ${attempts} failed: ${err.message}`);
     } finally {
       running.delete(id);
     }
@@ -143,41 +149,48 @@ function createScheduler({ jobs, readConfig = loadConfig, statePath = DEFAULT_ST
         if (!job) { warnOnce(`unknown:${id}`, `❌ [AUTO JOBS] config has job "${id}" but no code for it`); continue; }
         if (!jobCfg || jobCfg.enabled === false || running.has(id)) continue;
 
-        let scheduled;
-        try { scheduled = parseTime(jobCfg.time); } catch (err) { warnOnce(`time:${id}`, `❌ [AUTO JOBS] ${id}: ${err.message}`); continue; }
-        if (now.minutes < scheduled) continue;
+        let slots;
+        try { slots = jobSlots(id, jobCfg); } catch (err) { warnOnce(`time:${id}`, `❌ [AUTO JOBS] ${id}: ${err.message}`); continue; }
 
-        let previous = state.jobs[id];
-        const today = previous && previous.date === now.date;
+        for (const slot of slots) {
+          if (!isEnabled()) break;
+          if (running.has(id)) break;
+          const key = slot.key;
+          const scheduled = parseTime(slot.time);
+          if (now.minutes < scheduled) continue;
 
-        // The backend stopped while this job was running (it is not running in this process)
-        if (today && previous.status === 'running') {
-          if (previous.steps && previous.steps.send && previous.steps.send.state === 'done') {
-            // The mail had already gone out: never send it again
-            finish(id, now.date, 'ok', 'Sent, but the backend stopped before the result was saved');
-            log.log(`ℹ️ [AUTO JOBS] ${id} ${now.date}: mail was sent before the backend stopped, not sending again`);
+          let previous = state.jobs[key];
+          const today = previous && previous.date === now.date;
+
+          // The backend stopped while this slot was running (it is not running in this process)
+          if (today && previous.status === 'running') {
+            if (previous.steps && previous.steps.send && previous.steps.send.state === 'done') {
+              // The mail had already gone out: never send it again
+              finish(slot, id, now.date, 'ok', 'Sent, but the backend stopped before the result was saved');
+              log.log(`ℹ️ [AUTO JOBS] ${key} ${now.date}: mail was sent before the backend stopped, not sending again`);
+              continue;
+            }
+            finish(slot, id, now.date, 'retrying', 'Interrupted: the backend stopped while this job was running');
+            previous = state.jobs[key];
+          }
+          if (today && previous.status !== 'retrying') continue; // ok / skipped / gave_up
+
+          const retryEvery = Number(jobCfg.retryEveryMinutes) > 0 ? Number(jobCfg.retryEveryMinutes) : 5;
+          const giveUpAfter = Number(jobCfg.giveUpAfterMinutes) > 0 ? Number(jobCfg.giveUpAfterMinutes) : 120;
+
+          if (now.minutes - scheduled > giveUpAfter) {
+            const attempts = today ? previous.attempts : 0;
+            const message = today
+              ? `Gave up after ${attempts} attempt(s): ${previous.message}`
+              : `Missed: backend was not running within ${giveUpAfter} minutes after ${slot.time}`;
+            finish(slot, id, now.date, 'gave_up', message, { attempts });
+            log.error(`❌ [AUTO JOBS] ${key} ${now.date}: ${message}`);
             continue;
           }
-          finish(id, now.date, 'retrying', 'Interrupted: the backend stopped while this job was running');
-          previous = state.jobs[id];
+
+          if (today && clock().getTime() - Date.parse(previous.lastAttemptAt) < retryEvery * 60 * 1000) continue;
+          await runJob(id, slot, job, cfg, jobCfg, now, previous);
         }
-        if (today && previous.status !== 'retrying') continue; // ok / skipped / gave_up
-
-        const retryEvery = Number(jobCfg.retryEveryMinutes) > 0 ? Number(jobCfg.retryEveryMinutes) : 5;
-        const giveUpAfter = Number(jobCfg.giveUpAfterMinutes) > 0 ? Number(jobCfg.giveUpAfterMinutes) : 120;
-
-        if (now.minutes - scheduled > giveUpAfter) {
-          const attempts = today ? previous.attempts : 0;
-          const message = today
-            ? `Gave up after ${attempts} attempt(s): ${previous.message}`
-            : `Missed: backend was not running within ${giveUpAfter} minutes after ${jobCfg.time}`;
-          finish(id, now.date, 'gave_up', message, { attempts });
-          log.error(`❌ [AUTO JOBS] ${id} ${now.date}: ${message}`);
-          continue;
-        }
-
-        if (today && clock().getTime() - Date.parse(previous.lastAttemptAt) < retryEvery * 60 * 1000) continue;
-        await runJob(id, job, cfg, jobCfg, now, previous);
       }
     } finally {
       ticking = false;

@@ -83,7 +83,7 @@ gemstone-lifecycle-management/
     │       │   │   │   └── ProductionDashboardSkeleton.tsx # Loading skeleton
     │       │   │   ├── materialReadiness/       # Material Readiness (Board, Timeline, Table, line drawer, standard packaging list, Parts tab with packaging stock, skeleton, photo, format helpers)
     │       │   │   ├── subcontractAging/        # Subcontract Aging Report (age cells, Lines and Vendors tables, skeleton, format helpers; config/agingBuckets.ts, types/subcontract.ts)
-    │       │   │   ├── autoJobs/                # Auto Jobs status page (live from the API; sample states only with ?preview=1): AutoJobsDashboard, AutoJobCard, AutoJobRoutineList, MailPreviewDialog (left list of routines), AutoJobsMascotBand (one flat row: Clawd + one-sentence status + Scheduler switch), SchedulerSwitch (Scheduler On/Off switch with confirm), ClawdMascot / clawdPoses (pixel mascot, 8 poses), mascotSpeech (status to pose and sentence), PipelineSteps (one-row animated step line), SilverRateManualRun (Run now buttons + Kitco/database check), AutoJobHistoryTable, AutoJobsSkeleton, autoJobFormat, autoJobs.css; config/autoJobPreview.ts, types/autoJobs.ts, services/autoJobsAPI.ts
+    │       │   │   ├── autoJobs/                # Auto Jobs status page (live from the API; sample states only with ?preview=1): AutoJobsDashboard, AutoJobCard (silver), ApproveDateCard (one row per round + Run now), ApproveDateManualRun, JobRecipients, AutoJobRoutineList, MailPreviewDialog (left list of routines), AutoJobsMascotBand (one flat row: Clawd + one-sentence status + Scheduler switch), SchedulerSwitch (Scheduler On/Off switch with confirm), ClawdMascot / clawdPoses (pixel mascot, 8 poses), mascotSpeech (status to pose and sentence), PipelineSteps (one-row animated step line), SilverRateManualRun (Run now buttons + Kitco/database check), AutoJobHistoryTable, AutoJobsSkeleton, autoJobFormat, autoJobs.css; config/autoJobPreview.ts, types/autoJobs.ts, services/autoJobsAPI.ts
     │       │   │   ├── productionForecast/
     │       │   │   │   ├── ProductionForecastChart.tsx  # ComposedChart for forecast
     │       │   │   │   ├── ProductionForecastDashboard.tsx # Dashboard wrapper
@@ -262,19 +262,23 @@ gemstone-lifecycle-management/
         │   ├── silverPriceService.js  # Silver USD/oz at 08:00 Thailand from Kitco hourly archive (01:00 UTC bar), read-only
         │   ├── silverHistoryService.js # SELECT-only London Fix history (CostDB.dbo.Info_UpMatCurr, last row of each day) for the mail charts
         │   ├── chartImage.js          # Line chart → SVG → PNG (@resvg/resvg-js) for mail images
+        │   ├── approveOrdersService.js # SELECT-only read of approved orders (OrdHD, by CreateDate window) + summary totals for the Approve Date mail
         │   └── silverRateDbService.js # Silver rate save: INSERT Info_UpMatCurr + UPDATE Mat_CllRange in one transaction (ITSP and CLLDBS only, off by default, CLAUDE.md exception 4)
         │
         ├── jobs/                      # ⏰ Auto Jobs (Scheduler switch on the page, default from AUTO_JOBS_ENABLED; one machine only)
-        │   ├── scheduler.js           # Ticks every 30 s (Thai time): run at time, retry, catch up, give up; state in data/auto-jobs-state.json
+        │   ├── scheduler.js           # Ticks every 30 s (Thai time): per job and run time (slot): run, retry, catch up, give up; state in data/auto-jobs-state.json (a job with `times` has one state entry per round)
         │   ├── schedulerSwitch.js     # Scheduler On/Off choice saved in data/auto-jobs-scheduler.json (else AUTO_JOBS_ENABLED)
         │   ├── jobConfig.js           # Loads config/autoJobs.json, validates To/CC/BCC (company domains only)
         │   ├── registry.js            # List of all jobs (add a job here + a block in config/autoJobs.json)
         │   ├── statusView.js          # Builds the Auto Jobs page payload from config + saved state
         │   ├── thaiTime.js            # Thailand time helpers (UTC+7)
+        │   ├── approveDateJob.js      # Approve Date mail, two rounds a day (jobs.approveDate.times): orders approved since the previous round (SELECT only), summary + order table, Preview and Run now
+        │   ├── approveWindow.js       # Pure time windows of the rounds (chained, Sunday skipped, round names)
         │   └── silverRateJob.js       # Silver rate mail 08:00 (Kitco → email; weekends skipped; declares its steps and reports progress; mail + three London Fix charts (1 Week / this month / 1 Year, SELECT only), never writes to a DB)
         │
         ├── scripts/
         │   ├── test-silver-db.js      # Shows the row the silver rate save would write (--lf --usd); --write really saves (ITSP and CLLDBS only)
+        │   ├── test-approve-date.js   # Checks of windows, totals, mail and the two-round scheduler (no mail, no DB write); --db also reads real orders (SELECT only)
         │   └── test-silver-mail.js    # Manual test of silverRateJob: [TEST] mail to config recipients or --to/--cc/--bcc (--dry-run prints, sends nothing; still reads Kitco and SELECTs the chart data)
         │
         └── sql/                        # 🗄️ SP baselines, views, and planned index scripts
