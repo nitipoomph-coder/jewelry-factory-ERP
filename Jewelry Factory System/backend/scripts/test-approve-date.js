@@ -58,7 +58,7 @@ async function main() {
   });
   await check('mail: subject, heading, Total row, one row per customer (largest $ first), customer codes only, no order numbers', () => {
     const mail = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', orders: ORDERS, summary: summarize(ORDERS) });
-    assert.strictEqual(mail.subject, 'FW: SSA_PO_01_Order Approve Daily 10 December 2026');
+    assert.strictEqual(mail.subject, 'SSA_Daily Order Approve 10 December 2026');
     assert(mail.html.includes('ออเดอร์ Approve Date 10 December 2026 (รอบเย็น)'));
     assert(mail.html.includes('>Total<') && mail.html.includes('Silver Weight') && mail.html.includes('7,920.00'));
     assert(mail.html.includes('A003') && mail.html.includes('Quantity'), 'customer rows');

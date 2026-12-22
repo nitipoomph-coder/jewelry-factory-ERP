@@ -27,7 +27,7 @@ const steps = [
 ];
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const SUBJECT_BASE = 'FW: SSA_PO_01_Order Approve Daily';
+const SUBJECT_BASE = 'SSA_Daily Order Approve';
 
 // "2026-12-10" -> "10 December 2026"
 function formatDay(dateThai) {
