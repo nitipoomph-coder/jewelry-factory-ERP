@@ -1,6 +1,8 @@
 {
   "_help": "Notes only, ignored. Copy to autoJobs.json. Backend must be running.",
   "allowedDomains": ["@clljewelry.com"],
+  "_testTo": "Test mails (web test button, test scripts) go ONLY to this address, never to the to / cc / bcc of a job. A script --to= overrides it.",
+  "testTo": "you@clljewelry.com",
   "jobs": {
     "silverRate": {
       "_help": "Late start: still sends within giveUpAfterMinutes (to 10:00).",
@@ -47,6 +49,27 @@
       "cc": [],
       "bcc": [],
       "targets": { "2026-12": 1000000 }
+    },
+    "oldPending": {
+      "_help": "Fridays only (Thai date). One mail per group: open orders (CloseStatus 'N') with these prefixes whose order date is minMonths to maxMonths before the send date (maxMonths null = no upper limit). sales = the exact OrdHD.SalesName values of the group. replyByDays = reply-by date after the send date. A group with no orders gets no mail.",
+      "enabled": false,
+      "fromName": "CLL Old Pending Orders",
+      "time": "08:00",
+      "retryEveryMinutes": 5,
+      "giveUpAfterMinutes": 120,
+      "prefixes": ["BBC", "BBQ"],
+      "minMonths": 3,
+      "maxMonths": 5,
+      "replyByDays": 5,
+      "groups": [
+        {
+          "name": "SalesA",
+          "sales": ["SalesA-Assistant1", "SalesA-Assistant2"],
+          "to": ["name@clljewelry.com"],
+          "cc": [],
+          "bcc": []
+        }
+      ]
     }
   }
 }
