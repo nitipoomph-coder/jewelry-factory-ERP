@@ -4,6 +4,7 @@
  */
 const { thaiClock, parseTime, thaiToEpoch, addDays } = require('./thaiTime');
 const { resolveRecipients, jobSlots } = require('./jobConfig');
+const { isRunDay, nextRunDay, runDaysLabel } = require('./runDays');
 
 const ISO = (ms) => new Date(ms).toISOString();
 
@@ -29,6 +30,7 @@ function buildRoundView({ id, job, jobCfg, slot, allowedDomains, state, schedule
 
   let status;
   if (jobCfg.enabled === false) status = 'disabled';
+  else if (!isRunDay(job, now.date)) status = 'idle'; // not a run day of this job (runDays.js): nothing to wait for today
   else if (st) status = st.status;
   else if (now.minutes < scheduled) status = 'waiting';
   else status = schedulerEnabled && now.minutes - scheduled <= giveUpAfter ? 'waiting' : 'missed';
@@ -36,7 +38,8 @@ function buildRoundView({ id, job, jobCfg, slot, allowedDomains, state, schedule
   const todayRun = thaiToEpoch(now.date, scheduled);
   const tomorrowRun = thaiToEpoch(addDays(now.date, 1), scheduled);
   let nextAt = null;
-  if (status === 'waiting') nextAt = todayRun;
+  if (status === 'idle') nextAt = thaiToEpoch(nextRunDay(job, now.date), scheduled);
+  else if (status === 'waiting') nextAt = todayRun;
   else if (status === 'retrying') nextAt = Math.max(nowMs, Date.parse(st.lastAttemptAt) + retryEvery * 60 * 1000);
   else if (status !== 'disabled' && status !== 'running') nextAt = tomorrowRun;
   if (!schedulerEnabled && status !== 'waiting') nextAt = null; // nothing will run while the scheduler is off
@@ -57,6 +60,7 @@ function buildRoundView({ id, job, jobCfg, slot, allowedDomains, state, schedule
   let message;
   if (status === 'disabled') message = 'Turned off in config/autoJobs.json';
   else if (status === 'missed') message = schedulerEnabled ? 'Not run today' : 'The scheduler is off, nothing is sent';
+  else if (status === 'idle') message = `Runs on ${runDaysLabel(job)} only`;
   else if (status === 'waiting') message = 'Waiting for the scheduled time';
   else message = (st && st.message) || '';
 

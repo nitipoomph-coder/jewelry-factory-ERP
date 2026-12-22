@@ -12,6 +12,7 @@ export const POSE_BY_STATUS: Record<AutoJobTodayStatus, ClawdPose> = {
   gave_up: 'failed',
   disabled: 'sleeping',
   missed: 'confused',
+  idle: 'sleeping',
 };
 
 /** A run that needs attention comes first in the sentence (most urgent first) */
@@ -41,7 +42,7 @@ export interface MascotLine {
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** Every run that will happen today, earliest first. Jobs that are turned off have no run. */
+/** Every run that will happen today, earliest first. Jobs that are turned off, or that do not work today (idle), have no run. */
 export function dayRuns(jobs: AutoJobView[]): DayRun[] {
   return jobs
     .filter(job => job.enabled)
@@ -53,7 +54,7 @@ export function dayRuns(jobs: AutoJobView[]): DayRun[] {
       saves: job.savesToDb,
       nextAt: round.nextAt,
     })))
-    .filter(run => run.status !== 'disabled')
+    .filter(run => run.status !== 'disabled' && run.status !== 'idle')
     .sort((a, b) => a.time.localeCompare(b.time) || a.name.localeCompare(b.name));
 }
 
@@ -76,9 +77,10 @@ export function mascotLine(jobs: AutoJobView[], schedulerEnabled: boolean): Masc
   }
   if (runs.length === 0) {
     const none = jobs.length === 0;
+    const resting = jobs.some(job => job.enabled && job.status === 'idle');
     return {
       pose: none ? 'shrug' : 'sleeping',
-      headline: none ? 'I have no jobs to run. Add one in backend/config/autoJobs.json.' : 'No job is turned on, so I have nothing to send today.',
+      headline: none ? 'I have no jobs to run. Add one in backend/config/autoJobs.json.' : resting ? 'I have nothing to send today. Each job works on its own days.' : 'No job is turned on, so I have nothing to send today.',
       detail: '',
       runs,
     };

@@ -192,12 +192,14 @@ async function main() {
     assert.strictEqual(scheduler.getState().jobs.salesTarget.status, 'ok');
     assert.deepStrictEqual(jobSlots('salesTarget', JOB_CFG).map((x) => x.key), ['salesTarget']);
   });
-  await check('scheduler: Saturday 18:00 is skipped and sends nothing', async () => {
+  await check('scheduler: Saturday 18:00 does not wake the job: no mail, no state change, no history row', async () => {
     reset();
+    const before = JSON.stringify(scheduler.getState());
     at('2026-12-19T11:00:30Z'); await scheduler.tick(); await scheduler.tick();
     assert.strictEqual(calls.send.length, 0);
-    assert.strictEqual(scheduler.getState().jobs.salesTarget.status, 'skipped');
-    assert(scheduler.getState().jobs.salesTarget.message.includes('Not a Friday'));
+    assert.strictEqual(calls.read.length, 0, 'the database is not even read');
+    assert.strictEqual(JSON.stringify(scheduler.getState()), before);
+    assert.strictEqual(scheduler.getState().jobs.salesTarget.date, '2026-12-18', 'still last Friday');
   });
   await check('scheduler: a failed send retries after 5 minutes (next Friday) and then sends once', async () => {
     reset();
@@ -223,13 +225,31 @@ async function main() {
     const none = buildStatus({ config: cfg, configError: null, state: { jobs: {}, history: [] }, jobs: { salesTarget: job }, schedulerEnabled: true, nowMs: Date.parse('2026-12-25T08:00:00Z') });
     assert.strictEqual(none.jobs[0].rounds[0].sales, null);
   });
+  await check('status view: a day that is not a Friday shows "Not today" and the next Friday, never "Waiting"', () => {
+    const empty = { jobs: {}, history: [] };
+    const view = (iso, extra = {}) => buildStatus({ config: cfg, configError: null, state: empty, jobs: { salesTarget: job }, schedulerEnabled: true, nowMs: Date.parse(iso), ...extra }).jobs[0];
+    // Monday 12:00 Thai, Monday 19:00 Thai (after the run time), Saturday 12:00 Thai, Thursday 23:30 Thai
+    for (const iso of ['2026-12-21T05:00:00Z', '2026-12-21T12:00:00Z', '2026-12-19T05:00:00Z', '2026-12-24T16:30:00Z']) {
+      const v = view(iso);
+      assert.strictEqual(v.status, 'idle', iso);
+      assert.strictEqual(v.message, 'Runs on Fridays only');
+      assert.strictEqual(v.nextAt, '2026-12-25T11:00:00.000Z', `${iso}: next run is Friday 18:00 Thai`);
+      assert(v.steps.every((s) => s.state === 'pending'), 'nothing active, nothing skipped');
+    }
+    assert.strictEqual(view('2026-12-24T17:30:00Z').status, 'waiting', 'Friday 00:30 Thai is a Friday: waiting for 18:00');
+    assert.strictEqual(view('2026-12-25T05:00:00Z').status, 'waiting');
+    assert.strictEqual(view('2026-12-25T05:00:00Z').nextAt, '2026-12-25T11:00:00.000Z');
+    assert.strictEqual(view('2026-12-21T05:00:00Z', { schedulerEnabled: false }).nextAt, null, 'scheduler off: no next run to promise');
+    const off = buildStatus({ config: { ...cfg, jobs: { salesTarget: { ...JOB_CFG, enabled: false } } }, configError: null, state: empty, jobs: { salesTarget: job }, schedulerEnabled: true, nowMs: Date.parse('2026-12-21T05:00:00Z') });
+    assert.strictEqual(off.jobs[0].status, 'disabled', 'turned off beats not today');
+  });
 
   if (process.argv.includes('--db')) {
     const day = (process.argv.find((a) => a.startsWith('--day=')) || '').slice(6) || new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
     console.log(`\n--db: reading the real month-to-date up to ${day} (SELECT on dbo.VW_Web_SalesAllOrdersHD only)`);
     const sales = await realReadMonthSales({ dateThai: day });
     console.log(sales);
-    console.log('owner check 1-18 Dec 2026: 817 orders, 1,638,007.77 USD (orders keyed since then can move the total)');
+    console.log('owner check: legacy report 1-22 Dec 2026 = 2,067,218.51 USD (checked on 2026-12-22; orders keyed late can move the total of a past date)');
     process.exit(process.exitCode || 0);
   }
   console.log(`\n${passed} checks passed`);

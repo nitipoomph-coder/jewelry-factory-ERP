@@ -185,6 +185,7 @@ function salesTargetJob(scenario: PreviewScenario, now: number, activeStep: numb
   const shift = lastScheduled(now, 18) - lastScheduled(now);
   const at = lastScheduled(now, 18);
   const times = p.times.map(t => (t == null ? null : t + shift));
+  const idle = scenario === 'weekend'; // a day that is not a Friday: the job is not woken, so no skipped run
   const nextAt = p.status === 'retrying' ? p.nextAt : p.nextAt == null ? null : nextFridayRun(now);
   const messages: Record<PreviewScenario, string> = {
     waiting: 'Waiting for the scheduled time',
@@ -192,11 +193,11 @@ function salesTargetJob(scenario: PreviewScenario, now: number, activeStep: numb
     retrying: 'The database is busy right now. Please try again in a moment.',
     sent: SALES_SENT_MESSAGE,
     gave_up: 'Gave up after 25 attempt(s): Mail server refused the connection',
-    weekend: `Not a Friday (${thaiDate(at)}), no mail`,
+    weekend: 'Runs on Fridays only',
     missed: 'The 18:00 run did not start (backend was off?)',
     off: 'The scheduler is off on this backend',
   };
-  const steps = buildSteps(p.states, times, SALES_STEP_LABELS);
+  const steps = buildSteps(idle ? ['pending', 'pending', 'pending', 'pending'] : p.states, times, SALES_STEP_LABELS);
   const sales = p.status === 'ok' ? salesSample(at) : null;
   const job: AutoJobView = {
     id: 'salesTarget',
@@ -205,7 +206,7 @@ function salesTargetJob(scenario: PreviewScenario, now: number, activeStep: numb
     times: ['18:00'],
     enabled: true,
     savesToDb: false,
-    status: p.status,
+    status: idle ? 'idle' : p.status,
     steps,
     attempts: p.attempts,
     nextAt: nextAt == null ? null : new Date(nextAt).toISOString(),
@@ -223,10 +224,10 @@ function salesHistoryRows(now: number): AutoJobHistoryItem[] {
   const rows: AutoJobHistoryItem[] = [];
   for (let i = 1; i <= 9; i++) {
     const day = base - i * DAY;
-    const friday = new Date(day + THAI_OFFSET).getUTCDay() === 5;
+    if (new Date(day + THAI_OFFSET).getUTCDay() !== 5) continue; // the job is only woken on Fridays, so other days leave no row
     rows.push({
       at: new Date(day + 3000).toISOString(), jobId: 'salesTarget', dateThai: thaiDate(day), round: null,
-      status: friday ? 'ok' : 'skipped', message: friday ? SALES_SENT_MESSAGE : `Not a Friday (${thaiDate(day)}), no mail`,
+      status: 'ok', message: SALES_SENT_MESSAGE,
     });
   }
   return rows;

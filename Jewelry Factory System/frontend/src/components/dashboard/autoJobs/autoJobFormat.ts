@@ -45,6 +45,7 @@ export const TODAY_STATUS_META: Record<AutoJobTodayStatus, StatusMeta> = {
   gave_up: { label: 'Failed', color: 'var(--color-danger-600)' },
   disabled: { label: 'Disabled', color: 'var(--color-text-tertiary)' },
   missed: { label: 'Not run', color: 'var(--color-warning-600)' },
+  idle: { label: 'Not today', color: 'var(--color-text-tertiary)' },
 };
 
 export const HISTORY_STATUS_META: Record<HistoryStatus, StatusMeta> = {

@@ -11,7 +11,8 @@ export interface AutoJobStep {
   at: string | null;
 }
 
-export type AutoJobTodayStatus = 'waiting' | 'running' | 'retrying' | 'ok' | 'skipped' | 'gave_up' | 'disabled' | 'missed';
+/** idle = today is not a run day of the job (it works on some days of the week only, see backend/jobs/runDays.js) */
+export type AutoJobTodayStatus = 'waiting' | 'running' | 'retrying' | 'ok' | 'skipped' | 'gave_up' | 'disabled' | 'missed' | 'idle';
 
 export type RecipientField = 'to' | 'cc' | 'bcc';
 /** accepted/rejected = the mail server's answer for that address. Not a read receipt, not mailbox delivery. */

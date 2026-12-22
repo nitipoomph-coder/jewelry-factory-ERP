@@ -271,6 +271,7 @@ gemstone-lifecycle-management/
         │   ├── registry.js            # List of all jobs (add a job here + a block in config/autoJobs.json)
         │   ├── statusView.js          # Builds the Auto Jobs page payload from config + saved state
         │   ├── thaiTime.js            # Thailand time helpers (UTC+7)
+        │   ├── runDays.js             # Shared run days of a job (`runDays: [5]` = Fridays only): scheduler does not wake it on other days, page shows Not today (see docs/modules/auto-jobs.md)
         │   ├── approveDateJob.js      # Approve Date mail, two rounds a day (jobs.approveDate.times): orders approved since the previous round (SELECT only), summary + order table, Preview and Run now
         │   ├── approveWindow.js       # Calendar helpers of the rounds (weekend, previous working day, round names)
         │   ├── approveLedger.js       # Ledger file of the orders the Approve Date mail already carried (data/approve-date-ledger.json) and the order picking
@@ -280,11 +281,12 @@ gemstone-lifecycle-management/
         ├── utils/
         │
         ├── scripts/
+        │   ├── test-bank-rate.js      # Offline checks of the bank rate parsing; --live asks the API; --plan --lf shows the row (SELECT only)
         │   ├── test-silver-db.js      # Shows the row the silver rate save would write (--lf --usd); --write really saves (ITSP and CLLDBS only)
         │   ├── test-approve-date.js   # Checks of windows, totals, mail and the two-round scheduler (no mail, no DB write); --db also reads real orders (SELECT only)
-        │   ├── test-bank-rate.js      # Offline checks of the bank rate parsing; --live asks the API; --plan --lf shows the row (SELECT only)
         │   ├── test-sales-view.js     # Read-only check of the Sales amount rule: VW_Web_SalesAllOrdersHD vs OrdHD header total, and the customer-summary handler vs the view; exit 1 on failure
         │   ├── test-top-gallery.js    # Read-only check of the Top Item Gallery source: handler totals vs VW_Web_SalesAllOrders, and with all four excludes vs the old VW_Web_SalesDashboard; exit 1 on failure
+        │   ├── test-run-days.js       # Checks of the shared run-days helper (weekday, next run day, label, bad values, status view); no DB, no mail
         │   ├── test-sales-target.js   # Checks of the Sales Target job with stubbed mail and database (no mail, no DB write); --db reads the real month to date (SELECT only)
         │   └── test-silver-mail.js    # Manual test of silverRateJob: [TEST] mail to config recipients or --to/--cc/--bcc (--dry-run prints, sends nothing; still reads Kitco and SELECTs the chart data)
         │

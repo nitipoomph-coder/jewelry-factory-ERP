@@ -23,6 +23,7 @@ export function SalesTargetCard({ job, now, manual }: SalesTargetCardProps) {
   const nextMs = job.nextAt ? Date.parse(job.nextAt) - now : null;
   const sales = job.rounds[0]?.sales ?? null;
   const running = job.status === 'running';
+  const idle = job.status === 'idle'; // not a Friday: no attempts to count and no countdown to a run days away
 
   return (
     <section aria-label={job.label} className="flex flex-col gap-3">
@@ -50,11 +51,11 @@ export function SalesTargetCard({ job, now, manual }: SalesTargetCardProps) {
             <span className="text-[var(--color-text-tertiary)]">{fmtThaiDay(sales.from)} – {fmtThaiDay(sales.to)}</span>
           </>
         )}
-        <span>Attempts today <strong className="text-[var(--color-text-primary)]">{job.attempts}</strong></span>
+        {!idle && <span>Attempts today <strong className="text-[var(--color-text-primary)]">{job.attempts}</strong></span>}
         {job.nextAt && nextMs != null && (
           <span>
             {job.status === 'retrying' ? 'Next attempt' : 'Next run'} <strong className="text-[var(--color-text-primary)]">{fmtThaiDateTime(job.nextAt)}</strong>
-            <span className="text-[var(--color-text-tertiary)]"> · in {fmtCountdown(nextMs)}</span>
+            {!idle && <span className="text-[var(--color-text-tertiary)]"> · in {fmtCountdown(nextMs)}</span>}
           </span>
         )}
         {job.message && (

@@ -12,6 +12,7 @@
  *        restart never sends the same day's mail twice.
  *
  * Every 30 seconds each slot of each enabled job is checked:
+ *   - not one of the job's run days (runDays.js)  -> not woken: no run, no state, no history row
  *   - before its time today                      -> wait
  *   - already ok / skipped / gave up today       -> nothing
  *   - failed earlier today                       -> retry every retryEveryMinutes
@@ -22,6 +23,7 @@ const fs = require('fs');
 const path = require('path');
 const { loadConfig, jobSlots } = require('./jobConfig');
 const { thaiClock, parseTime } = require('./thaiTime');
+const { hasRunDays, isRunDay } = require('./runDays');
 const { isSchedulerEnabled } = require('./schedulerSwitch');
 
 const TICK_MS = 30 * 1000;
@@ -43,6 +45,7 @@ function freshSteps(job) {
 }
 
 function createScheduler({ jobs, readConfig = loadConfig, statePath = DEFAULT_STATE_PATH, clock = () => new Date(), log = console, isEnabled = () => isSchedulerEnabled() }) {
+  for (const [id, job] of Object.entries(jobs)) hasRunDays(job, id); // a bad runDays stops the start-up, not one silent job
   const running = new Set();
   const warned = new Set();
   let timer = null;
@@ -148,6 +151,7 @@ function createScheduler({ jobs, readConfig = loadConfig, statePath = DEFAULT_ST
         const job = jobs[id];
         if (!job) { warnOnce(`unknown:${id}`, `❌ [AUTO JOBS] config has job "${id}" but no code for it`); continue; }
         if (!jobCfg || jobCfg.enabled === false || running.has(id)) continue;
+        if (!isRunDay(job, now.date)) continue; // a job with runDays (Fridays only, ...) is not woken on the other days
 
         let slots;
         try { slots = jobSlots(id, jobCfg); } catch (err) { warnOnce(`time:${id}`, `❌ [AUTO JOBS] ${id}: ${err.message}`); continue; }

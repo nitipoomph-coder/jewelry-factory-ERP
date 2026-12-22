@@ -76,7 +76,29 @@ The top band of the page has a Scheduler On/Off switch (admin only). A click ask
 2. List it in `backend/jobs/registry.js`.
 3. Add its block (`enabled`, `time` or `times` for several runs a day, `to`, `cc`, `bcc`, retry settings) to `backend/config/autoJobs.json` and to the example file.
 4. Show its steps in the page by declaring them in the job module (the page reads them from the status API).
-5. Write `docs/modules/auto-jobs-<name>.md` for the job, add a row to the Jobs table above, and update `docs/api/endpoints.md`.
+5. If the job works on some days of the week only, add `runDays` to the job module (see "Run days" below). Without it the job works every day.
+6. Write `docs/modules/auto-jobs-<name>.md` for the job, add a row to the Jobs table above, and update `docs/api/endpoints.md`.
+
+## Run days (a job that works on some days only)
+
+One shared helper, `backend/jobs/runDays.js`, so no job needs its own "is it my day" code in the scheduler or the page.
+
+In the job module, next to `id`, `label`, `steps` and `run`:
+
+```js
+module.exports = { id, label, steps, runDays: [5], run };   // Fridays only
+// runDays: [1, 2, 3, 4, 5]   Monday to Friday
+// runDays: [1, 4]            Monday and Thursday
+// runDaysLabel: 'working days'   optional words for the page; default is made from runDays ("Fridays")
+```
+
+- Day numbers follow the Thai calendar date: 0 = Sunday, 1 = Monday, ... 5 = Friday, 6 = Saturday. The machine time zone is never used.
+- On a day that is not in `runDays`: the scheduler does not wake the job (no run, no saved state, no history row, no database read) and the page shows **Not today** (status `idle`) with the message "Runs on Fridays only" and the next run on the next run day. No Waiting, no countdown, no attempts, and the mascot band does not count it in "Today I send N mail".
+- On a run day everything is as before (Waiting, Running, Sent, retries, give up).
+- A job without `runDays` works every day. A bad `runDays` (not a list of numbers 0-6) stops the backend at start-up with a clear message, so a typo cannot make a silent job.
+- The job should still keep a guard inside `run()` for a scheduled call on a wrong day (as `salesTargetJob.js` does). Run now and the test mail work on any day.
+- Needs no frontend change: the page already knows the status `idle`.
+- Checks: `node scripts/test-run-days.js`. Only `salesTarget` uses it today (`runDays: [5]`). Silver Rate and Approve Date still skip weekends inside their own `run()` (shown as Skipped); they can move to `runDays: [1, 2, 3, 4, 5]` later, which would show Not today on Saturday and Sunday instead.
 
 ## Files (shared)
 
@@ -91,6 +113,7 @@ Files of one job are in that job's doc.
 | `frontend/src/components/dashboard/autoJobs/JobRecipients.tsx` | Recipient summary and list shared by the job cards |
 | `backend/jobs/jobConfig.js` | Loads and checks `config/autoJobs.json` and recipients |
 | `backend/jobs/thaiTime.js` | Thai time helpers |
+| `backend/jobs/runDays.js` | Run days of a job (`runDays: [5]`): which days it works, next run day, label (used by `scheduler.js` and `statusView.js`) |
 | `backend/jobs/statusView.js` | Builds the status for the page |
 | `backend/services/mailService.js` | SMTP sending (legacy TLS opt-in, certificate pin) |
 | `backend/routes/autoJobs.js` | `GET /api/admin/auto-jobs/status`, `POST /api/admin/auto-jobs/scheduler`, `POST /api/admin/auto-jobs/:id/test`, `POST /api/admin/auto-jobs/:id/run`, `GET /api/admin/auto-jobs/:id/peek`, `GET /api/admin/auto-jobs/:id/preview` (admin only) |

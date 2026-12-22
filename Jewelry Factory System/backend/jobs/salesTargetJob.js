@@ -6,7 +6,7 @@
  * date, read from dbo.VW_Web_SalesAllOrdersHD, see services/salesTargetService.js), Amount to achieve Target (Target minus Achieved, never below
  * zero) and % to Target (Achieved / Target, whole percent, the real number even above 100).
  * Data boundary: database SELECT on one view only + email. This job never writes to the database. No customers appear in this mail.
- * Rules: the scheduled run sends on Fridays only (Thai date; a holiday Friday still sends). A month without a valid target is skipped (no mail).
+ * Rules: the scheduled run sends on Fridays only (runDays: [5], see jobs/runDays.js: the scheduler does not wake it on other days; a holiday Friday still sends). A month without a valid target is skipped (no mail).
  * A manual send (Run now) and the test mail work on any day, with the month-to-date of that day.
  */
 const { sendMail } = require('../services/mailService');
@@ -210,4 +210,4 @@ async function preview() {
   return { subject: email.subject, html, nowThai: now.hhmm, chartCount: 0 };
 }
 
-module.exports = { id, label, steps, run, buildEmail, peek, preview, isFriday, formatDay, formatPeriod, SUBJECT_PREFIX };
+module.exports = { id, label, steps, runDays: [FRIDAY], run, buildEmail, peek, preview, isFriday, formatDay, formatPeriod, SUBJECT_PREFIX };
