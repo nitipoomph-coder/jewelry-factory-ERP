@@ -70,7 +70,8 @@ function isExcluded(orderNo, prefixes) {
   return (prefixes || []).some((p) => no.startsWith(p));
 }
 
-// One row per customer, in order of customer code. `count` counts every order (as Total Order does); an excluded-prefix order (BBT) adds
+// One row per customer, largest Amount $ first (decided 2026-12-22); customers with no $ order follow, largest Amount EUR first,
+// then customers where nothing was counted (all BBT); a tie goes by customer code A-Z. `count` counts every order (as Total Order does); an excluded-prefix order (BBT) adds
 // nothing else; a qty-excluded order (BBP) adds amount and silver but no pieces. counted / qtyN / usdN / eurN tell a real 0 from "nothing counted".
 function groupByCustomer(orders, prefixes, qtyPrefixes) {
   const groups = new Map();
@@ -84,7 +85,13 @@ function groupByCustomer(orders, prefixes, qtyPrefixes) {
     if (o.currency === 'EUR') { g.eur += o.amountOrder || 0; g.eurN += 1; } else { g.usd += o.amountUsd || 0; g.usdN += 1; }
     g.silverG += o.silverG || 0;
   }
-  return [...groups.values()].sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+  const cents = (x) => Math.round(x * 100);
+  const tier = (g) => (g.usdN ? 0 : g.eurN ? 1 : 2);
+  return [...groups.values()].sort((a, b) => (
+    tier(a) - tier(b)
+    || (tier(a) === 0 ? cents(b.usd) - cents(a.usd) : tier(a) === 1 ? cents(b.eur) - cents(a.eur) : 0)
+    || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0)
+  ));
 }
 
 const hasEur = (summary) => (summary.eurOrders || 0) > 0 || (summary.eur || 0) > 0;
@@ -94,27 +101,36 @@ const hasEur = (summary) => (summary.eurOrders || 0) > 0 || (summary.eur || 0) >
 // A EUR-only customer leaves the $ cell blank, a USD-only customer leaves the EUR cell blank.
 function customerCells(g) {
   return [
-    { name: 'Total Order', value: whole(g.count), unit: 'Order' },
-    g.qtyN ? { name: 'Total Quantity', value: whole(g.qty), unit: 'PCS' } : null,
+    { name: 'Total Order', value: whole(g.count) },
+    g.qtyN ? { name: 'Total Quantity', value: whole(g.qty) } : null,
     g.usdN ? { name: 'Total Amount', value: money(g.usd), prefix: '$' } : null,
     g.eurN ? { name: 'Total Amount', value: money(g.eur), prefix: '€' } : null,
     g.counted ? { name: 'Total Silver Weight (g)', value: money(g.silverG) } : null,
   ];
 }
 
-const COL_FIRST = '13%';
-const COL_REST = '17.4%';
+// The table is a fixed 710px wide (not the whole window), left aligned (decided 2026-12-22). Column widths: customer, Order and Quantity (narrow, centered), then Amount $, Amount EUR, Silver
+const TABLE_WIDTH = 710;
+const COLS = [90, 70, 100, 150, 150, 150];
 
-function headerCell(text, align, first) {
-  return `<td width="${first ? COL_FIRST : COL_REST}" align="${align}" style="padding:10px 14px;background:${HEADROW};border-bottom:1px solid ${LINE};${first ? '' : `border-left:1px solid ${LINE};`}font-size:14px;font-weight:bold;color:${INK};text-align:${align};white-space:nowrap;">${text}</td>`;
+function headerCell(text, align, col) {
+  const first = col === 0;
+  return `<td width="${COLS[col]}" align="${align}" style="padding:10px 14px;background:${HEADROW};border-bottom:1px solid ${LINE};${first ? '' : `border-left:1px solid ${LINE};`}font-size:14px;font-weight:bold;color:${INK};text-align:${align};white-space:nowrap;">${text}</td>`;
 }
 
-// A value: number blue and bold, the unit plain after it (Order, PCS), the currency sign plain before it ($, € in front, decided 2026-12-22). Silver has no sign, its (g) is in the column heading. big = the Total row
+// A value: number blue and bold. Order, Quantity and Silver show the number only (the column heading says what it is; the words Order and PCS were removed 2026-12-22).
+// The currency sign ($, €) sits at the left edge of the cell and the number at the right edge, so the signs line up in a column (decided 2026-12-22):
+// a small inner table with two cells, which Outlook draws correctly. big = the Total row
 const shown = (c) => [c.prefix, c.value, c.unit].filter(Boolean).join(' ');
-function valueCell(c, big) {
-  const base = `padding:${big ? '14px' : '10px'} 14px;border-bottom:${big ? `2px solid ${LINE}` : `1px solid ${ROWLINE}`};${big ? `background:${HEAD};` : ''}text-align:right;white-space:nowrap;border-left:1px solid ${LINE};`;
-  if (!c) return `<td align="right" style="${base}">&nbsp;</td>`;
-  return `<td align="right" style="${base}font-size:${big ? 16 : 15}px;color:${INK};">${c.prefix ? `${c.prefix} ` : ''}<span style="font-size:${big ? 20 : 15}px;font-weight:bold;color:${VALUE};">${c.value}</span>${c.unit ? ` ${c.unit}` : ''}</td>`;
+function valueCell(c, big, align = 'right') {
+  const base = `padding:${big ? '14px' : '10px'} 14px;border-bottom:${big ? `2px solid ${LINE}` : `1px solid ${ROWLINE}`};${big ? `background:${HEAD};` : ''}text-align:${align};white-space:nowrap;border-left:1px solid ${LINE};`;
+  if (!c) return `<td align="${align}" style="${base}">&nbsp;</td>`;
+  const num = `<span style="font-size:${big ? 20 : 15}px;font-weight:bold;color:${VALUE};">${c.value}</span>${c.unit ? ` ${c.unit}` : ''}`;
+  if (c.prefix) {
+    const sign = `font-size:${big ? 16 : 15}px;color:${INK};white-space:nowrap;padding:0;`;
+    return `<td align="right" style="${base}font-size:${big ? 16 : 15}px;color:${INK};"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr><td align="left" style="${sign}text-align:left;">${c.prefix}</td><td align="right" style="${sign}text-align:right;">${num}</td></tr></table></td>`;
+  }
+  return `<td align="${align}" style="${base}font-size:${big ? 16 : 15}px;color:${INK};">${num}</td>`;
 }
 
 function labelCell(text, big) {
@@ -135,8 +151,8 @@ function buildEmail({ dateThai, roundLabel, roundTime, orders, summary }, { test
   const prefixes = summary.excludedPrefixes || [];
   const qtyPrefixes = summary.qtyExcludedPrefixes || [];
   const summaryRows = [
-    ['Total Order :', whole(summary.orders), 'Order'],
-    ['Total Quantity :', whole(summary.qty), 'PCS'],
+    ['Total Order :', whole(summary.orders), ''],
+    ['Total Quantity :', whole(summary.qty), ''],
     ['Total Amount :', money(summary.usd), '', '$'],
     ['Total Amount :', money(summary.eur), '', '€'],
     ['Total Silver Weight (g) :', money(summary.silverG || 0), ''],
@@ -148,14 +164,15 @@ function buildEmail({ dateThai, roundLabel, roundTime, orders, summary }, { test
   const middle = empty
     ? [`<tr><td colspan="6" align="center" style="padding:34px 16px 30px 16px;text-align:center;"><div style="font-size:32px;font-weight:bold;line-height:1.3;color:${ALERT};">${noOrdersLine}</div><div style="padding-top:8px;font-size:22px;font-weight:bold;color:${INK};">${noOrdersThai}</div></td></tr>`]
     : [
-      `<tr>${headerCell('&nbsp;', 'left', true)}${headerCell('Order', 'right')}${headerCell('Quantity', 'right')}${headerCell('Amount $', 'right')}${headerCell('Amount €', 'right')}${headerCell('Silver Weight (g)', 'right')}</tr>`,
-      `<tr>${labelCell('Total', true)}${summaryRows.map(([, value, unit, prefix]) => valueCell({ value, unit, prefix }, true)).join('')}</tr>`,
-      ...groups.map((g) => `<tr>${labelCell(g.code, false)}${customerCells(g).map((c) => valueCell(c, false)).join('')}</tr>`),
+      `<tr>${headerCell('&nbsp;', 'left', 0)}${headerCell('Order', 'center', 1)}${headerCell('Quantity', 'center', 2)}${headerCell('Amount $', 'right', 3)}${headerCell('Amount €', 'right', 4)}${headerCell('Silver Weight (g)', 'right', 5)}</tr>`,
+      `<tr>${labelCell('Total', true)}${summaryRows.map(([, value, unit, prefix], i) => valueCell({ value, unit, prefix }, true, i <= 1 ? 'center' : 'right')).join('')}</tr>`,
+      ...groups.map((g) => `<tr>${labelCell(g.code, false)}${customerCells(g).map((c, i) => valueCell(c, false, i <= 1 ? 'center' : 'right')).join('')}</tr>`),
     ];
 
   const html = [
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="border-collapse:collapse;background:#ffffff;"><tr><td align="left" style="padding:16px;${FONT}color:#1f2933;">`,
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;border:1px solid ${LINE};">`,
+    `<table role="presentation" width="${TABLE_WIDTH}" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;table-layout:fixed;width:${TABLE_WIDTH}px;border:1px solid ${LINE};">`,
+    `<colgroup>${COLS.map((w) => `<col width="${w}" />`).join('')}</colgroup>`,
     `<tr><td colspan="6" bgcolor="${NAVY}" style="padding:14px 16px;background:${NAVY};font-size:20px;font-weight:bold;line-height:1.3;color:#ffffff;">${esc(heading)}</td></tr>`,
     ...middle,
     '</table>',
