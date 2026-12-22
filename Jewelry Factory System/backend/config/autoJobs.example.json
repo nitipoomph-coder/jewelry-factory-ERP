@@ -24,9 +24,9 @@
       }
     },
     "approveDate": {
-      "_help": "Takes every order Sales approved that no mail has carried yet (ledger file data/approve-date-ledger.json). Set the times a few minutes after Sales usually finishes (12:20 and 18:30). skipSalesApprovers = one-click approvers whose orders are left out. Late start: still sends within giveUpAfterMinutes. No new orders = a short notice mail (sendWhenEmpty false turns it off). Monday to Friday only.",
+      "_help": "Takes every order Sales approved that no mail has carried yet (ledger file data/approve-date-ledger.json). Round times 12:00 and 18:00 (decided 2026-12-22 with the person who made the legacy mail; an order approved later goes out in the next round). skipSalesApprovers = one-click approvers whose orders are left out. Late start: still sends within giveUpAfterMinutes. No new orders = a short notice mail (sendWhenEmpty false turns it off). Monday to Friday only.",
       "enabled": false,
-      "times": ["12:20", "18:30"],
+      "times": ["12:00", "18:00"],
       "retryEveryMinutes": 5,
       "giveUpAfterMinutes": 120,
       "to": ["name@clljewelry.com"],
