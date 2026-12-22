@@ -828,3 +828,21 @@ The owner created `VW_Web_SalesAllOrdersHD` (one row per order, header total, ca
 ### Prevention & Lessons Learned:
 1. Compare a new number with the legacy screen over a whole year and per customer, not one month, before saying it matches.
 2. When two totals should be equal, find the one order that differs (here a cancelled order and orders whose header and lines disagree) instead of accepting a small gap.
+
+## Issue: Approve Date mail missed most orders (noon mail held 1 order, the legacy mail 55)
+**Date:** 2026-12-18
+**Component:** `services/approveOrdersService.js`, `jobs/approveDateJob.js`, `jobs/approveLedger.js`
+
+### Symptoms:
+The 12:00 mail of 18 Dec 2026 carried 1 order (36 pcs, $183.60). The legacy hand-made mail "SSA_PO_01_Order Approve Daily" sent at 12:04 carried 55 orders (25,359 pcs, $174,602.16, 3,850.69 g). The 55 orders were in the database with `ProAppvStatus = 'Y'` and `OrdHD.CreateDate` 13:01:11, an hour after the legacy mail was sent. Earlier, the 22 orders the manager approved on 15 Dec evening had `CreateDate` 16 Dec 08:43.
+
+### Root Cause:
+The job picked orders by `OrdHD.ProAppvStatus = 'Y'` and a time window on `OrdHD.CreateDate`. Both are the wrong clock. The legacy mail is made right after Sales finishes approving (`PCCAudit` type `SAP`, 11:51-12:02) and before the manager approves (type `MAP`, 13:01-13:02, the moment the order is copied into `OrdHD` and `CreateDate` is written); Production approves later still. `CreateDate` is also rewritten when a batch is approved again (an ADMINISTRATOR approved 22 orders a second time on 16 Dec 08:43), so an order can land in the wrong day.
+
+### Fix:
+Orders are read from `OrdRecHD` (`SalesAppvStatus = 'Y'`, `SalesAppvDate` from the previous working day) and a small ledger file (`data/approve-date-ledger.json`) remembers the order numbers already mailed, so every order goes out once and an order that missed a round goes out in the next. Orders whose Sales approver is Sales Assistant or ADMINISTRATOR (BBI/BBD one-click orders, all three steps within a second) are left out like the legacy mail. Checked with SELECT only against the legacy mails of 10, 15, 16, 17 and 18 Dec 2026 (orders, pieces, dollars and silver weight exact; this also explained the old 9.35 g silver gap of 16 Dec).
+
+### Prevention & Lessons Learned:
+1. Find out WHEN the old process runs in its own workflow (here the audit table `PCCAudit` has every approval with its time) before choosing a time window.
+2. A time stamp written by the legacy program (`CreateDate`) can be rewritten; do not use it to decide which batch an order belongs to. Remember what was sent instead.
+3. When a new rule is claimed to match, compare it over several days, orders AND amounts AND weight, and look at the orders that differ.

@@ -1,17 +1,18 @@
 /**
- * Checks of the Approve Date job and the two-round scheduler (no mail is sent, nothing is written to the database).
+ * Checks of the Approve Date job, its ledger and the two-round scheduler (no mail is sent, nothing is written to the database).
  *
  *   node scripts/test-approve-date.js            logic checks only (no database, no network)
- *   node scripts/test-approve-date.js --db       also reads the real orders (SELECT only) and prints a dry run
- *                                                  --day=YYYY-MM-DD  --time=HH:MM   (default: now) to look at an older window
+ *   node scripts/test-approve-date.js --db       also reads the real orders (SELECT only) and prints what the next mail would hold
+ *                                                  --since=YYYY-MM-DD   every order Sales approved since that day (the ledger is not used)
  */
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { roundWindow, openWindow, roundName, previousWorkingDay } = require('../jobs/approveWindow');
+const { roundName, previousWorkingDay, isWeekend } = require('../jobs/approveWindow');
+const ledgerLib = require('../jobs/approveLedger');
 const { jobSlots } = require('../jobs/jobConfig');
-const { summarize } = require('../services/approveOrdersService');
+const { summarize, queueFromRows } = require('../services/approveOrdersService');
 const { buildEmail, clock12 } = require('../jobs/approveDateJob');
 const { senderWithName } = require('../services/mailService');
 const { createScheduler } = require('../jobs/scheduler');
@@ -30,18 +31,10 @@ const ORDERS = [
 ];
 
 async function main() {
-  await check('round windows chain without gaps', () => {
-    const times = ['12:00', '18:00'];
-    assert.deepStrictEqual(roundWindow('2026-12-10', times, 0), { from: '2026-12-09 18:00:00', to: '2026-12-10 12:00:00' });
-    assert.deepStrictEqual(roundWindow('2026-12-10', times, 1), { from: '2026-12-10 12:00:00', to: '2026-12-10 18:00:00' });
-  });
-  await check('Monday starts at Saturday (Sunday has no approvals)', () => {
-    assert.strictEqual(previousWorkingDay('2026-12-14'), '2026-12-12'); // 14 Dec 2026 is a Monday
-    assert.strictEqual(roundWindow('2026-12-14', ['12:00', '18:00'], 0).from, '2026-12-12 18:00:00');
-  });
-  await check('open window runs from the last round time to now', () => {
-    assert.deepStrictEqual(openWindow('2026-12-10', 13 * 60 + 5, ['12:00', '18:00'], 9), { from: '2026-12-10 12:00:00', to: '2026-12-10 13:05:09' });
-    assert.strictEqual(openWindow('2026-12-10', 9 * 60, ['12:00', '18:00']).from, '2026-12-09 18:00:00');
+  await check('Monday looks back to Friday (Saturday and Sunday have no round)', () => {
+    assert.strictEqual(previousWorkingDay('2026-12-21'), '2026-12-18'); // 21 Dec 2026 is a Monday
+    assert.strictEqual(previousWorkingDay('2026-12-10'), '2026-12-09');
+    assert(isWeekend('2026-12-19') && isWeekend('2026-12-20') && !isWeekend('2026-12-18') && !isWeekend('2026-12-21'));
   });
   await check('round names', () => {
     assert.strictEqual(roundName('12:00'), 'รอบเช้า');
@@ -63,18 +56,21 @@ async function main() {
     assert.strictEqual(s.leftOutOfQty, 1);
     assert.strictEqual(summarize(ORDERS, ['BBT'], []).qty, 360, 'without the BBP rule the 210 pieces count');
   });
-  await check('mail: subject, heading, summary, table, customer codes only', () => {
+  await check('mail: subject, heading, Total row, one row per customer (A-Z), customer codes only, no order numbers', () => {
     const mail = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', orders: ORDERS, summary: summarize(ORDERS) });
     assert.strictEqual(mail.subject, 'FW: SSA_PO_01_Order Approve Daily 10 December 2026');
     assert(mail.html.includes('ออเดอร์ Approve Date 10 December 2026 (รอบเย็น)'));
-    assert(mail.html.includes('Total Order') && mail.html.includes('BBC2619536') && mail.html.includes('7,920.00'));
-    assert(mail.html.includes('A003') && mail.html.includes('Total Quantity') && mail.html.includes('BBT2600002'), 'customer bands, excluded order listed');
-    assert(!mail.html.includes('†') && !mail.html.includes('BBT2600002 *') && mail.text.includes('Left out of quantity only (prefix BBP)'), 'no marks after order numbers, BBP explained in the note');
-    assert(mail.text.includes('A003  Total Order 1 Order, Total Quantity 100 PCS, Total Amount 7,920.00 $, Total Silver Weight 811.90 g'), 'customer line: units after the numbers, silver weight per customer');
-    assert(mail.text.includes('BBT2600002 / 364.00 $') && mail.text.includes('BBQ2600001 / 1,000.00 €') && !mail.text.includes('1,100.50'), 'every order amount in its own currency, never converted, sign after the number');
-    const two = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', orders: [ORDERS[0], { ...ORDERS[0], orderNo: 'BBC2619537' }], summary: summarize(ORDERS.slice(0, 1)) });
-    assert.strictEqual(two.html.split('border-right:1px solid #e6ebf2;').length - 1, 2, 'a line after each of the two filled order cells (also the last one), empty cells stay blank');
-    assert(mail.html.includes('Total Silver Weight') && mail.html.includes('831.95') && mail.text.includes('Total Silver Weight : 831.95 g'));
+    assert(mail.html.includes('>Total<') && mail.html.includes('Silver Weight') && mail.html.includes('7,920.00'));
+    assert(mail.html.includes('A003') && mail.html.includes('Quantity'), 'customer rows');
+    assert(!/BB[A-Z]\d{7}/.test(mail.html + mail.text), 'no order numbers in the mail (removed 2026-12-22)');
+    const codes = [...mail.html.matchAll(/font-size:16px;font-weight:bold;color:#1f3864;">([A-Z]\d{3})</g)].map((m) => m[1]);
+    assert.deepStrictEqual(codes, ['A003', 'N044', 'N080', 'Q037'], 'customers sorted by code');
+    assert(!mail.html.includes('†') && !mail.html.includes('BBT2600002 *') && !/Left out|leave out|leaves out/.test(mail.html + mail.text), 'no marks after order numbers, no note about the left-out prefixes (removed 2026-12-22)');
+    assert(mail.text.includes('A003  Total Order 1 Order, Total Quantity 100 PCS, Total Amount $ 7,920.00, Total Silver Weight (g) 811.90'), 'customer line: currency sign before the number, silver (g) in the label, per customer');
+    assert(!mail.text.includes('1,100.50'), 'a EUR amount is never converted');
+    assert(mail.text.split('\n').includes('Q037  Total Order 1 Order'), 'BBT-only customer: counted as an order, blank cells (no dash, not 0.00) for what is left out');
+    assert(mail.text.includes('N044  Total Order 1 Order, Total Amount $ 0.00, Total Silver Weight (g) 0.00'), 'BBP-only customer: no pieces counted (blank), amount and silver still count');
+    assert(mail.html.includes('Silver Weight') && mail.html.includes('831.95') && mail.text.includes('Total Silver Weight (g) : 831.95') && mail.html.includes('Silver Weight (g)'));
     assert(!/<script|<style|<img/i.test(mail.html), 'table layout and inline styles only');
     const timed = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', roundTime: '18:00', orders: ORDERS, summary: summarize(ORDERS) });
     assert(timed.html.includes('(รอบเย็น 06:00 PM)'), 'round time in the heading, 12-hour clock');
@@ -83,20 +79,147 @@ async function main() {
     assert.strictEqual(clock12('13:10'), '01:10 PM');
     assert(buildEmail({ dateThai: '2026-12-10', roundLabel: 'x', orders: [], summary: summarize([]) }, { test: true }).subject.startsWith('[TEST] '));
   });
+  await check('mail: no orders = heading + one big red line, no zero strip, Outlook-safe table', () => {
+    const e = buildEmail({ dateThai: '2026-12-22', roundLabel: 'รอบเช้า', roundTime: '12:20', orders: [], summary: summarize([]) });
+    assert(e.html.includes('ออเดอร์ Approve Date 22 December 2026 (รอบเช้า 12:20 PM)'));
+    assert(e.html.includes('font-size:32px;font-weight:bold') && e.html.includes('No orders received'));
+    assert(e.html.includes('ไม่มีออเดอร์เข้า') && !e.html.includes('ตรวจรอบ'), 'Thai line under the English one, no grey explanation');
+    assert(!e.html.includes('Silver Weight') && !e.html.includes('>Total<') && !/<script|<style|<img/i.test(e.html));
+    assert(e.text.includes('No orders received') && !e.text.includes('Total Order'));
+  });
 
   await check('mail: EUR amount is separate from the dollars, customer line shows it only with a EUR order', () => {
     const mail = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', orders: ORDERS, summary: summarize(ORDERS) });
-    assert(mail.text.includes('Total Amount : 1,000.00 €') && mail.text.includes('Total Amount : 7,920.00 $'), 'strip has both cells');
-    assert(mail.html.includes('width="20%"'), 'five cells in the strip');
-    assert(mail.text.includes('N080  Total Order 1 Order, Total Quantity 50 PCS, Total Amount 1,000.00 €, Total Silver Weight 20.05 g'), 'EUR-only customer: only the EUR amount, no 0.00 $');
+    assert(mail.text.includes('Total Amount : € 1,000.00') && mail.text.includes('Total Amount : $ 7,920.00'), 'strip has both cells');
+    assert(mail.html.includes('Amount $') && mail.html.includes('Amount €'), 'both amount columns are in the table');
+    assert(mail.text.includes('N080  Total Order 1 Order, Total Quantity 50 PCS, Total Amount € 1,000.00, Total Silver Weight (g) 20.05'), 'EUR-only customer: only the EUR amount, no 0.00 $');
     const mixed = [...ORDERS, { orderNo: 'BBC2600009', customer: 'N080', currency: 'USD', qty: 5, amountOrder: 200, amountUsd: 200, silverG: 1, createdAt: '' }];
     const m = buildEmail({ dateThai: '2026-12-10', roundLabel: 'x', orders: mixed, summary: summarize(mixed) });
-    assert(m.text.includes('N080  Total Order 2 Order, Total Quantity 55 PCS, Total Amount 200.00 $, Total Amount 1,000.00 €, Total Silver Weight 21.05 g'), 'mixed customer: $ then €');
+    assert(m.text.includes('N080  Total Order 2 Order, Total Quantity 55 PCS, Total Amount $ 200.00, Total Amount € 1,000.00, Total Silver Weight (g) 21.05'), 'mixed customer: $ then €');
     const none = buildEmail({ dateThai: '2026-12-10', roundLabel: 'x', orders: [ORDERS[0]], summary: summarize([ORDERS[0]]) });
-    assert(none.text.includes('Total Amount : 0.00 €') && none.html.includes('width="20%"'), 'no EUR order: the strip still has the EUR cell, 0.00');
+    assert(none.text.includes('Total Amount : € 0.00') && none.html.includes('€ <span') && none.html.includes('0.00</span></td>'), 'no EUR order: the Total row still has the EUR cell, 0.00');
     assert(!none.text.includes('N080') && none.text.split('€').length - 1 === 1, 'no EUR order: customer lines carry no €');
   });
 
+  const row = (no, by, extra = {}) => ({ OrdNo: no, CustCode: 'A003', CurrCode: 'USD', SumOrdQty: 10, SumOrdAmnt: 100, SumOrdExchAmnt: 100, SalesAppvBy: by, ...extra });
+  await check('selection: Sales Assistant and ADMINISTRATOR orders are left out, one row per order number, sorted', () => {
+    const q = queueFromRows([row('BBC2', 'Beau'), row('BBI1', 'Sales Assistant'), row('BBC1', 'Neng'), row('BBC2', 'Beau'), row('BBQ9', 'administrator'), row('BBC3', ' Fah ')]);
+    assert.deepStrictEqual(q.orders.map((o) => o.orderNo), ['BBC1', 'BBC2', 'BBC3']);
+    assert.strictEqual(q.skipped, 2);
+    assert.strictEqual(queueFromRows([row('BBI1', 'Sales Assistant')], []).orders.length, 1, 'an empty skip list keeps every order');
+    assert.deepStrictEqual(queueFromRows([row('BBC1', 'Beau', { CurrCode: ' eur ', SumOrdQty: '5', SumOrdAmnt: '1000', SumOrdExchAmnt: '1100.5' })]).orders[0],
+      { orderNo: 'BBC1', customer: 'A003', currency: 'EUR', qty: 5, amountOrder: 1000, amountUsd: 1100.5, silverG: 0 });
+  });
+  await check('ledger: since = previous working day, never before the ledger started', () => {
+    assert.strictEqual(ledgerLib.sinceDate('2026-12-18', { startedOn: null, mailed: {} }), '2026-12-18', 'no ledger yet: today only');
+    assert.strictEqual(ledgerLib.sinceDate('2026-12-18', { startedOn: '2026-12-18', mailed: {} }), '2026-12-18');
+    assert.strictEqual(ledgerLib.sinceDate('2026-12-19', { startedOn: '2026-12-18', mailed: {} }), '2026-12-18', 'next day looks back to the day before');
+    assert.strictEqual(ledgerLib.sinceDate('2026-12-14', { startedOn: '2026-12-01', mailed: {} }), '2026-12-11', 'Monday looks back to Friday');
+  });
+  await check('ledger: a round takes only orders not mailed yet; a re-stamped or late order is never lost or repeated', () => {
+    let ledger = { startedOn: '2026-12-18', mailed: {} };
+    const noon = [{ orderNo: 'BBC1' }, { orderNo: 'BBC2' }];
+    assert.deepStrictEqual(ledgerLib.pickNew(noon, ledger).map((o) => o.orderNo), ['BBC1', 'BBC2']);
+    ledger = ledgerLib.markMailed(ledger, ['BBC1', 'BBC2'], '2026-12-18');
+    const evening = [{ orderNo: 'BBC1' }, { orderNo: 'BBC2' }, { orderNo: 'BBC3' }]; // BBC1 was approved again, its CreateDate changed: no effect
+    assert.deepStrictEqual(ledgerLib.pickNew(evening, ledger).map((o) => o.orderNo), ['BBC3']);
+    assert.deepStrictEqual(ledgerLib.pickNew([{ orderNo: 'BBC3' }], ledger).map((o) => o.orderNo), ['BBC3'], 'a mail that failed marks nothing: the order stays new');
+    assert.deepStrictEqual(Object.keys(ledger.mailed), ['BBC1', 'BBC2']);
+  });
+  await check('ledger: entries older than 7 days are dropped, the input is not changed', () => {
+    const before = { startedOn: '2026-12-01', mailed: { OLD1: '2026-12-01', EDGE: '2026-12-11', KEEP: '2026-12-17' } };
+    const after = ledgerLib.markMailed(before, ['NEW1'], '2026-12-18');
+    assert.deepStrictEqual(Object.keys(after.mailed).sort(), ['EDGE', 'KEEP', 'NEW1']);
+    assert.strictEqual(after.startedOn, '2026-12-01');
+    assert.deepStrictEqual(Object.keys(before.mailed).sort(), ['EDGE', 'KEEP', 'OLD1'], 'input untouched');
+    assert.strictEqual(ledgerLib.markMailed({ startedOn: null, mailed: {} }, [], '2026-12-18').startedOn, '2026-12-18');
+  });
+  await check('ledger file: missing or broken file = empty ledger, round trip, start day is set once', () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ledger-')), 'ledger.json');
+    assert.deepStrictEqual(ledgerLib.readLedger(file), { startedOn: null, mailed: {} });
+    fs.writeFileSync(file, '{ not json', 'utf8');
+    assert.deepStrictEqual(ledgerLib.readLedger(file), { startedOn: null, mailed: {} });
+    assert.strictEqual(ledgerLib.ensureStarted('2026-12-18', file).startedOn, '2026-12-18');
+    assert.strictEqual(ledgerLib.ensureStarted('2026-12-19', file).startedOn, '2026-12-18', 'the first start day stays');
+    ledgerLib.writeLedger(ledgerLib.markMailed(ledgerLib.readLedger(file), ['BBC1'], '2026-12-19'), file);
+    assert.deepStrictEqual(ledgerLib.readLedger(file), { startedOn: '2026-12-18', mailed: { BBC1: '2026-12-19' } });
+  });
+
+  await check('run: a real send writes the ledger; a test mail, a skipped round and a failed send do not; the next round takes only new orders', async () => {
+    const orderSvc = require('../services/approveOrdersService');
+    const mailSvc = require('../services/mailService');
+    const saved = { read: orderSvc.readSalesApprovedOrders, send: mailSvc.sendMail };
+    const jobPath = require.resolve('../jobs/approveDateJob');
+    const ledgerPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ledger-run-')), 'ledger.json');
+    const mk = (no) => ({ orderNo: no, customer: 'A003', currency: 'USD', qty: 10, amountOrder: 100, amountUsd: 100, silverG: 1 });
+    let visible = [mk('BBC1'), mk('BBC2')]; // what the database says Sales has approved
+    const sent = [];
+    let failSend = false;
+    let dbDown = false;
+    orderSvc.readSalesApprovedOrders = async () => { if (dbDown) throw new Error('DB down'); return { orders: visible, skipped: 3 }; };
+    mailSvc.sendMail = async (m) => { if (failSend) throw new Error('SMTP down'); sent.push(m.html); return { accepted: m.to, rejected: [] }; };
+    delete require.cache[jobPath];
+    try {
+      const job = require('../jobs/approveDateJob');
+      const ctx = { jobConfig: { to: ['a@clljewelry.com'] }, allowedDomains: ['@clljewelry.com'], dateThai: '2026-12-18', ledgerPath };
+      const round1 = { time: '12:10', index: 0, count: 2, times: ['12:10', '18:10'] };
+      const round2 = { time: '18:10', index: 1, count: 2, times: ['12:10', '18:10'] };
+
+      await job.run({ ...ctx, test: true });
+      assert.strictEqual(sent.length, 1, 'the test mail went out');
+      assert(!fs.existsSync(ledgerPath), 'a test mail writes no ledger');
+
+      const noon = await job.run({ ...ctx, round: round1 });
+      assert.strictEqual(noon.status, 'ok');
+      assert.strictEqual(noon.data.summary.orders, 2);
+      assert.strictEqual(noon.data.summary.skippedApprovers, 3);
+      assert.deepStrictEqual(ledgerLib.readLedger(ledgerPath), { startedOn: '2026-12-18', mailed: { BBC1: '2026-12-18', BBC2: '2026-12-18' } });
+
+      visible = [mk('BBC1'), mk('BBC2'), mk('BBC3')]; // BBC3 approved after noon; BBC1 and BBC2 are still there (e.g. their CreateDate was rewritten)
+      const evening = await job.run({ ...ctx, round: round2 });
+      assert.strictEqual(evening.data.summary.orders, 1);
+      assert.strictEqual(evening.data.summary.alreadyMailed, 2);
+      const lastMail = sent[sent.length - 1];
+      assert(lastMail.includes('>1</span> Order') && !lastMail.includes('>2</span> Order') && !lastMail.includes('>3</span> Order'), 'the evening mail holds only the new order (Total row: 1 Order)');
+
+      const nothing = await job.run({ ...ctx, round: { ...round2 } });
+      assert.strictEqual(nothing.status, 'ok', 'no new order: the scheduled round sends the short notice');
+      assert.strictEqual(sent.length, 4);
+      const notice = sent[sent.length - 1];
+      assert(notice.includes('No orders received') && notice.includes('font-size:32px') && notice.includes('#c00000'), 'big red line');
+      assert(!notice.includes('Total Order') && !notice.includes('BBC'), 'no summary strip, no order list');
+      assert.deepStrictEqual(Object.keys(ledgerLib.readLedger(ledgerPath).mailed), ['BBC1', 'BBC2', 'BBC3'], 'the notice marks nothing');
+      const off = await job.run({ ...ctx, jobConfig: { ...ctx.jobConfig, sendWhenEmpty: false }, round: { ...round2 } });
+      assert.strictEqual(off.status, 'skipped', 'sendWhenEmpty false: no mail');
+      const manual = await job.run({ ...ctx, mode: 'mail' });
+      assert.strictEqual(manual.status, 'skipped', 'manual Send mail now with nothing: no mail');
+      const testNotice = await job.run({ ...ctx, test: true });
+      assert.strictEqual(testNotice.status, 'ok', 'a test mail shows the empty layout');
+      assert(sent[sent.length - 1].includes('No orders received'), 'test mail, empty layout');
+      assert.strictEqual(sent.length, 5);
+
+      visible = [...visible, mk('BBC4')];
+      failSend = true;
+      await assert.rejects(() => job.run({ ...ctx, round: round2 }), /SMTP down/);
+      assert(!('BBC4' in ledgerLib.readLedger(ledgerPath).mailed), 'a failed send marks nothing, the retry takes BBC4');
+      failSend = false;
+      const retry = await job.run({ ...ctx, round: round2 });
+      assert.strictEqual(retry.data.summary.orders, 1);
+      assert('BBC4' in ledgerLib.readLedger(ledgerPath).mailed);
+      dbDown = true;
+      const sentBefore = sent.length;
+      await assert.rejects(() => job.run({ ...ctx, round: round2 }), /DB down/);
+      assert.strictEqual(sent.length, sentBefore, 'a database error is never sent as "no new orders"');
+      dbDown = false;
+
+      assert.strictEqual((await job.run({ ...ctx, dateThai: '2026-12-19', round: round1 })).status, 'skipped', 'Saturday: no mail');
+      assert.strictEqual((await job.run({ ...ctx, dateThai: '2026-12-20', round: round1 })).status, 'skipped', 'Sunday: no mail');
+    } finally {
+      orderSvc.readSalesApprovedOrders = saved.read;
+      mailSvc.sendMail = saved.send;
+      delete require.cache[jobPath];
+    }
+  });
   await check('sender name: a job can show its own name, the address stays MAIL_FROM', () => {
     const from = 'CLL Silver Rate <hello@clljewelry.com>';
     assert.strictEqual(senderWithName(from), from, 'no name set keeps MAIL_FROM');
@@ -165,18 +288,16 @@ async function main() {
   });
 
   if (process.argv.includes('--db')) {
-    const { readApprovedOrders } = require('../services/approveOrdersService');
+    const { readSalesApprovedOrders } = require('../services/approveOrdersService');
     const approve = require('../jobs/approveDateJob');
-    const day = (process.argv.find((a) => a.startsWith('--day=')) || '').slice(6);
-    const time = (process.argv.find((a) => a.startsWith('--time=')) || '').slice(7);
-    const window = day && time ? { from: `${day} 00:00:00`, to: `${day} ${time}:00` } : null;
+    const since = (process.argv.find((a) => a.startsWith('--since=')) || '').slice(8);
     console.log('\n--db: reading real orders (SELECT only)');
-    if (window) {
-      const orders = await readApprovedOrders(window);
-      console.log(window, summarize(orders));
+    if (since) {
+      const found = await readSalesApprovedOrders({ since }); // every order Sales approved since that day, the ledger is not used
+      console.log({ since, skippedApprovers: found.skipped }, summarize(found.orders));
     } else {
       const peek = await approve.peek();
-      console.log(peek.window, peek.summary, `${peek.orders.length} order(s)`, peek.error || '');
+      console.log({ since: peek.since, alreadyMailed: peek.alreadyMailed, skippedApprovers: peek.skippedApprovers }, peek.summary, `${peek.orders.length} order(s)`, peek.error || '');
     }
     process.exit(process.exitCode || 0);
   }

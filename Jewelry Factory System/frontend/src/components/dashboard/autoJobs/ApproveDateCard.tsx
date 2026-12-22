@@ -19,10 +19,11 @@ interface ApproveDateCardProps {
   };
 }
 
-/** What a round sent (or is about to): "29 orders · 9,004 pcs · $134,987.55" and the window it covers. */
+/** What a round sent (or is about to): "29 orders · 9,004 pcs · $134,987.55" and the day it looked from. */
 function RoundResult({ round }: { round: AutoJobRoundView }) {
   const s = round.summary;
   if (!s) return null;
+  const scope = s.since ? `Since ${fmtStamp(s.since).trim()}` : s.from && s.to ? `Window ${fmtStamp(s.from)} – ${fmtStamp(s.to)}` : ''; // rounds saved before the ledger have a time window
   return (
     <span className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)]">
       <span>Orders <strong className="text-[var(--color-text-primary)]">{fmtWhole(s.orders)}</strong></span>
@@ -30,7 +31,7 @@ function RoundResult({ round }: { round: AutoJobRoundView }) {
       <span>Amount <strong className="text-[var(--color-text-primary)]">${fmtMoney(s.usd)}</strong></span>
       {s.eur > 0 && <span>Amount <strong className="text-[var(--color-text-primary)]">€{fmtMoney(s.eur)}</strong></span>}
       {s.silverG != null && <span>Silver <strong className="text-[var(--color-text-primary)]">{fmtMoney(s.silverG)} g</strong></span>}
-      <span className="text-[var(--color-text-tertiary)]">Window {fmtStamp(s.from)} – {fmtStamp(s.to)}</span>
+      {scope && <span className="text-[var(--color-text-tertiary)]">{scope}</span>}
     </span>
   );
 }

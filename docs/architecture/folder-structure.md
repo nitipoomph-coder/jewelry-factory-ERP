@@ -259,7 +259,7 @@ gemstone-lifecycle-management/
         │   ├── silverPriceService.js  # Silver USD/oz at 08:00 Thailand from Kitco hourly archive (01:00 UTC bar), read-only
         │   ├── silverHistoryService.js # SELECT-only London Fix history (CostDB.dbo.Info_UpMatCurr, last row of each day) for the mail charts
         │   ├── chartImage.js          # Line chart → SVG → PNG (@resvg/resvg-js) for mail images
-        │   ├── approveOrdersService.js # SELECT-only read of approved orders (OrdHD, by CreateDate window) + summary totals for the Approve Date mail
+        │   ├── approveOrdersService.js # SELECT-only read of the orders Sales approved (OrdRecHD, silver from OrdRecDT) + summary totals for the Approve Date mail
         │   ├── salesTargetService.js  # SELECT-only month-to-date sales from VW_Web_SalesAllOrdersHD + target lookup + the four figures for the Sales Target mail
         │   ├── bankRateService.js     # Bangkok Bank USD Buying TT from the AllRatesToday API (silver rate Curr_Usd, ALLRATES_API_KEY, off unless dbWrite.ttFromBankApi)
         │   └── silverRateDbService.js # Silver rate save: INSERT Info_UpMatCurr + UPDATE Mat_CllRange in one transaction (ITSP and CLLDBS only, off by default, CLAUDE.md exception 4)
@@ -272,7 +272,8 @@ gemstone-lifecycle-management/
         │   ├── statusView.js          # Builds the Auto Jobs page payload from config + saved state
         │   ├── thaiTime.js            # Thailand time helpers (UTC+7)
         │   ├── approveDateJob.js      # Approve Date mail, two rounds a day (jobs.approveDate.times): orders approved since the previous round (SELECT only), summary + order table, Preview and Run now
-        │   ├── approveWindow.js       # Pure time windows of the rounds (chained, Sunday skipped, round names)
+        │   ├── approveWindow.js       # Calendar helpers of the rounds (weekend, previous working day, round names)
+        │   ├── approveLedger.js       # Ledger file of the orders the Approve Date mail already carried (data/approve-date-ledger.json) and the order picking
         │   ├── salesTargetJob.js      # Sales Target mail, Fridays 18:00 (jobs.salesTarget): Target, Achieved month to date, Amount to achieve, % to Target (USD, SELECT only), Preview and Run now
         │   └── silverRateJob.js       # Silver rate mail 08:00 (Kitco → email; weekends skipped; declares its steps and reports progress; mail + three London Fix charts (1 Week / this month / 1 Year, SELECT only), never writes to a DB)
         │

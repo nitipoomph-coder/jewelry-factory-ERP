@@ -1,15 +1,19 @@
 /**
- * Approved orders for the Approve Date mail (read-only, SELECT only).
+ * Orders for the Approve Date mail (read-only, SELECT only).
  *
- * Source: dbGeneration.dbo.OrdHD (header of the order; one row per order). An order counts as approved by Production when
- * ProAppvStatus = 'Y'. The round it belongs to comes from OrdHD.CreateDate (a time stamp written once per approval batch),
- * because ProAppvDate holds a date only. Money is the header total: SumOrdExchAmnt = the amount in USD,
- * SumOrdAmnt = the amount in the order currency (EUR orders: CurrCode = 'EUR').
- * Data boundary: no write, no stored procedure, no new SQL object. Grouping and totals are calculated here in Node.
- * Silver weight: the lines of those orders in OrdRecDT (the table before approval, found by order number) with ItemMat = 'S' (silver items),
- * ItemQty x SilverWeight added up per order. This is what the legacy mail reads (15 Dec 2026: 95,620.78 g and 560.83 g, exact). OrdDT is not used
- * first, because the legacy approve step re-reads SilverWeight from the item master when it copies the lines, so OrdDT can be higher (98,727.77 g).
- * An order with no OrdRecDT line falls back to its OrdDT lines. The sum is done here in Node.
+ * Source: dbGeneration.dbo.OrdRecHD (the order header BEFORE the manager approves; the legacy manager step then copies the order into OrdHD).
+ * An order belongs to the mail once Sales has approved it (SalesAppvStatus = 'Y', SalesAppvDate = the day, which holds a date only).
+ * Nothing here looks at OrdHD.CreateDate, ProAppvStatus or whether the manager has clicked yet: the legacy mail is made right after Sales
+ * finishes and before the manager approves (18 Dec 2026: Sales 11:51-12:02, mail 12:04, manager 13:01), and CreateDate is rewritten when a
+ * batch is approved again (22 orders approved on 15 Dec were stamped 16 Dec 08:43). Which orders were already mailed is the ledger's job
+ * (jobs/approveLedger.js); this file only reads.
+ * Orders Sales Assistant or ADMINISTRATOR approved (BBI/BBD one-click orders: all three approval steps within a second) never wait in the manager's
+ * queue and are not in the legacy mail, so they are left out (config skipSalesApprovers). Checked against the legacy mails of 10, 15, 16, 17 and
+ * 18 Dec 2026 (orders, pieces, dollars and silver weight exact).
+ * Money is the header total: SumOrdExchAmnt = the amount in USD, SumOrdAmnt = the amount in the order currency (EUR orders: CurrCode = 'EUR').
+ * Data boundary: no write, no stored procedure, no new SQL object. Filtering, grouping and totals are done here in Node.
+ * Silver weight: the lines of those orders in OrdRecDT (found by order number) with ItemMat = 'S' (silver items), ItemQty x SilverWeight added up
+ * per order. This is what the legacy mail reads (15 Dec 2026: 95,620.78 g and 560.83 g; 16 Dec 1,246.71 g; 17 Dec 811.90 g; 18 Dec 3,850.69 g, all exact).
  * Customers are shown by code only (never the name).
  */
 const { getPool, sql } = require('../db');
@@ -18,6 +22,8 @@ const { queryWithDeadlockRetry } = require('../utils/deadlockRetry');
 const DEFAULT_EXCLUDE_FROM_TOTALS = ['BBT']; // BBT = goods returned by the customer, not new demand (docs/database/order-prefixes.md)
 // BBP = pre-production orders: the legacy mail lists them and counts them in Total Order but leaves their pieces out of Total Quantity (16 Dec 2026: 5 orders, 1,738 pcs)
 const DEFAULT_EXCLUDE_FROM_QTY = ['BBP'];
+// Sales approvers whose orders skip the manager's queue (all three steps in one click); the legacy mail never lists them
+const DEFAULT_SKIP_SALES_APPROVERS = ['Sales Assistant', 'ADMINISTRATOR'];
 
 const SILVER_CHUNK = 500; // order numbers per OrdRecDT query (SQL Server allows 2,100 parameters)
 
@@ -29,35 +35,58 @@ const num = (value) => {
 };
 
 /**
- * @param {{ from: string, to: string }} window  'YYYY-MM-DD HH:MM:SS' Thai time, from exclusive, to inclusive
- * @returns {Promise<{ orderNo: string, customer: string, currency: string, qty: number, amountOrder: number, amountUsd: number, silverG: number, createdAt: string }[]>}
- *   sorted by order number
+ * Pure step: header rows -> orders. One row per order number (the key is not unique, the first row wins), the orders approved by a
+ * skipped approver are counted in `skipped` and dropped, the rest is sorted by order number. Silver is added by the caller.
+ * @param {{ OrdNo: string, CustCode: string, CurrCode: string, SumOrdQty: number, SumOrdAmnt: number, SumOrdExchAmnt: number, SalesAppvBy: string }[]} rows
+ * @param {string[]} skipApprovers  names (case does not matter)
  */
-async function readApprovedOrders({ from, to }) {
+function queueFromRows(rows, skipApprovers = DEFAULT_SKIP_SALES_APPROVERS) {
+  const skip = new Set(skipApprovers.map((n) => String(n).trim().toLowerCase()));
+  const seen = new Set();
+  const orders = [];
+  let skipped = 0;
+  for (const r of rows) {
+    const orderNo = String(r.OrdNo || '').trim();
+    if (!orderNo || seen.has(orderNo)) continue;
+    seen.add(orderNo);
+    if (skip.has(String(r.SalesAppvBy || '').trim().toLowerCase())) { skipped += 1; continue; }
+    orders.push({
+      orderNo,
+      customer: String(r.CustCode || '').trim(),
+      currency: String(r.CurrCode || '').trim().toUpperCase(),
+      qty: num(r.SumOrdQty),
+      amountOrder: num(r.SumOrdAmnt),
+      amountUsd: num(r.SumOrdExchAmnt),
+      silverG: 0,
+    });
+  }
+  orders.sort((a, b) => a.orderNo.localeCompare(b.orderNo));
+  return { orders, skipped };
+}
+
+/**
+ * Every order Sales approved on or after `since` (the ledger decides which of them were already mailed).
+ * @param {{ since: string, skipApprovers?: string[] }} options  since = 'YYYY-MM-DD' (Thai date)
+ * @returns {Promise<{ orders: { orderNo: string, customer: string, currency: string, qty: number, amountOrder: number, amountUsd: number, silverG: number }[], skipped: number }>}
+ */
+async function readSalesApprovedOrders({ since, skipApprovers = DEFAULT_SKIP_SALES_APPROVERS }) {
   const pool = await getPool();
-  const bind = () => pool.request()
-    .input('fromAt', sql.VarChar(19), from)
-    .input('toAt', sql.VarChar(19), to);
-  const result = await queryWithDeadlockRetry(
-    bind,
-    `SELECT h.OrdID, h.OrdNo, h.CustCode, h.CurrCode, h.SumOrdQty, h.SumOrdAmnt, h.SumOrdExchAmnt,
-            CONVERT(varchar(19), h.CreateDate, 120) AS CreatedAt
-       FROM OrdHD h WITH (NOLOCK)
-      WHERE h.ProAppvStatus = 'Y'
-        AND h.CreateDate >  CONVERT(datetime, @fromAt, 120)
-        AND h.CreateDate <= CONVERT(datetime, @toAt, 120)`,
-    'approve date orders',
+  const header = await queryWithDeadlockRetry(
+    () => pool.request().input('since', sql.VarChar(10), since),
+    `SELECT OrdNo, CustCode, CurrCode, SumOrdQty, SumOrdAmnt, SumOrdExchAmnt, SalesAppvBy
+       FROM OrdRecHD WITH (NOLOCK)
+      WHERE SalesAppvStatus = 'Y'
+        AND SalesAppvDate >= CONVERT(datetime, @since, 120)`,
+    'approve date orders (OrdRecHD)',
   );
-  // Silver of the orders, first source: OrdRecDT (what the legacy mail reads), found by order number, added up per order in SQL
-  const orderNos = [...new Set(result.recordset.map((r) => String(r.OrdNo || '').trim()).filter(Boolean))];
-  const silverByNo = new Map();
-  for (let i = 0; i < orderNos.length; i += SILVER_CHUNK) {
-    const part = orderNos.slice(i, i + SILVER_CHUNK);
-    const marks = part.map((no, k) => `@o${k}`);
+  const { orders, skipped } = queueFromRows(header.recordset, skipApprovers);
+  for (let i = 0; i < orders.length; i += SILVER_CHUNK) {
+    const part = orders.slice(i, i + SILVER_CHUNK);
+    const marks = part.map((o, k) => `@o${k}`);
     const rec = await queryWithDeadlockRetry(
       () => {
         const req = pool.request();
-        part.forEach((no, k) => req.input(`o${k}`, sql.VarChar(20), no));
+        part.forEach((o, k) => req.input(`o${k}`, sql.VarChar(20), o.orderNo));
         return req;
       },
       `SELECT OrdNo, SUM(SilverWeight * ItemQty) AS SilverG
@@ -67,39 +96,10 @@ async function readApprovedOrders({ from, to }) {
         GROUP BY OrdNo`,
       'approve date silver (OrdRecDT)',
     );
-    for (const r of rec.recordset) silverByNo.set(String(r.OrdNo || '').trim(), num(r.SilverG));
+    const byNo = new Map(rec.recordset.map((r) => [String(r.OrdNo || '').trim(), num(r.SilverG)]));
+    for (const o of part) o.silverG = cents(byNo.get(o.orderNo) || 0);
   }
-  // Second source, only for orders OrdRecDT has no silver line for: the OrdDT lines of the approved order
-  const missing = new Set(result.recordset.filter((r) => !silverByNo.has(String(r.OrdNo || '').trim())).map((r) => r.OrdID));
-  const silverById = new Map();
-  if (missing.size > 0) {
-    const lines = await queryWithDeadlockRetry(
-      bind,
-      `SELECT d.OrdID, d.ItemQty, d.SilverWeight
-         FROM OrdHD h WITH (NOLOCK)
-         JOIN OrdDT d WITH (NOLOCK) ON d.OrdID = h.OrdID
-        WHERE h.ProAppvStatus = 'Y'
-          AND h.CreateDate >  CONVERT(datetime, @fromAt, 120)
-          AND h.CreateDate <= CONVERT(datetime, @toAt, 120)
-          AND d.ItemMat = 'S'`,
-      'approve date silver lines (OrdDT fallback)',
-    );
-    for (const l of lines.recordset) {
-      if (missing.has(l.OrdID)) silverById.set(l.OrdID, (silverById.get(l.OrdID) || 0) + num(l.ItemQty) * num(l.SilverWeight));
-    }
-  }
-  return result.recordset
-    .map((r) => ({
-      orderNo: String(r.OrdNo || '').trim(),
-      customer: String(r.CustCode || '').trim(),
-      currency: String(r.CurrCode || '').trim().toUpperCase(),
-      qty: num(r.SumOrdQty),
-      amountOrder: num(r.SumOrdAmnt),
-      amountUsd: num(r.SumOrdExchAmnt),
-      silverG: cents(silverByNo.has(String(r.OrdNo || '').trim()) ? silverByNo.get(String(r.OrdNo || '').trim()) : (silverById.get(r.OrdID) || 0)),
-      createdAt: r.CreatedAt,
-    }))
-    .sort((a, b) => a.orderNo.localeCompare(b.orderNo) || a.createdAt.localeCompare(b.createdAt));
+  return { orders, skipped };
 }
 
 /**
@@ -130,4 +130,4 @@ function summarize(orders, excludeFromTotals = DEFAULT_EXCLUDE_FROM_TOTALS, excl
   return { orders: orders.length, qty: Math.round(qty), usd: cents(usd), eur: cents(eur), eurOrders, silverG: cents(silver), leftOutOfTotals: leftOut, excludedPrefixes: excluded, leftOutOfQty: leftOutQty, qtyExcludedPrefixes: qtyExcluded };
 }
 
-module.exports = { readApprovedOrders, summarize, DEFAULT_EXCLUDE_FROM_TOTALS, DEFAULT_EXCLUDE_FROM_QTY };
+module.exports = { readSalesApprovedOrders, queueFromRows, summarize, DEFAULT_EXCLUDE_FROM_TOTALS, DEFAULT_EXCLUDE_FROM_QTY, DEFAULT_SKIP_SALES_APPROVERS };

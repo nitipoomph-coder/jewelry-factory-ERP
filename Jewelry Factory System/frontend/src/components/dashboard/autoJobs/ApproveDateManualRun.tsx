@@ -18,7 +18,7 @@ interface ApproveDateManualRunProps {
   recipientCount: number;
   /** Really sends the mail now; returns the job's result message */
   onRun: () => Promise<string>;
-  /** Reads the orders of the open window */
+  /** Reads the orders the next mail would hold */
   onPeek: () => Promise<ApprovePeek>;
   /** Builds the mail as it would be sent now, without sending anything */
   onPreview: () => Promise<MailPreview>;
@@ -102,8 +102,9 @@ const SUMMARY_CELLS: { label: string; unit: string; value: (s: Summary) => strin
 ];
 
 /**
- * Approve Date job: send the mail by hand at any time of day. The window runs from the last round time until now, so it holds the orders
- * the next scheduled round would also take (the scheduled rounds are unchanged). Read only: the job never writes to the database.
+ * Approve Date job: send the mail by hand at any time of day. It holds the orders Sales has approved that no mail has carried yet, the same
+ * orders the next scheduled round would take; a manual send marks them as mailed, so that round does not repeat them. Read only on the database
+ * (the mailed orders are remembered in a file on the backend machine).
  */
 export function ApproveDateManualRun({ disabled, disabledReason, recipientCount, onRun, onPeek, onPreview }: ApproveDateManualRunProps) {
   const [peek, setPeek] = useState<ApprovePeek | null>(null);
@@ -200,7 +201,7 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
   const excludedPrefixes = summary?.excludedPrefixes ?? [];
   const qtyExcludedPrefixes = summary?.qtyExcludedPrefixes ?? [];
   const customers = peek ? groupByCustomer(peek.orders, excludedPrefixes, qtyExcludedPrefixes) : [];
-  const whyOff = disabled ? disabledReason : running ? 'A run is working now.' : peeking ? 'Reading the orders…' : empty ? 'No orders in this window, so no mail is sent.' : '';
+  const whyOff = disabled ? disabledReason : running ? 'A run is working now.' : peeking ? 'Reading the orders…' : empty ? 'No new orders, so no mail is sent.' : '';
   const addresses = `${recipientCount} address${recipientCount === 1 ? '' : 'es'}`;
 
   return (
@@ -208,12 +209,12 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
           <ClawdMascot pose={MOOD_POSE[mood].pose} size={3} accent={MOOD_POSE[mood].accent} />
-          <h3 className="m-0 text-[length:var(--erp-text-section)] font-bold text-[var(--color-text-primary)]" title="Works at any time of day: takes the orders approved since the last round time. The scheduled rounds are not changed.">Run now</h3>
+          <h3 className="m-0 text-[length:var(--erp-text-section)] font-bold text-[var(--color-text-primary)]" title="Works at any time of day: takes the orders Sales approved that no mail has carried yet. A manual send marks them as mailed, so the next scheduled round does not repeat them.">Run now</h3>
           <span className="text-[length:var(--erp-text-body)] text-[var(--color-text-tertiary)]">{runMoodLabel(mood)}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!peekError && peek && !peek.error && (
-            <span className={`mr-2 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)] ${dim}`}>Window <strong className="text-[var(--color-text-primary)]">{fmtStamp(peek.window.from)} – {fmtStamp(peek.window.to)}</strong></span>
+            <span className={`mr-2 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)] ${dim}`}>Orders approved since <strong className="text-[var(--color-text-primary)]">{fmtStamp(peek.since).trim()}</strong></span>
           )}
           <ErpButton variant="ghost" size="sm" icon={<Eye size={14} aria-hidden="true" />} loading={previewing} disabled={running} onClick={() => void openPreview()}>
             Preview mail
@@ -226,7 +227,7 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
               data-action="send"
               variant="secondary"
               className="erp-btn--risk-low"
-              title={whyOff || 'Sends the real mail. Nothing is saved.'}
+              title={whyOff || 'Sends the real mail. Its orders are marked as mailed (nothing is written to the database).'}
               size="sm"
               icon={<Mail size={14} aria-hidden="true" />}
               disabled={disabled || running || peeking || empty || !!peek?.error || pending}
@@ -280,7 +281,17 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
           </section>
         ))}
         {empty && (
-          <p className="m-0 px-3 py-2 text-[length:var(--erp-text-body)] text-[var(--color-text-tertiary)]">No approved orders in this window yet</p>
+          <p className="m-0 px-3 py-2 text-[length:var(--erp-text-body)] text-[var(--color-text-tertiary)]">No new orders approved by Sales yet</p>
+        )}
+        {peek && !peek.error && peek.alreadyMailed > 0 && (
+          <p className="m-0 px-3 py-1 text-[length:var(--erp-text-dense)] text-[var(--color-text-secondary)]">
+            {fmtWhole(peek.alreadyMailed)} order{peek.alreadyMailed === 1 ? '' : 's'} approved since {fmtStamp(peek.since).trim()} {peek.alreadyMailed === 1 ? 'was' : 'were'} already mailed and {peek.alreadyMailed === 1 ? 'is' : 'are'} not listed.
+          </p>
+        )}
+        {peek && !peek.error && peek.skippedApprovers > 0 && (
+          <p className="m-0 px-3 py-1 text-[length:var(--erp-text-dense)] text-[var(--color-text-secondary)]">
+            {fmtWhole(peek.skippedApprovers)} order{peek.skippedApprovers === 1 ? '' : 's'} approved in one click by Sales Assistant or ADMINISTRATOR {peek.skippedApprovers === 1 ? 'is' : 'are'} left out, like the legacy mail.
+          </p>
         )}
         {summary && summary.leftOutOfTotals > 0 && (
           <p className="m-0 px-3 py-1 text-[length:var(--erp-text-dense)] text-[var(--color-text-secondary)]">
@@ -300,7 +311,7 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
           {pending && (
             <div ref={confirmRef} tabIndex={-1} role="group" aria-label="Confirm" aria-describedby={confirmId} className="flex flex-wrap items-center gap-x-3 gap-y-1 outline-none">
               <span id={confirmId} className="text-[length:var(--erp-text-body)] text-[var(--color-text-primary)]">
-                Send the real mail to {addresses} with the {summary ? fmtWhole(summary.orders) : ''} orders above. Nothing is saved.
+                Send the real mail to {addresses} with the {summary ? fmtWhole(summary.orders) : ''} orders above. They are marked as mailed, so the next round will not repeat them.
               </span>
               <ErpButton variant="primary" size="sm" loading={running} onClick={() => void run()}>Send mail now</ErpButton>
               <ErpButton variant="ghost" size="sm" disabled={running} onClick={closeQuestion}>Cancel</ErpButton>

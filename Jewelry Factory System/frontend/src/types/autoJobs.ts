@@ -23,7 +23,7 @@ export interface AutoJobRecipient {
   result: RecipientResult;
 }
 
-/** What an Approve Date round sent: the numbers of the mail's summary block and the window it covers (Thai time, 'YYYY-MM-DD HH:MM:SS') */
+/** What an Approve Date round sent: the numbers of the mail's summary block and the first day it looked at ('since', Thai date 'YYYY-MM-DD'). Rounds saved before the ledger was added have `from` and `to` (a time window) instead. */
 export interface ApproveSummary {
   orders: number;
   qty: number;
@@ -39,8 +39,15 @@ export interface ApproveSummary {
   /** Orders whose pieces alone are left out of qty (prefixes in `qtyExcludedPrefixes`); rounds saved before this was added have none */
   leftOutOfQty?: number;
   qtyExcludedPrefixes?: string[];
-  from: string;
-  to: string;
+  /** First day of orders looked at; orders already in the ledger are not counted */
+  since?: string;
+  /** Orders found but left out because an earlier mail already carried them */
+  alreadyMailed?: number;
+  /** Orders left out because Sales Assistant or ADMINISTRATOR approved them in one click */
+  skippedApprovers?: number;
+  /** Old rounds only (time window, 'YYYY-MM-DD HH:MM:SS') */
+  from?: string;
+  to?: string;
   round: string;
 }
 
@@ -135,13 +142,18 @@ export interface MailPreview {
   orderCount?: number;
 }
 
-/** Approve Date: the orders of the open window (what a manual mail would hold now), read only */
+/** Approve Date: the orders a mail sent now would hold (approved by Sales since `since`, not mailed yet), read only */
 export interface ApprovePeek {
   dateThai: string;
   nowThai: string;
-  window: { from: string; to: string };
+  /** First day looked at, 'YYYY-MM-DD' */
+  since: string;
   roundLabel: string;
   summary: Pick<ApproveSummary, 'orders' | 'qty' | 'usd' | 'eur' | 'eurOrders' | 'silverG' | 'leftOutOfTotals' | 'excludedPrefixes' | 'leftOutOfQty' | 'qtyExcludedPrefixes'> | null;
+  /** Orders found but already carried by an earlier mail (not listed) */
+  alreadyMailed: number;
+  /** Orders left out because Sales Assistant or ADMINISTRATOR approved them in one click */
+  skippedApprovers: number;
   orders: { orderNo: string; customer: string; qty: number; currency: string; amountOrder: number; amountUsd: number; silverG: number }[];
   error: string | null;
 }
