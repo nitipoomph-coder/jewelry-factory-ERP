@@ -5,7 +5,8 @@
  *   1. INSERT one row into CostDB.dbo.Info_UpMatCurr
  *        InfoId = yyMMdd, Londonfix = Kitco price at the job's priceTime (08:00 Thai by default), SilverRate = Londonfix + offset rounded UP to a 0.50 step,
  *        Mat_SilverPrc = Cost of the Mat_CllRange row whose RangePrice equals SilverRate,
- *        Curr_Usd = carried forward from the latest row that has one, Modify_User = configured user, Modify_Datetime = server time.
+ *        Curr_Usd = Bangkok Bank Buying TT from the bank-rate API when dbWrite.ttFromBankApi is true and the API answers with a sane value,
+ *                   otherwise carried forward from the latest row that has one, Modify_User = configured user, Modify_Datetime = server time.
  *   2. UPDATE CostDB.dbo.Mat_CllRange like the legacy form: every row Fixprc=0 / Londonfix='', then the SilverRate row Fixprc=1 / Londonfix=<price>.
  *   Both steps run in ONE transaction (all or nothing).
  *
@@ -17,6 +18,7 @@
  * and skips the whole save when the day already has a row, the SilverRate row is missing, or no Curr_Usd can be found.
  */
 const { getPool, sql } = require('../db');
+const { getBblTtBuying, jumpProblem } = require('./bankRateService');
 
 const STEP_CENTS = 50; // SilverRate moves in 0.50 steps
 const DEFAULT_OFFSET = 0.42; // fitted to 2026 history (about 92% of rows); the real rule is a human choice
@@ -45,7 +47,7 @@ function readDbWriteConfig(jobConfig) {
   const allowedHosts = Array.isArray(raw.allowedHosts) ? raw.allowedHosts.map((h) => String(h).trim().toLowerCase()).filter(Boolean) : [];
   const modifyUser = String(raw.modifyUser || DEFAULT_USER).trim();
   if (!modifyUser || modifyUser.length > 20) throw new Error('dbWrite.modifyUser must be 1-20 characters');
-  return { enabled: raw.enabled === true, allowedHosts, offset, modifyUser };
+  return { enabled: raw.enabled === true, allowedHosts, offset, modifyUser, ttFromBankApi: raw.ttFromBankApi === true };
 }
 
 // Throws unless this backend is connected to a host that is explicitly allowed for writing
@@ -59,9 +61,10 @@ function assertWriteAllowed(cfg) {
 
 /**
  * Works out the row to write. SELECT only.
+ * currUsd: a fixed Curr_Usd (test script). bankRate: async function returning { rate, bankUpdatedAt } (the bank-rate API), called only when a row is really going to be built.
  * @returns {Promise<{ ok: boolean, reason?: string, row?: object, exists?: boolean }>}
  */
-async function planSilverRateRow({ dateThai, londonFix, cfg, currUsd, force = false }) {
+async function planSilverRateRow({ dateThai, londonFix, cfg, currUsd, bankRate, force = false }) {
   const price = Math.round(Number(londonFix) * 100) / 100;
   if (!Number.isFinite(price) || price <= 0) return { ok: false, reason: `Kitco price "${londonFix}" is not usable` };
 
@@ -83,11 +86,34 @@ async function planSilverRateRow({ dateThai, londonFix, cfg, currUsd, force = fa
   if (!range.recordset.length) return { ok: false, reason: `Mat_CllRange has no row for SilverRate ${silverRate}` };
 
   let usd = currUsd;
+  let usdNote = '';
   if (usd === undefined) {
     const last = await pool.request().query(
       'SELECT TOP 1 Curr_Usd FROM CostDB.dbo.Info_UpMatCurr WHERE Curr_Usd > 0 ORDER BY Modify_Datetime DESC, Idenrify DESC');
-    if (!last.recordset.length) return { ok: false, reason: 'no earlier row with a Curr_Usd to carry forward' };
-    usd = Number(last.recordset[0].Curr_Usd);
+    const lastUsd = last.recordset.length ? Number(last.recordset[0].Curr_Usd) : null;
+
+    // Bangkok Bank Buying TT from the API; any problem (no key, timeout, odd value) falls back to the last saved value, the save and the mail go on
+    let bank = null;
+    let bankProblem = '';
+    if (bankRate) {
+      try {
+        bank = await bankRate();
+        bankProblem = jumpProblem(bank.rate, lastUsd);
+        if (bankProblem) bank = null;
+      } catch (err) {
+        bankProblem = err.message;
+      }
+    }
+
+    if (bank) {
+      usd = bank.rate;
+      usdNote = `TT ${fixed(usd)} Bangkok Bank ${bank.bankUpdatedAt}`;
+    } else if (lastUsd !== null) {
+      usd = lastUsd;
+      if (bankRate) usdNote = `TT ${fixed(usd)} from the last row (bank rate not used: ${bankProblem})`;
+    } else {
+      return { ok: false, reason: `no earlier row with a Curr_Usd to carry forward${bankProblem ? ` (bank rate not used: ${bankProblem})` : ''}` };
+    }
   }
 
   return {
@@ -100,6 +126,7 @@ async function planSilverRateRow({ dateThai, londonFix, cfg, currUsd, force = fa
       SilverRate: silverRate,
       Modify_User: cfg.modifyUser,
     },
+    usdNote,
   };
 }
 
@@ -158,11 +185,11 @@ async function saveSilverRateRow(row, cfg, { force = false } = {}) {
 async function recordSilverRate({ dateThai, londonFix, jobConfig, force = false }) {
   const cfg = readDbWriteConfig(jobConfig);
   assertWriteAllowed(cfg);
-  const plan = await planSilverRateRow({ dateThai, londonFix, cfg, force });
+  const plan = await planSilverRateRow({ dateThai, londonFix, cfg, force, bankRate: cfg.ttFromBankApi ? () => getBblTtBuying() : undefined });
   if (!plan.ok) return { status: plan.exists ? 'exists' : 'skipped', message: plan.reason };
   const result = await saveSilverRateRow(plan.row, cfg, { force });
   if (!result.saved) return { status: 'exists', message: result.reason };
-  return { status: 'saved', message: `saved ${plan.row.InfoId} (SilverRate ${plan.row.SilverRate})`, row: plan.row };
+  return { status: 'saved', message: `saved ${plan.row.InfoId} (SilverRate ${plan.row.SilverRate}${plan.usdNote ? `, ${plan.usdNote}` : ''})`, row: plan.row };
 }
 
 /**

@@ -18,7 +18,8 @@
         "enabled": false,
         "allowedHosts": ["ITSP"],
         "offsetAboveFix": 0.42,
-        "modifyUser": "B1002"
+        "modifyUser": "B1002",
+        "ttFromBankApi": false
       }
     },
     "approveDate": {

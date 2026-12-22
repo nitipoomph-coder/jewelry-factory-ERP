@@ -261,6 +261,7 @@ gemstone-lifecycle-management/
         │   ├── chartImage.js          # Line chart → SVG → PNG (@resvg/resvg-js) for mail images
         │   ├── approveOrdersService.js # SELECT-only read of approved orders (OrdHD, by CreateDate window) + summary totals for the Approve Date mail
         │   ├── salesTargetService.js  # SELECT-only month-to-date sales from VW_Web_SalesAllOrdersHD + target lookup + the four figures for the Sales Target mail
+        │   ├── bankRateService.js     # Bangkok Bank USD Buying TT from the AllRatesToday API (silver rate Curr_Usd, ALLRATES_API_KEY, off unless dbWrite.ttFromBankApi)
         │   └── silverRateDbService.js # Silver rate save: INSERT Info_UpMatCurr + UPDATE Mat_CllRange in one transaction (ITSP and CLLDBS only, off by default, CLAUDE.md exception 4)
         │
         ├── jobs/                      # ⏰ Auto Jobs (Scheduler switch on the page, default from AUTO_JOBS_ENABLED; one machine only)
@@ -280,6 +281,7 @@ gemstone-lifecycle-management/
         ├── scripts/
         │   ├── test-silver-db.js      # Shows the row the silver rate save would write (--lf --usd); --write really saves (ITSP and CLLDBS only)
         │   ├── test-approve-date.js   # Checks of windows, totals, mail and the two-round scheduler (no mail, no DB write); --db also reads real orders (SELECT only)
+        │   ├── test-bank-rate.js      # Offline checks of the bank rate parsing; --live asks the API; --plan --lf shows the row (SELECT only)
         │   ├── test-sales-view.js     # Read-only check of the Sales amount rule: VW_Web_SalesAllOrdersHD vs OrdHD header total, and the customer-summary handler vs the view; exit 1 on failure
         │   ├── test-top-gallery.js    # Read-only check of the Top Item Gallery source: handler totals vs VW_Web_SalesAllOrders, and with all four excludes vs the old VW_Web_SalesDashboard; exit 1 on failure
         │   ├── test-sales-target.js   # Checks of the Sales Target job with stubbed mail and database (no mail, no DB write); --db reads the real month to date (SELECT only)

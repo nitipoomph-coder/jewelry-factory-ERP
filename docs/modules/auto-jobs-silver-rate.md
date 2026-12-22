@@ -42,17 +42,19 @@ The Auto Jobs page has no test-mail button any more (it was removed; use **Send 
 | `backend/services/silverPriceService.js` | Kitco price reading (also the change vs the previous trading day) |
 | `backend/services/silverHistoryService.js` | SELECT-only read of the London Fix history for the charts (last row of each day) |
 | `backend/services/chartImage.js` | Draws a line chart as an SVG and turns it into a PNG (`@resvg/resvg-js`) |
+| `backend/services/bankRateService.js` | Reads the Bangkok Bank USD Buying TT rate from the AllRatesToday bank-rates API (key `ALLRATES_API_KEY`, 8 s timeout, 5 min cache, sanity checks) |
 | `backend/services/silverRateDbService.js` | Plans and saves the silver rate row (INSERT `Info_UpMatCurr` + UPDATE `Mat_CllRange`, one transaction, ITSP and CLLDBS only) |
 | `frontend/src/components/dashboard/autoJobs/SilverRateManualRun.tsx` | The "Run now" panel: Kitco price now, today's database rows, and the three buttons (mini Clawd reacts while a run works and for 6 s after) |
 | `frontend/src/components/dashboard/autoJobs/MailPreviewDialog.tsx` | Modal dialog of the Preview mail button: subject line and the mail in a sandboxed frame |
 | `backend/scripts/test-silver-mail.js` | Command-line test of the silver mail |
+| `backend/scripts/test-bank-rate.js` | Offline checks of the rate parsing; `--live` asks the API once; `--plan --lf=<price>` shows the row the job would write with the API rate (SELECT only) |
 | `backend/scripts/test-silver-db.js` | Shows the row the job would save (`--lf=`, `--usd=`); `--write` really saves it |
 
 ## Save rate to database (optional, ITSP and CLLDBS only)
 
 Does what the staff do by hand in the legacy VB.NET rate form (`Frm_InfoUpCurrMat`) each morning. Off by default.
 
-Config (`config/autoJobs.json` → `jobs.silverRate.dbWrite`): `enabled` (true/false), `allowedHosts` (list of `DB_HOST` values that may be written, now `["ITSP"]`; add `"CLLDBS"` by hand only when going live, see below), `offsetAboveFix` (default 0.42), `modifyUser` (default `B1002`).
+Config (`config/autoJobs.json` → `jobs.silverRate.dbWrite`): `enabled` (true/false), `allowedHosts` (list of `DB_HOST` values that may be written, now `["ITSP"]`; add `"CLLDBS"` by hand only when going live, see below), `offsetAboveFix` (default 0.42), `modifyUser` (default `B1002`), `ttFromBankApi` (default false; true = `Curr_Usd` comes from the Bangkok Bank rate API, see "TT rate from Bangkok Bank" below).
 
 | Column in `CostDB.dbo.Info_UpMatCurr` | Value the job writes |
 |---|---|
@@ -60,10 +62,22 @@ Config (`config/autoJobs.json` → `jobs.silverRate.dbWrite`): `enabled` (true/f
 | `Londonfix` | Kitco price at `priceTime` (08:00 Thai by default) (the legacy form labels it "Kitco Morning Fix - London") |
 | `SilverRate` | Londonfix + `offsetAboveFix`, rounded UP to the next 0.50 step (whole-cent maths, 41.08 + 0.42 = 41.50) |
 | `Mat_SilverPrc` | `Cost` of the `Mat_CllRange` row whose `RangePrice` equals `SilverRate` |
-| `Curr_Usd` | Carried forward from the latest row that has a value above 0 (staff type the Bangkok Bank TT buying rate by hand; there is no automatic source) |
+| `Curr_Usd` | With `ttFromBankApi: true`: the Bangkok Bank Buying TT rate from the API (see below). Otherwise, or when the API cannot be used: carried forward from the latest row that has a value above 0 |
 | `Modify_User`, `Modify_Datetime` | `modifyUser`, server time |
 
 Then, in the same transaction, like the legacy form: every `Mat_CllRange` row gets `Fixprc=0, Londonfix=''`, and the `SilverRate` row gets `Fixprc=1, Londonfix=<price>`.
+
+### TT rate from Bangkok Bank (`Curr_Usd`)
+
+Off by default. Turn it on with `ttFromBankApi: true` in `jobs.silverRate.dbWrite` and put `ALLRATES_API_KEY=<key>` in `.env` (free key from allratestoday.com/register; the owner pastes it by hand, never an agent; restart the backend after changing `.env`).
+
+- **Source:** `GET https://allratestoday.com/api/v1/bank-rates/th/bbl?ccy=USD` with `Authorization: Bearer <key>`. A third party reads Bangkok Bank's public rate page once an hour. Its field `buy` is the **Buying TT** column (`basis` says "Buying TT, selling bill/DD/TT"; the code refuses any other basis). The rate is indicative, not an official rate. The bank's own stamp (for example `21/12/2026 15:00 (update 5)`) goes into the run history: `database saved 261222 (SilverRate 42.50, TT 34.06 Bangkok Bank 21/12/2026 15:00 (update 5))`.
+- **The rate changes during the day** (the bank publishes several rounds). At 08:00 the first round of the day may not be out yet, so the value can be the last round of the day before. The history line shows which round was used.
+- **Checks before using it:** a number between 20 and 60, and not more than 3% away from the latest saved `Curr_Usd`. Otherwise it is not used.
+- **Fallback:** no key, timeout (8 s), HTTP error, odd answer or a rate that fails a check: the row gets the carried-forward value as before, the save and the mail still go out, and the history says `TT 33.95 from the last row (bank rate not used: <reason>)`. Nothing is retried.
+- **Used by:** the 08:00 run and the manual save buttons (not the test mail, dry run or Preview). Answers are cached for five minutes.
+- **Free plan terms:** the provider asks for a visible link to its site where the data is shown publicly. This job only stores the number in the internal database and does not show it.
+- **Test:** `node scripts/test-bank-rate.js` (offline), `--live`, or `--plan --lf=41.86` (shows the row, writes nothing).
 
 Skips (writes nothing, the mail is still sent): the day already has a row; `Mat_CllRange` has no row for the SilverRate; no earlier `Curr_Usd` to carry forward. It never adds rows to `Mat_CllRange` (the legacy form does that when it opens).
 

@@ -135,7 +135,7 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
   const heading = formatHeading(price.dateThai, price.timeThai);
   const units = unitRows(price.open);
   const change = changeView(price);
-  const subject = `${test ? '[TEST] ' : ''}FW: Silver Rate : ${stamp.replace(' Thailand Time', ' (TH)')} - ${money(price.open)} USD/Oz`;
+  const subject = `${test ? '[TEST] ' : ''}Silver Rate : ${stamp.replace(' Thailand Time', ' (TH)')} - ${money(price.open)} USD/Oz`;
 
   const changeHtml = change
     ? `<tr><td style="padding:10px 0 0 0;font-size:16px;font-weight:bold;white-space:nowrap;color:${change.color};">${change.text}</td></tr>`
