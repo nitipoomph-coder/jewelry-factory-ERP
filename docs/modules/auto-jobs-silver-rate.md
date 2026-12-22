@@ -12,7 +12,7 @@ Every day at 08:00 Thai time (`time`) the backend reads the Silver price (USD/oz
 |--------------|-----------|------------------|
 | Change To / CC / BCC, time, retry, pause | `backend/config/autoJobs.json` → `jobs.silverRate.*` (see the shared table in [auto-jobs.md](auto-jobs.md)) | No |
 | Change the Kitco price hour | `jobs.silverRate.priceTime` (`"HH:00"`, default `"08:00"`; not later than `time`) | **Yes** |
-| Change the sender name | `jobs.silverRate.fromName` | No |
+| Change the sender name | Leave unset: the mail goes out as CLL Jewelry (`MAIL_FROM` in `.env`). `jobs.silverRate.fromName` overrides it for this job only. | No |
 | Change the mail subject / body | `backend/jobs/silverRateJob.js` (builds subject, html, text) | Yes |
 | Change the price source | `backend/services/silverPriceService.js` | Yes |
 | Change which rows / value the charts use (table, which row of the day, window) | `backend/services/silverHistoryService.js` | Yes |
@@ -31,8 +31,8 @@ The Kitco value is the open of the hourly bar of `priceTime` (`"HH:00"` Thai tim
 ## Test mail
 
 The Auto Jobs page has no test-mail button any more (it was removed; use **Send mail** in the manual run panel, or the command line below).
-- `node scripts/test-silver-mail.js` sends the mail with a `[TEST]` subject prefix; `--dry-run` prints only.
-- The backend route `POST /api/admin/auto-jobs/:id/test` still exists (same `[TEST]` mail, no history or state, once a minute per job) but no page calls it.
+- `node scripts/test-silver-mail.js` sends the same mail as the real one (no `[TEST]` in the subject) **only to the test address** (`testTo` in the config, or `--to=`), never to the job's to / cc / bcc; no database save. `--dry-run` prints only.
+- The backend route `POST /api/admin/auto-jobs/:id/test` still exists (same rule: test address only, no history or state, once a minute per job) but no page calls it.
 
 ## Files
 
@@ -105,7 +105,7 @@ The silver job card has a "Run now" panel (admin only, Live view only). It works
 
 | Button | What it does |
 |---|---|
-| Send mail | Sends the real mail (no `[TEST]`) to the config recipients. Saves nothing |
+| Send mail | Sends the real mail to the config recipients. Saves nothing |
 | Save to database | Same save as the scheduled run (needs `dbWrite.enabled` and `DB_HOST` in `allowedHosts`, ITSP or CLLDBS) but it **ignores a row the day already has**: it adds one more row with the same `InfoId` and moves the `Mat_CllRange` mark to the new rate. No mail |
 | Save and send mail | Both (the save part also ignores today's row, as above) |
 
@@ -123,7 +123,7 @@ The month chart labels every day number from 1 to the last day of the month, wri
 
 Each chart point shows the London Fix recorded for that day (the `Londonfix` column, not the `SilverRate` column), so readers can see the number without reading the axis. Labels are drawn by `chooseValueLabels` in `services/chartImage.js`: 9px regular-weight dark orange text (`#c2410c`, so it differs from the blue line) with a white halo, and a small dot on each point.
 
-- 1 Week and the month chart label every point. Each label tries a slot above or below the point, then to the left or right, then further away, and a placement is taken only if it does not touch another label or the line. A label that would stick out past the left or right edge (first or last point) is moved inside the frame instead of being dropped. Several placement orders are tried and the one that skips the fewest labels is kept (0 skipped in 40 random test months).
+- 1 Week and the month chart label every point. On the first working day of a month the month chart has one point only (no line yet): that point gets its label too. Each label tries a slot above or below the point, then to the left or right, then further away, and a placement is taken only if it does not touch another label or the line. A label that would stick out past the left or right edge (first or last point) is moved inside the frame instead of being dropped. Several placement orders are tried and the one that skips the fewest labels is kept (0 skipped in 40 random test months).
 - 1 Year has too many points for that, so each calendar month gets one label: its highest London Fix (the first month on the left may be partial, so up to 13 labels). The label sits above the point. Dips and the latest value are not labelled on this chart (the latest price is the big number at the top of the mail).
 - On the month chart the line is thinner (0.75px instead of 1.75px) wherever a segment touches a Saturday or Sunday (the Friday to Monday stretch), so weekends read as a pause. Weekday gaps such as a holiday keep the normal width.
 - The value axis gets 15px of extra room above and below when labels are on, so labels at the top and bottom of the range are not cut off.

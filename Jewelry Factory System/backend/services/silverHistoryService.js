@@ -11,15 +11,10 @@
  */
 const { getPool, sql } = require('../db');
 const { queryWithDeadlockRetry } = require('../utils/deadlockRetry');
+const { addDays } = require('../jobs/thaiTime');
 
 const TABLE = 'CostDB.dbo.Info_UpMatCurr';
 const YEAR_DAYS = 365;
-
-function shiftDay(day, delta) {
-  const date = new Date(`${day}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + delta);
-  return date.toISOString().slice(0, 10);
-}
 
 /**
  * @param {string} dateThai  mail date 'YYYY-MM-DD' (rows after this day are ignored)
@@ -41,7 +36,7 @@ async function getLondonFixHistory(dateThai) {
 
   const rows = await queryWithDeadlockRetry(
     () => pool.request()
-      .input('fromDay', sql.VarChar(10), shiftDay(lastRowDay, -(YEAR_DAYS - 1)))
+      .input('fromDay', sql.VarChar(10), addDays(lastRowDay, -(YEAR_DAYS - 1)))
       .input('toDay', sql.VarChar(10), lastRowDay),
     `SELECT CONVERT(varchar(10), Modify_Datetime, 23) AS day, Londonfix
        FROM ${TABLE} WITH (NOLOCK)
@@ -62,4 +57,4 @@ async function getLondonFixHistory(dateThai) {
   return { lastDay: days[days.length - 1].day, days };
 }
 
-module.exports = { getLondonFixHistory, shiftDay, YEAR_DAYS };
+module.exports = { getLondonFixHistory, YEAR_DAYS };

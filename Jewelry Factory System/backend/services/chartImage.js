@@ -10,17 +10,19 @@
  * another label or on the line.
  */
 const { Resvg } = require('@resvg/resvg-js');
+const { SILVER } = require('../jobs/mailTheme'); // every colour of the chart (SILVER look of the silver mail)
+const { MONTHS_SHORT: MONTHS } = require('../jobs/thaiTime');
 
 const WIDTH = 430;
 const PAD = { left: 58, right: 44, top: 12 };
 const PLOT_HEIGHT = 144;
-const LINE = '#1b4f9c'; // same blue as the headline and chart titles in the mail (jobs/silverRateJob.js)
-const INK = '#1a1a1a';
-const MUTED = '#5b6270';
-const GRID = '#dcdfe4';
-const FRAME = '#8a8f98';
-const FONT = 'Segoe UI, Arial, Helvetica, sans-serif';
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const LINE = SILVER.ACCENT; // the chart line: same blue as the chart titles in the mail
+const INK = SILVER.TEXT;
+const MUTED = SILVER.TEXT_MUTED;
+const GRID = SILVER.CHART_GRID;
+const FRAME = SILVER.CHART_FRAME;
+const HALO = SILVER.CHART_HALO;
+const FONT = SILVER.CHART_FONT;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_DAYS = 7; // the 1 Week chart shows the last 7 Mon-Fri dates (7 slots, no weekend slots)
 const WEEKEND_LINE_WIDTH = 0.75; // month chart: the line over a Saturday or Sunday is drawn thinner than the weekday line (1.75)
@@ -109,7 +111,7 @@ const VALUE_W = 25; // width of "42.68" at 9px, with a little spare
 const VALUE_H = 9;
 const VALUE_GAP = 4; // distance between a point and its label
 const VALUE_MARGIN = 1.5; // minimum free space around a label
-const VALUE_ORANGE = '#c2410c'; // dark orange: clearly different from the blue line, contrast about 5:1 on white
+const VALUE_ORANGE = SILVER.CHART_VALUE; // dark orange: clearly different from the blue line
 const PEAK_WINDOW_PX = 14; // a standout peak/dip is the highest/lowest point within this many px either side
 const MAX_PEAK_LABELS = 18;
 const VALUE_HEADROOM_PX = 15; // free space kept above the highest and below the lowest point
@@ -367,12 +369,12 @@ function renderSilverChart({ days, lastDay, spanDays = 30, mode, width = WIDTH, 
     });
     monthHighs = [...best.values()];
   }
-  const { labels: valueTexts, skipped } = valueLabels && points.length > 1
+  const { labels: valueTexts, skipped } = valueLabels // one point (first working day of a month) gets its label too
     ? chooseValueLabels(pixelPoints, { left: PAD.left - 3, right: plotRight + 3, top: 2, bottom: plotBottom - 1 }, labelAll ? 'all' : 'peaks', monthHighs)
     : { labels: [], skipped: 0 };
   const dotted = labelAll ? pixelPoints : valueTexts.map((l) => pixelPoints[l.index]);
-  const dots = dotted.map((p) => `<circle cx="${p.px.toFixed(1)}" cy="${p.py.toFixed(1)}" r="2.2" fill="${LINE}" stroke="#ffffff" stroke-width="1"/>`).join('');
-  const valueSvg = valueTexts.map((l) => `<text x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" text-anchor="${l.anchor}" font-size="${VALUE_SIZE}" font-weight="normal" fill="${VALUE_ORANGE}" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke">${l.text}</text>`).join('');
+  const dots = dotted.map((p) => `<circle cx="${p.px.toFixed(1)}" cy="${p.py.toFixed(1)}" r="2.2" fill="${LINE}" stroke="${HALO}" stroke-width="1"/>`).join('');
+  const valueSvg = valueTexts.map((l) => `<text x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" text-anchor="${l.anchor}" font-size="${VALUE_SIZE}" font-weight="normal" fill="${VALUE_ORANGE}" stroke="${HALO}" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke">${l.text}</text>`).join('');
   const axisTitle = `<text x="13" y="${(plotTop + plotHeight / 2).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="bold" fill="${INK}" transform="rotate(-90 13 ${(plotTop + plotHeight / 2).toFixed(1)})">USD per ounce</text>`;
   const legendY = height - 9;
   const legendX = width / 2 - 34;
@@ -380,7 +382,7 @@ function renderSilverChart({ days, lastDay, spanDays = 30, mode, width = WIDTH, 
     + `<text x="${legendX + 24}" y="${legendY}" font-size="10.5" fill="${MUTED}">London Fix</text>`;
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="${FONT}">`
-    + `<rect width="${width}" height="${height}" fill="#ffffff"/>${horizontal}${vertical}`
+    + `<rect width="${width}" height="${height}" fill="${SILVER.PAGE_BG}"/>${horizontal}${vertical}`
     + `<rect x="${PAD.left}" y="${plotTop}" width="${plotW}" height="${plotHeight}" fill="none" stroke="${FRAME}" stroke-width="1"/>`
     + (points.length > 1 ? linePaths : `<circle cx="${x(offsetOf(points[0].day)).toFixed(1)}" cy="${y(points[0].value).toFixed(1)}" r="2" fill="${LINE}"/>`)
     + `${dots}${valueSvg}${axisTitle}${legend}</svg>`;

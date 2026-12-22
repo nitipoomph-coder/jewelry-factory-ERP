@@ -19,9 +19,9 @@
  *   - more than giveUpAfterMinutes past its time -> give up (also the limit for catching up after a late start)
  * Run this on ONE machine only, otherwise the mail is sent once per machine.
  */
-const fs = require('fs');
 const path = require('path');
-const { loadConfig, jobSlots } = require('./jobConfig');
+const { loadConfig, jobSlots, retrySettings } = require('./jobConfig');
+const { readJson, writeJsonAtomic } = require('./jsonFile');
 const { thaiClock, parseTime } = require('./thaiTime');
 const { hasRunDays, isRunDay } = require('./runDays');
 const { isSchedulerEnabled } = require('./schedulerSwitch');
@@ -32,12 +32,9 @@ const DEFAULT_STATE_PATH = path.join(__dirname, '..', 'data', 'auto-jobs-state.j
 
 /** Reads the state file fresh from disk (the status API uses this; the file is the single source of truth). */
 function readState(statePath = DEFAULT_STATE_PATH) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-    return { jobs: parsed.jobs || {}, history: Array.isArray(parsed.history) ? parsed.history : [] };
-  } catch {
-    return { jobs: {}, history: [] };
-  }
+  const parsed = readJson(statePath);
+  if (!parsed || typeof parsed !== 'object') return { jobs: {}, history: [] };
+  return { jobs: parsed.jobs || {}, history: Array.isArray(parsed.history) ? parsed.history : [] };
 }
 
 function freshSteps(job) {
@@ -55,10 +52,7 @@ function createScheduler({ jobs, readConfig = loadConfig, statePath = DEFAULT_ST
 
   function saveState() {
     try {
-      fs.mkdirSync(path.dirname(statePath), { recursive: true });
-      const tmp = `${statePath}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(state, null, 2), 'utf8');
-      fs.renameSync(tmp, statePath);
+      writeJsonAtomic(statePath, state);
     } catch (err) {
       log.error(`❌ [AUTO JOBS] Cannot save state: ${err.message}`);
     }
@@ -179,8 +173,7 @@ function createScheduler({ jobs, readConfig = loadConfig, statePath = DEFAULT_ST
           }
           if (today && previous.status !== 'retrying') continue; // ok / skipped / gave_up
 
-          const retryEvery = Number(jobCfg.retryEveryMinutes) > 0 ? Number(jobCfg.retryEveryMinutes) : 5;
-          const giveUpAfter = Number(jobCfg.giveUpAfterMinutes) > 0 ? Number(jobCfg.giveUpAfterMinutes) : 120;
+          const { retryEvery, giveUpAfter } = retrySettings(jobCfg);
 
           if (now.minutes - scheduled > giveUpAfter) {
             const attempts = today ? previous.attempts : 0;

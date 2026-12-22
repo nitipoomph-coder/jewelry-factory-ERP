@@ -95,7 +95,7 @@ async function main() {
   await check('mail: subject pattern, heading, four cells, signs after the numbers', () => {
     const m = buildEmail({ dateThai: FRIDAY, figures });
     assert.strictEqual(m.subject, 'SSA_PO_02_Sales Amount Weekly 18 December 2026 1,223,513.08 $');
-    assert.strictEqual(buildEmail({ dateThai: FRIDAY, figures }, { test: true }).subject, `[TEST] ${m.subject}`);
+    assert(!m.subject.includes('[TEST]'), 'no [TEST] mark (a test mail looks like the real one)');
     assert(m.html.includes('Sales Amount Weekly 01 – 18 December 2026'), 'heading shows the period');
     for (const label of ['Target', 'Achieved', 'Amount to achieve Target', '% to Target']) assert(m.html.includes(`>${label}</div>`), label);
     for (const value of ['1,500,000.00', '1,223,513.08', '276,486.92']) assert(m.html.includes(`>${value} <span style="font-size:16px;">$</span>`), value);
@@ -158,10 +158,14 @@ async function main() {
     assert(calls.send[0].subject.includes('19 December 2026'));
     assert.deepStrictEqual(calls.read, [SATURDAY]);
   });
-  await check('run: test mail (test: true) sends a [TEST] mail on any day; dry run and save send nothing', async () => {
+  await check('run: test mail (test: true) goes only to the test address, same subject, on any day; dry run and save send nothing', async () => {
     reset();
-    const t = await job.run({ ...base, dateThai: SATURDAY, test: true });
-    assert(t.status === 'ok' && calls.send.length === 1 && calls.send[0].subject.startsWith('[TEST] '));
+    await assert.rejects(job.run({ ...base, dateThai: SATURDAY, test: true }), /test address/, 'no test address: refused');
+    assert.strictEqual(calls.send.length, 0);
+    const t = await job.run({ ...base, dateThai: SATURDAY, test: true, overrides: { to: 'tester@clljewelry.com', cc: 'b@clljewelry.com' } });
+    assert(t.status === 'ok' && calls.send.length === 1);
+    assert.strictEqual(calls.send[0].subject, 'SSA_PO_02_Sales Amount Weekly 19 December 2026 1,223,513.08 $');
+    assert.deepStrictEqual([calls.send[0].to, calls.send[0].cc, calls.send[0].bcc], [['tester@clljewelry.com'], [], []], 'never the real to / cc / bcc');
     reset();
     const d = await job.run({ ...base, dateThai: FRIDAY, dryRun: true });
     assert(d.status === 'dry-run' && d.email.subject.includes('1,223,513.08 $'));

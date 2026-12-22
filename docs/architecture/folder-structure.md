@@ -267,10 +267,14 @@ gemstone-lifecycle-management/
         ├── jobs/                      # ⏰ Auto Jobs (Scheduler switch on the page, default from AUTO_JOBS_ENABLED; one machine only)
         │   ├── scheduler.js           # Ticks every 30 s (Thai time): per job and run time (slot): run, retry, catch up, give up; state in data/auto-jobs-state.json (a job with `times` has one state entry per round)
         │   ├── schedulerSwitch.js     # Scheduler On/Off choice saved in data/auto-jobs-scheduler.json (else AUTO_JOBS_ENABLED)
-        │   ├── jobConfig.js           # Loads config/autoJobs.json, validates To/CC/BCC (company domains only)
+        │   ├── jobConfig.js           # Loads config/autoJobs.json, validates To/CC/BCC (company domains only); recipientsFor: a test mail goes only to testTo
+        │   ├── mailFormat.js          # Shared number/text formats of the mails (money, fixed2, whole, esc)
+        │   ├── mailTheme.js           # Every mail colour and font by role (REPORT, SILVER), footer, reportMail, titleBand, previewPage
+        │   ├── sendJobMail.js         # Sends one job mail, reports the Send/Accepted steps, per-address answers
+        │   ├── jsonFile.js            # Small data files: readJson, writeJsonAtomic (temp file + rename)
         │   ├── registry.js            # List of all jobs (add a job here + a block in config/autoJobs.json)
         │   ├── statusView.js          # Builds the Auto Jobs page payload from config + saved state
-        │   ├── thaiTime.js            # Thailand time helpers (UTC+7)
+        │   ├── thaiTime.js            # Thailand time and date helpers (UTC+7): thaiNow, todayThai, addDays, month names, date formats, clock12
         │   ├── runDays.js             # Shared run days of a job (`runDays: [5]` = Fridays only): scheduler does not wake it on other days, page shows Not today (see docs/modules/auto-jobs.md)
         │   ├── approveDateJob.js      # Approve Date mail, two rounds a day (jobs.approveDate.times): orders approved since the previous round (SELECT only), summary + order table, Preview and Run now
         │   ├── approveWindow.js       # Calendar helpers of the rounds (weekend, previous working day, round names)
@@ -288,7 +292,8 @@ gemstone-lifecycle-management/
         │   ├── test-top-gallery.js    # Read-only check of the Top Item Gallery source: handler totals vs VW_Web_SalesAllOrders, and with all four excludes vs the old VW_Web_SalesDashboard; exit 1 on failure
         │   ├── test-run-days.js       # Checks of the shared run-days helper (weekday, next run day, label, bad values, status view); no DB, no mail
         │   ├── test-sales-target.js   # Checks of the Sales Target job with stubbed mail and database (no mail, no DB write); --db reads the real month to date (SELECT only)
-        │   └── test-silver-mail.js    # Manual test of silverRateJob: [TEST] mail to config recipients or --to/--cc/--bcc (--dry-run prints, sends nothing; still reads Kitco and SELECTs the chart data)
+        │   ├── test-mail-colours.js   # Check: no hard-coded mail colour outside jobs/mailTheme.js
+        │   └── test-silver-mail.js    # Manual test of silverRateJob: the real mail, only to testTo or --to (--dry-run prints, sends nothing; still reads Kitco and SELECTs the chart data)
         │
         └── sql/                        # 🗄️ SP baselines, views, and planned index scripts
             ├── views/                  # View definitions the owner runs in SSMS (VW_Web_SalesDashboard, VW_Web_SalesAllOrders, VW_Web_SalesAllOrdersHD); agents never run them

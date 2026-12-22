@@ -1,6 +1,6 @@
 /**
  * Mail Service
- * Used by: Auto Jobs (silver rate, approve-date summary) and scripts/test-silver-mail.js
+ * Used by: Auto Jobs (jobs/sendJobMail.js and oldPendingJob.js: silver rate, approve date, sales target, old pending) and scripts/test-silver-mail.js
  * Description: sends email through the company SMTP server.
  * Config (.env): SMTP_HOST, SMTP_PORT, MAIL_FROM, and for login mode SMTP_USER + SMTP_PASS
  *   Company server: mail.clljewelry.com, port 25 with STARTTLS.

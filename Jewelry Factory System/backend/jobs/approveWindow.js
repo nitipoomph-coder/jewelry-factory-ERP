@@ -5,12 +5,7 @@
  * has not carried yet). What is left here is the calendar part: the mail runs Monday to Friday only (decided 2026-12-21), and the name of a round.
  */
 const { addDays, parseTime } = require('./thaiTime');
-
-/** Saturday or Sunday: no round runs. */
-function isWeekend(dateThai) {
-  const day = new Date(`${dateThai}T00:00:00Z`).getUTCDay();
-  return day === 0 || day === 6;
-}
+const { isWeekend } = require('./runDays'); // Saturday or Sunday: no round runs
 
 /** Previous day a round runs (Saturday and Sunday are skipped, so Monday looks back to Friday). */
 function previousWorkingDay(dateThai) {

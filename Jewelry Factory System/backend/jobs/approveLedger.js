@@ -10,10 +10,10 @@
  * startedOn = the first day the ledger was used. Orders approved before it are never taken (they were sent by the old rule or by hand),
  * so switching on the ledger does not repeat yesterday's mails.
  */
-const fs = require('fs');
 const path = require('path');
 const { previousWorkingDay } = require('./approveWindow');
 const { addDays } = require('./thaiTime');
+const { readJson, writeJsonAtomic } = require('./jsonFile');
 
 const DEFAULT_LEDGER_PATH = path.join(__dirname, '..', 'data', 'approve-date-ledger.json');
 const KEEP_DAYS = 7; // how long an order number stays in the ledger
@@ -22,21 +22,15 @@ const empty = () => ({ startedOn: null, mailed: {} });
 
 /** Reads the ledger fresh from disk; a missing or broken file is an empty ledger. */
 function readLedger(ledgerPath = DEFAULT_LEDGER_PATH) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
-    const mailed = parsed && typeof parsed.mailed === 'object' && parsed.mailed ? parsed.mailed : {};
-    return { startedOn: typeof parsed.startedOn === 'string' ? parsed.startedOn : null, mailed };
-  } catch {
-    return empty();
-  }
+  const parsed = readJson(ledgerPath);
+  if (!parsed || typeof parsed !== 'object') return empty();
+  const mailed = typeof parsed.mailed === 'object' && parsed.mailed ? parsed.mailed : {};
+  return { startedOn: typeof parsed.startedOn === 'string' ? parsed.startedOn : null, mailed };
 }
 
 /** Saves the ledger (temporary file, then rename, so a crash never leaves half a file). */
 function writeLedger(ledger, ledgerPath = DEFAULT_LEDGER_PATH) {
-  fs.mkdirSync(path.dirname(ledgerPath), { recursive: true });
-  const tmp = `${ledgerPath}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(ledger, null, 2), 'utf8');
-  fs.renameSync(tmp, ledgerPath);
+  writeJsonAtomic(ledgerPath, ledger);
 }
 
 /** First day orders are taken from: the previous working day (leftovers of the last round), but never before the ledger started. */

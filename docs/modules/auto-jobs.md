@@ -20,10 +20,12 @@ Settings and code that belong to one job are in that job's file.
 |--------------|-----------|------------------|
 | Change To / CC / BCC of a job | `backend/config/autoJobs.json` → `jobs.<id>.to / cc / bcc` (each job has its own lists) | No (file is read on every run) |
 | Change the send time of a job | `backend/config/autoJobs.json` → `jobs.<id>.time` (`"HH:mm"`, Thai time) or `jobs.<id>.times` (list, for a job with several rounds) | No |
-| Change the sender name shown to the readers, per job | `backend/config/autoJobs.json` → `jobs.<id>.fromName` (the address stays `MAIL_FROM`; empty or missing = the name inside `MAIL_FROM`) | No |
+| Give one job its own sender name (not used: every job sends as **CLL Jewelry**, the name in `MAIL_FROM`) | `backend/config/autoJobs.json` → `jobs.<id>.fromName` (the address stays `MAIL_FROM`; leave it out to keep CLL Jewelry) | No |
 | Change retry / give-up time | `backend/config/autoJobs.json` → `retryEveryMinutes`, `giveUpAfterMinutes` | No |
 | Pause one job | `backend/config/autoJobs.json` → `"enabled": false` | No |
 | Allow another mail domain | `backend/config/autoJobs.json` → `allowedDomains` | No |
+| Change who gets the test mails | `backend/config/autoJobs.json` → `testTo` (top level, one company address) | No |
+| Change a mail colour or font | `backend/jobs/mailTheme.js` (the only place; `REPORT` = the table mails, `SILVER` = the silver card and its charts) | Restarts by itself (nodemon) |
 | Turn the whole scheduler on/off | The **Scheduler switch** on the Auto Jobs page (admin) | No |
 | Change the scheduler's default (used when no choice is saved) | `backend/.env` → `AUTO_JOBS_ENABLED=true/false` | **Yes** |
 | Show / hide the "data is being tested" banner for non-admin users | `backend/.env` → `SYSTEM_TEST_NOTICE=true/false` (text: `SYSTEM_TEST_NOTICE_TEXT`) | **Yes** |
@@ -40,6 +42,7 @@ Settings and code that belong to one job are in that job's file.
 - At least one `to` address is required. Addresses are lower-cased.
 - Mail sent by a script does not appear in the sender's **Sent Items**. Put a mailbox in `bcc` as proof of sending (now `itprogram3`) and look in its Inbox.
 - "Accepted" in the history table means the mail server took the mail. It does not mean delivered or read.
+- **Test mails** (the `POST /api/admin/auto-jobs/:id/test` route and the test scripts) go **only** to the test address: `testTo` in the config, or a script's `--to=`. Never to a job's `to` / `cc` / `bcc` (cc and bcc are always empty for a test); without a test address the test is refused. A test mail is the same mail as the real one, the subject has no `[TEST]` (decided 2026-12-22). It writes no state, history, ledger, sent file or database row. One rule for every job: `recipientsFor` in `backend/jobs/jobConfig.js`.
 
 ## `.env` keys
 
@@ -47,7 +50,7 @@ Settings and code that belong to one job are in that job's file.
 |-----|---------|
 | `AUTO_JOBS_ENABLED` | The **default** of the Scheduler switch, used only when no choice is saved on this machine. Keep the scheduler on for **one machine only**, otherwise the mail is sent twice. |
 | `SYSTEM_TEST_NOTICE` | `true` shows the "data is being tested" banner to every user except admin. |
-| `MAIL_FROM` | Sender address, with the default display name (a job can show another name with `jobs.<id>.fromName`; the address does not change). |
+| `MAIL_FROM` | Sender name and address for every job: `"CLL Jewelry <address>"`. CLL Jewelry is the one sender name; `jobs.<id>.fromName` could override it for one job, but no job sets it. |
 | `SMTP_HOST`, `SMTP_PORT` | Mail server (port 25, STARTTLS). |
 | `SMTP_AUTH` | `false` = send without login (office network only). SMTP login currently fails with 535. Do not retry login. |
 | `SMTP_LEGACY_TLS`, `SMTP_PINNED_CERT_SHA256` | The mail server only speaks TLS 1.0 with a self-issued certificate. Legacy TLS is allowed for this one host, and the certificate is pinned by fingerprint. Never turn certificate checks off. If TLS fails, stop and ask IT. |
@@ -72,7 +75,7 @@ The top band of the page has a Scheduler On/Off switch (admin only). A click ask
 
 ## Add a new job
 
-1. Write `backend/jobs/<name>Job.js` following the shape of `silverRateJob.js`: `id`, `label`, `steps`, `run()`, and per-recipient results.
+1. Write `backend/jobs/<name>Job.js` following the shape of `salesTargetJob.js`: `id`, `label`, `steps`, `SUBJECT_PREFIX`, `buildEmail()`, `run()`, and per-recipient results. Use the shared parts, do not copy them: `recipientsFor` (recipients, test address), `thaiTime.js` (dates), `mailFormat.js` (numbers, `esc`), `mailTheme.js` (colours, `reportMail`, `titleBand`, `previewPage`), `sendJobMail.js` (send and check the answer), `jsonFile.js` (data files). No colour in the job file (`node scripts/test-mail-colours.js` checks it).
 2. List it in `backend/jobs/registry.js`.
 3. Add its block (`enabled`, `time` or `times` for several runs a day, `to`, `cc`, `bcc`, retry settings) to `backend/config/autoJobs.json` and to the example file.
 4. Show its steps in the page by declaring them in the job module (the page reads them from the status API).
@@ -111,9 +114,14 @@ Files of one job are in that job's doc.
 | `frontend/src/components/dashboard/autoJobs/SchedulerSwitch.tsx` | The Scheduler On/Off switch in the top band (asks for a confirmation, shows busy and error) |
 | `backend/jobs/registry.js` | List of known jobs |
 | `frontend/src/components/dashboard/autoJobs/JobRecipients.tsx` | Recipient summary and list shared by the job cards |
-| `backend/jobs/jobConfig.js` | Loads and checks `config/autoJobs.json` and recipients |
-| `backend/jobs/thaiTime.js` | Thai time helpers |
-| `backend/jobs/runDays.js` | Run days of a job (`runDays: [5]`): which days it works, next run day, label (used by `scheduler.js` and `statusView.js`) |
+| `backend/jobs/jobConfig.js` | Loads and checks `config/autoJobs.json` and recipients; `recipientsFor` (test mail only to the test address), `testOverrides`, `readJobConfig`, `retrySettings` |
+| `backend/jobs/thaiTime.js` | Thai time and date helpers: `thaiNow`, `todayThai`, `addDays`, `monthStart`, month names, `formatDayLong` ("10 December 2026"), `formatDayShort` ("Dec 10, 2026"), `clock12` |
+| `backend/jobs/mailFormat.js` | Number and text formats of the mails: `money` (1,234.56), `fixed2` (silver, no commas), `whole`, `esc` |
+| `backend/jobs/mailTheme.js` | Every mail colour and font by role (`REPORT`, `SILVER`), the footer text, `reportMail`, `titleBand`, `previewPage` |
+| `backend/jobs/sendJobMail.js` | Sends one mail, reports the Send / Accepted steps, throws when no address was accepted, returns the per-address answers |
+| `backend/jobs/jsonFile.js` | Reads and writes the small data files (temporary file, then rename) |
+| `backend/scripts/test-mail-colours.js` | Check: no hard-coded colour outside `mailTheme.js` |
+| `backend/jobs/runDays.js` | Run days of a job (`runDays: [5]`): which days it works, next run day, label (used by `scheduler.js` and `statusView.js`); also `isWeekend`, `isFriday` |
 | `backend/jobs/statusView.js` | Builds the status for the page |
 | `backend/services/mailService.js` | SMTP sending (legacy TLS opt-in, certificate pin) |
 | `backend/routes/autoJobs.js` | `GET /api/admin/auto-jobs/status`, `POST /api/admin/auto-jobs/scheduler`, `POST /api/admin/auto-jobs/:id/test`, `POST /api/admin/auto-jobs/:id/run`, `GET /api/admin/auto-jobs/:id/peek`, `GET /api/admin/auto-jobs/:id/preview` (admin only) |
@@ -152,3 +160,5 @@ The page is led by Clawd, a pixel mascot, so the state can be read at a glance. 
 - Customer code only in any job mail, never customer names.
 - Never print or log `SMTP_PASS` or any database password. Never commit `.env`.
 - Never test by bypassing authentication on a real route. Use stubbed data.
+- A test mail goes only to the test address, never to real readers.
+- Mail colours live only in `backend/jobs/mailTheme.js`.

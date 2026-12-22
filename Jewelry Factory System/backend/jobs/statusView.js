@@ -3,7 +3,7 @@
  * Pure function (no file or network access): the route passes everything in.
  */
 const { thaiClock, parseTime, thaiToEpoch, addDays } = require('./thaiTime');
-const { resolveRecipients, jobSlots } = require('./jobConfig');
+const { resolveRecipients, jobSlots, retrySettings } = require('./jobConfig');
 const { isRunDay, nextRunDay, runDaysLabel } = require('./runDays');
 
 const ISO = (ms) => new Date(ms).toISOString();
@@ -24,8 +24,7 @@ function recipientRows(jobCfg, allowedDomains, results) {
 function buildRoundView({ id, job, jobCfg, slot, allowedDomains, state, schedulerEnabled, nowMs }) {
   const now = thaiClock(new Date(nowMs));
   const scheduled = parseTime(slot.time);
-  const retryEvery = Number(jobCfg.retryEveryMinutes) > 0 ? Number(jobCfg.retryEveryMinutes) : 5;
-  const giveUpAfter = Number(jobCfg.giveUpAfterMinutes) > 0 ? Number(jobCfg.giveUpAfterMinutes) : 120;
+  const { retryEvery, giveUpAfter } = retrySettings(jobCfg);
   const st = state.jobs[slot.key] && state.jobs[slot.key].date === now.date ? state.jobs[slot.key] : null;
 
   let status;
@@ -72,7 +71,7 @@ function buildRoundView({ id, job, jobCfg, slot, allowedDomains, state, schedule
     attempts: st ? st.attempts || 0 : 0,
     nextAt: nextAt == null ? null : ISO(nextAt),
     price: typeof data.price === 'number' ? data.price : null,
-    /** What the round sent (orders, totals, window), for jobs that report it; null otherwise */
+    /** What the round sent (orders, totals, first day looked at), for jobs that report it; null otherwise */
     summary: data.summary || null,
     /** Figures of a Sales Target round (target, achieved, amount to achieve, percent, period); null for other jobs */
     sales: data.sales || null,

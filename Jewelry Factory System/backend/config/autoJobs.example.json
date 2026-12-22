@@ -7,7 +7,6 @@
     "silverRate": {
       "_help": "Late start: still sends within giveUpAfterMinutes (to 10:00).",
       "enabled": true,
-      "fromName": "CLL Silver Rate",
       "time": "08:00",
       "priceTime": "08:00",
       "retryEveryMinutes": 5,
@@ -27,7 +26,6 @@
     "approveDate": {
       "_help": "Takes every order Sales approved that no mail has carried yet (ledger file data/approve-date-ledger.json). Set the times a few minutes after Sales usually finishes (12:20 and 18:30). skipSalesApprovers = one-click approvers whose orders are left out. Late start: still sends within giveUpAfterMinutes. No new orders = a short notice mail (sendWhenEmpty false turns it off). Monday to Friday only.",
       "enabled": false,
-      "fromName": "CLL Approve Date",
       "times": ["12:20", "18:30"],
       "retryEveryMinutes": 5,
       "giveUpAfterMinutes": 120,
@@ -41,7 +39,6 @@
     "salesTarget": {
       "_help": "Fridays only (Thai date). Late start: still sends within giveUpAfterMinutes (to 20:00). targets = the month's target in USD, key YYYY-MM; the numbers here are examples only. A month with no valid target is skipped (no mail).",
       "enabled": false,
-      "fromName": "CLL Sales Target",
       "time": "18:00",
       "retryEveryMinutes": 5,
       "giveUpAfterMinutes": 120,
@@ -53,7 +50,6 @@
     "oldPending": {
       "_help": "Fridays only (Thai date). One mail per group: open orders (CloseStatus 'N') with these prefixes whose order date is minMonths to maxMonths before the send date (maxMonths null = no upper limit). sales = the exact OrdHD.SalesName values of the group. replyByDays = reply-by date after the send date. A group with no orders gets no mail.",
       "enabled": false,
-      "fromName": "CLL Old Pending Orders",
       "time": "08:00",
       "retryEveryMinutes": 5,
       "giveUpAfterMinutes": 120,

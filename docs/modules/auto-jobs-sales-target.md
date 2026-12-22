@@ -22,7 +22,7 @@ Nothing else is in the mail: no greeting, no customers, no EUR line.
 | Set the target of a month | `backend/config/autoJobs.json` -> `jobs.salesTarget.targets` (`{ "2026-12": 1500000 }`, key `YYYY-MM`, number in USD) | No |
 | Change To / CC / BCC (its own lists) | `jobs.salesTarget.to / cc / bcc` | No |
 | Change the send time | `jobs.salesTarget.time` (`"18:00"`, Thai time) | No |
-| Change the sender name | `jobs.salesTarget.fromName` | No |
+| Change the sender name | Leave unset: the mail goes out as CLL Jewelry (`MAIL_FROM` in `.env`). `jobs.salesTarget.fromName` overrides it for this job only. | No |
 | Change retry / give-up time | `jobs.salesTarget.retryEveryMinutes / giveUpAfterMinutes` | No |
 | Change the subject start (`SSA_PO_02_Sales Amount Weekly`), mail layout | `backend/jobs/salesTargetJob.js` (`SUBJECT_PREFIX`, `buildEmail`) | Yes |
 | Change which sales count | The view `VW_Web_SalesAllOrdersHD` (owner only, `backend/sql/views/VW_Web_SalesAllOrdersHD.sql`) and `backend/services/salesTargetService.js` | Yes |
@@ -34,7 +34,6 @@ Add by hand to `backend/config/autoJobs.json` (the real file is not in git; the 
 ```json
 "salesTarget": {
   "enabled": true,
-  "fromName": "CLL Sales Target",
   "time": "18:00",
   "retryEveryMinutes": 5,
   "giveUpAfterMinutes": 120,
@@ -57,7 +56,7 @@ Job id `salesTarget`, label "Sales Target Mail", one run a day (`time`), state k
 
 ## Mail layout
 
-- **Subject:** `SSA_PO_02_Sales Amount Weekly 18 December 2026 1,223,513.08 $` (Gregorian year; the amount in the subject = Achieved, with `$` after it like the legacy app; a test mail starts with `[TEST] `). The pattern start is the constant `SUBJECT_PREFIX`.
+- **Subject:** `SSA_PO_02_Sales Amount Weekly 18 December 2026 1,223,513.08 $` (Gregorian year; the amount in the subject = Achieved, with `$` after it like the legacy app; a test mail has the same subject and goes only to the test address). The pattern start is the constant `SUBJECT_PREFIX`.
 - **Page:** same style as the Approve mail: a navy heading bar `Sales Amount Weekly 01 – 18 December 2026` (the period shows the figure is cumulative, day numbers have two digits; on the 1st it shows one day, `01 December 2026`), then a strip of 4 cells (Target, Achieved, Amount to achieve Target, % to Target). Sign and unit after the number (`1,223,513.08 $`, `82 %`), numbers in blue. Table layout and inline styles only, no images (Outlook desktop). No greeting line.
 
 ## Data rule

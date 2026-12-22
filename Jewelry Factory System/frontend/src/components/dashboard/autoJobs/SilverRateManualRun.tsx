@@ -75,17 +75,22 @@ export function SilverRateManualRun({ disabled, disabledReason, recipientCount, 
 
   useEffect(() => () => { if (moodTimer.current) clearTimeout(moodTimer.current); }, []);
 
+  // The parent passes a new onPeek on every render (the page clock ticks each second), so keep it in a ref:
+  // Kitco and the database are read once when the panel opens and again only when the refresh button is pressed.
+  const onPeekRef = useRef(onPeek);
+  useEffect(() => { onPeekRef.current = onPeek; });
+
   const loadPeek = useCallback(async () => {
     setPeeking(true);
     try {
-      setPeek(await onPeek());
+      setPeek(await onPeekRef.current());
       setPeekError(null);
     } catch (err) {
       setPeekError(err instanceof Error ? err.message : 'Could not read the price');
     } finally {
       setPeeking(false);
     }
-  }, [onPeek]);
+  }, []);
 
   useEffect(() => {
     void Promise.resolve().then(loadPeek); // start after the effect body, so state is set outside it

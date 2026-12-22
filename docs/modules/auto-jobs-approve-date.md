@@ -12,7 +12,7 @@ Built, **off until you add its block** to `config/autoJobs.json`. Two rounds a d
 |--------------|-----------|------------------|
 | Change To / CC / BCC (its own lists, not the silver ones) | `backend/config/autoJobs.json` → `jobs.approveDate.to / cc / bcc` | No |
 | Change the round times | `jobs.approveDate.times` (list, e.g. `["12:20", "18:30"]`; a little after Sales usually finishes) | No |
-| Change the sender name | `jobs.approveDate.fromName` | No |
+| Change the sender name | Leave unset: the mail goes out as CLL Jewelry (`MAIL_FROM` in `.env`). `jobs.approveDate.fromName` overrides it for this job only. | No |
 | Change which order prefixes are left out of the quantity and amounts | `jobs.approveDate.excludeFromTotals` (default `["BBT"]`) | No |
 | Change which order prefixes are left out of the quantity only | `jobs.approveDate.excludeFromQty` (default `["BBP"]`) | No |
 | Turn off the "no new orders" notice mail | `jobs.approveDate.sendWhenEmpty: false` (default true = a scheduled round with no order sends the notice) | No |
@@ -37,6 +37,7 @@ Job id `approveDate`, label "Approve Date Mail". Built to replace the legacy mai
 
 ## Test mail
 
+- **Test mail:** the same mail as the real one (same subject, no `[TEST]`), sent only to the test address (`testTo` in the config), never to the round's to / cc / bcc. It writes no ledger.
 - **Check without sending:** `node scripts/test-approve-date.js` (logic checks) and `node scripts/test-approve-date.js --db` (reads the orders the next mail would hold; `--since=YYYY-MM-DD` lists every order Sales approved since that day, ledger not used; SELECT only).
 
 ## Files

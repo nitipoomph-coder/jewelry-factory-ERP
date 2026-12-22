@@ -10,29 +10,14 @@
  *   that starts at 01:00 UTC on the same date). Check value: 2026-12-11 08:00 → open 42.918.
  * Data boundary: read-only, no database access.
  */
+const { todayThai, isIsoDate, addDays } = require('../jobs/thaiTime');
+
 const KITCO_ARCHIVE_URL = 'https://www.kitco.com/api/historical/archive';
 const KITCO_PAGE_URL = 'https://www.kitco.com/charts/historical/silver';
 const THAI_UTC_OFFSET_HOURS = 7;
 const REQUEST_TIMEOUT_MS = 20000;
 const PREVIOUS_LOOKBACK_DAYS = 7; // covers weekends and short holidays when looking for the previous trading day
 const PRICE_FIELDS = ['open', 'high', 'low', 'close'];
-
-function isIsoDate(value) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false;
-  const d = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
-}
-
-function shiftDate(dateStr, days) {
-  const d = new Date(`${dateStr}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
-// Today's date in Thailand as YYYY-MM-DD.
-function todayThai(now = new Date()) {
-  return new Date(now.getTime() + THAI_UTC_OFFSET_HOURS * 3600 * 1000).toISOString().slice(0, 10);
-}
 
 async function fetchHourlyBars(fromDate, toDate) {
   const url = `${KITCO_ARCHIVE_URL}?symbol=AG&resolution=hour&from=${fromDate}&to=${toDate}&currency=USD`;
@@ -98,7 +83,7 @@ async function getSilverAtThai(dateThai = todayThai(), timeThai = '08:00') {
   const targetMs = Date.parse(`${dateThai}T00:00:00Z`) + (hourThai - THAI_UTC_OFFSET_HOURS) * 3600 * 1000;
   const stampUtc = new Date(targetMs).toISOString().replace('.000Z', 'Z');
   const hourUtc = new Date(targetMs).getUTCHours();
-  const bars = await fetchHourlyBars(shiftDate(dateThai, -PREVIOUS_LOOKBACK_DAYS), dateThai);
+  const bars = await fetchHourlyBars(addDays(dateThai, -PREVIOUS_LOOKBACK_DAYS), dateThai);
   const bar = bars.find((b) => b && Date.parse(b.stamp) === targetMs);
   if (!bar) {
     throw new Error(`No Kitco price for ${timeThai} Thai on ${dateThai} (market closed or hour not published yet?)`);
@@ -162,7 +147,7 @@ const LATEST_MAX_AGE_MS = 75 * 60 * 1000; // an hourly bar is 1 hour long; older
 async function getSilverLatest(now = new Date()) {
   const dateThai = todayThai(now);
   const timeThai = new Date(now.getTime() + THAI_UTC_OFFSET_HOURS * 3600 * 1000).toISOString().slice(11, 16);
-  const bars = await fetchHourlyBars(shiftDate(dateThai, -PREVIOUS_LOOKBACK_DAYS), shiftDate(dateThai, 1));
+  const bars = await fetchHourlyBars(addDays(dateThai, -PREVIOUS_LOOKBACK_DAYS), addDays(dateThai, 1));
   const valid = bars.filter((b) => b && Date.parse(b.stamp) <= now.getTime() && isValidPrice(b.open) && isValidPrice(b.close));
   const bar = valid.sort((a, b) => Date.parse(b.stamp) - Date.parse(a.stamp))[0];
   if (!bar || now.getTime() - Date.parse(bar.stamp) > LATEST_MAX_AGE_MS) {
@@ -190,4 +175,5 @@ async function getSilverLatest(now = new Date()) {
   };
 }
 
-module.exports = { getSilverLatest, getSilverAtThai, getSilverAt0800Thai, parseWholeHour, todayThai, isIsoDate, shiftDate, fetchHourlyBars };
+// todayThai and isIsoDate live in jobs/thaiTime.js; kept here for the scripts that read them from this file
+module.exports = { getSilverLatest, getSilverAtThai, getSilverAt0800Thai, parseWholeHour, todayThai, isIsoDate, fetchHourlyBars };

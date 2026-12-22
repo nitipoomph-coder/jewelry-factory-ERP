@@ -10,7 +10,7 @@
  */
 const { getPool, sql } = require('../db');
 const { queryWithDeadlockRetry } = require('../utils/deadlockRetry');
-const { addDays } = require('../jobs/thaiTime');
+const { addDays, monthStart } = require('../jobs/thaiTime');
 
 const cents = (value) => Math.round(value * 100) / 100;
 
@@ -18,9 +18,6 @@ const num = (value) => {
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
 };
-
-/** '2026-12-18' -> '2026-12-01' */
-const monthStart = (dateThai) => `${dateThai.slice(0, 7)}-01`;
 
 /**
  * Sales of the month so far, USD.

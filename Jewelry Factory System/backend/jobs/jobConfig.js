@@ -3,6 +3,8 @@
  *
  * File: backend/config/autoJobs.json (real recipients, not in git) - copy from autoJobs.example.json.
  * Data boundary: no database access. Only company addresses (allowedDomains) are accepted.
+ * Test mails: go ONLY to the test address (top-level "testTo" in the config, or --to= of a test script), never to the
+ * job's real to / cc / bcc, and look exactly like the real mail (no "[TEST]" in the subject; decided 2026-12-22). See recipientsFor.
  */
 const fs = require('fs');
 const path = require('path');
@@ -51,6 +53,26 @@ function readPriceTime(jobConfig) {
   return priceTime;
 }
 
+// The block of jobs.<id> in the config, or undefined when the config cannot be read or has no such job (Preview / Run now panels)
+function readJobConfig(id) {
+  try {
+    return loadConfig().jobs[id];
+  } catch {
+    return undefined;
+  }
+}
+
+/** Empty recipient lists (a run that sends nothing) */
+const noRecipients = () => ({ to: [], cc: [], bcc: [] });
+
+/** Retry rules of a job: retryEveryMinutes (default 5), giveUpAfterMinutes (default 120). Used by the scheduler and the page. */
+function retrySettings(jobCfg) {
+  return {
+    retryEvery: Number(jobCfg.retryEveryMinutes) > 0 ? Number(jobCfg.retryEveryMinutes) : 5,
+    giveUpAfter: Number(jobCfg.giveUpAfterMinutes) > 0 ? Number(jobCfg.giveUpAfterMinutes) : 120,
+  };
+}
+
 // Returns { to, cc, bcc } as clean lower-case address lists, or throws with a clear message.
 function resolveRecipients({ to, cc, bcc }, allowedDomains) {
   const lists = {
@@ -71,6 +93,29 @@ function resolveRecipients({ to, cc, bcc }, allowedDomains) {
 }
 
 /**
+ * Who a run mails. The one rule for every job:
+ *   test mail -> ONLY overrides.to (the test address); cc and bcc are always empty; the job's real lists are never used.
+ *                Throws when there is no test address.
+ *   real run  -> the job's to / cc / bcc, with any override field replacing the job's field.
+ * @param {{ jobConfig?: object, overrides?: { to?: any, cc?: any, bcc?: any }, test?: boolean, allowedDomains: string[] }} args
+ */
+function recipientsFor({ jobConfig, overrides, test = false, allowedDomains }) {
+  if (test) {
+    const to = overrides && overrides.to;
+    if (!toAddressList(to).length) {
+      throw new Error('A test mail needs a test address: set "testTo" in config/autoJobs.json or pass --to=name@clljewelry.com (a test never goes to the real recipients)');
+    }
+    return resolveRecipients({ to }, allowedDomains);
+  }
+  return resolveRecipients({ ...(jobConfig || {}), ...(overrides || {}) }, allowedDomains);
+}
+
+/** Overrides for a test mail: the address given (script --to=) or else the config's "testTo". */
+function testOverrides(config, to) {
+  return { to: to !== undefined && to !== '' ? to : config && config.testTo };
+}
+
+/**
  * The runs of one job per day ("slots"). `times` (["12:00", "18:00"]) wins over `time` ("08:00").
  * A job with `time` has one slot whose state key is the job id (state files written before rounds existed keep working).
  * A job with `times` has one slot per time, state key `<id>#<HHMM>`, so every round has its own status, retries and history.
@@ -86,4 +131,4 @@ function jobSlots(id, jobCfg) {
   return [{ key: id, time: jobCfg.time, index: 0, count: 1, times: [jobCfg.time], multi: false }];
 }
 
-module.exports = { loadConfig, resolveRecipients, readPriceTime, jobSlots, CONFIG_PATH };
+module.exports = { loadConfig, readJobConfig, noRecipients, retrySettings, resolveRecipients, recipientsFor, testOverrides, readPriceTime, jobSlots, CONFIG_PATH };

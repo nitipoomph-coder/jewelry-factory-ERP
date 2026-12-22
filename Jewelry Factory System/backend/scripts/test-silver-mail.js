@@ -2,20 +2,20 @@
  * Manual test of the silver rate job: email the 08:00 (Thailand) silver rate from Kitco.
  *
  * Usage (from the backend folder):
- *   node scripts/test-silver-mail.js                          -> today (Thai date), send to the config recipients
+ *   node scripts/test-silver-mail.js                          -> today (Thai date), send to the test address ("testTo" in config/autoJobs.json)
  *   node scripts/test-silver-mail.js 2026-12-11               -> that Thai date
  *   node scripts/test-silver-mail.js --dry-run                -> print only, send nothing
- *   node scripts/test-silver-mail.js --to=a@clljewelry.com --cc=b@clljewelry.com,c@clljewelry.com --bcc=d@clljewelry.com
- *       -> override recipients for this run (company addresses only); --cc= (empty) clears CC
+ *   node scripts/test-silver-mail.js --to=a@clljewelry.com    -> send to this address instead of testTo (company addresses only)
  *
- * Recipients come from config/autoJobs.json -> jobs.silverRate unless overridden.
- * The subject starts with [TEST]. No database access, no schedule, no run history is written.
+ * A test mail is the same mail as the real one (no "[TEST]" in the subject) and goes ONLY to the test address:
+ * never to the real to / cc / bcc of jobs.silverRate. No database save, no schedule, no run history is written
+ * (the charts read the database with SELECT only).
  */
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
-const { todayThai, isIsoDate } = require('../services/silverPriceService');
-const { loadConfig } = require('../jobs/jobConfig');
+const { todayThai, isIsoDate } = require('../jobs/thaiTime');
+const { loadConfig, testOverrides } = require('../jobs/jobConfig');
 const silverRateJob = require('../jobs/silverRateJob');
 
 function flag(args, name) {
@@ -33,11 +33,8 @@ async function main() {
   const jobConfig = config.jobs[silverRateJob.id];
   if (!jobConfig) throw new Error(`config/autoJobs.json has no "${silverRateJob.id}" job`);
 
-  const overrides = {};
-  for (const field of ['to', 'cc', 'bcc']) {
-    const value = flag(args, field);
-    if (value !== undefined) overrides[field] = value;
-  }
+  if (flag(args, 'cc') !== undefined || flag(args, 'bcc') !== undefined) throw new Error('--cc and --bcc are gone: a test mail goes only to the test address');
+  const overrides = testOverrides(config, flag(args, 'to'));
 
   console.log(`🔎 Reading Kitco silver price for 08:00 Thai on ${dateThai} ...`);
   const result = await silverRateJob.run({

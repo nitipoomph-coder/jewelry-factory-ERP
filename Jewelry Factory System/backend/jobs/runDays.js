@@ -21,6 +21,17 @@ function weekdayOf(dateThai) {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 }
 
+const FRIDAY = 5;
+
+/** Saturday or Sunday (Thai calendar date) */
+function isWeekend(dateThai) {
+  const day = weekdayOf(dateThai);
+  return day === 0 || day === 6;
+}
+
+/** Friday (Thai calendar date) */
+const isFriday = (dateThai) => weekdayOf(dateThai) === FRIDAY;
+
 /** True when the job limits itself to some days. Throws on a bad runDays so a typo is found at start-up, not by a silent job. */
 function hasRunDays(job, id = job && job.id) {
   if (!job || job.runDays === undefined) return false;
@@ -52,4 +63,4 @@ function runDaysLabel(job) {
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-module.exports = { weekdayOf, hasRunDays, isRunDay, nextRunDay, runDaysLabel };
+module.exports = { FRIDAY, weekdayOf, isWeekend, isFriday, hasRunDays, isRunDay, nextRunDay, runDaysLabel };

@@ -5,8 +5,8 @@
  * Effective value = the saved choice if there is one, otherwise the AUTO_JOBS_ENABLED default from .env.
  * The scheduler reads it on every tick, so a change works without restarting the backend.
  */
-const fs = require('fs');
 const path = require('path');
+const { readJson, writeJsonAtomic } = require('./jsonFile');
 
 const DEFAULT_SWITCH_PATH = path.join(__dirname, '..', 'data', 'auto-jobs-scheduler.json');
 
@@ -16,13 +16,9 @@ function envDefault() {
 
 /** The saved choice ({ enabled, changedAt, changedBy }) or null when there is none (or the file is unreadable). */
 function readSwitch(switchPath = DEFAULT_SWITCH_PATH) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(switchPath, 'utf8'));
-    if (parsed && typeof parsed.enabled === 'boolean') {
-      return { enabled: parsed.enabled, changedAt: parsed.changedAt || null, changedBy: parsed.changedBy || null };
-    }
-  } catch {
-    // no file yet or not valid JSON: fall back to the .env default
+  const parsed = readJson(switchPath); // no file yet or not valid JSON: null, so the .env default is used
+  if (parsed && typeof parsed.enabled === 'boolean') {
+    return { enabled: parsed.enabled, changedAt: parsed.changedAt || null, changedBy: parsed.changedBy || null };
   }
   return null;
 }
@@ -36,10 +32,7 @@ function isSchedulerEnabled(switchPath = DEFAULT_SWITCH_PATH, defaultEnabled = e
 /** Saves the choice (written to a temp file first, then renamed). Throws when the file cannot be written. */
 function writeSwitch(enabled, changedBy, switchPath = DEFAULT_SWITCH_PATH, now = new Date()) {
   const record = { enabled: Boolean(enabled), changedAt: now.toISOString(), changedBy: changedBy || null };
-  fs.mkdirSync(path.dirname(switchPath), { recursive: true });
-  const tmp = `${switchPath}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(record, null, 2), 'utf8');
-  fs.renameSync(tmp, switchPath);
+  writeJsonAtomic(switchPath, record);
   return record;
 }
 

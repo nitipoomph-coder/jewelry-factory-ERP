@@ -846,3 +846,37 @@ Orders are read from `OrdRecHD` (`SalesAppvStatus = 'Y'`, `SalesAppvDate` from t
 1. Find out WHEN the old process runs in its own workflow (here the audit table `PCCAudit` has every approval with its time) before choosing a time window.
 2. A time stamp written by the legacy program (`CreateDate`) can be rewritten; do not use it to decide which batch an order belongs to. Remember what was sent instead.
 3. When a new rule is claimed to match, compare it over several days, orders AND amounts AND weight, and look at the orders that differ.
+
+## Issue: Silver Run now panel read Kitco and the database every second
+**Date:** 2026-12-22
+**Component:** `frontend/src/components/dashboard/autoJobs/SilverRateManualRun.tsx`
+
+### Symptoms:
+While the Silver Rate card was open on the Auto Jobs page, `GET /api/admin/auto-jobs/silverRate/peek` ran once a second: one Kitco request and one `Info_UpMatCurr` SELECT per second.
+
+### Root Cause:
+The page clock ticks every second and re-renders the cards; the card passes a new `onPeek` function on every render. The panel's `loadPeek` depended on `onPeek`, and an effect ran `loadPeek` whenever it changed. The Sales Target and Approve Date panels already kept `onPeek` in a ref; the silver panel did not.
+
+### Fix:
+`onPeek` is kept in a ref (as in the other two panels): the panel reads once when it opens and again only on the refresh button.
+
+### Prevention & Lessons Learned:
+1. A callback prop from a parent that re-renders on a timer must not be an effect dependency; keep it in a ref.
+2. When one copy of a component is fixed, fix its copies too (the three Run now panels were near copies).
+
+## Issue: Test mails reached the real readers
+**Date:** 2026-12-22
+**Component:** `backend/jobs/*Job.js`, `backend/routes/autoJobs.js`, `backend/scripts/test-silver-mail.js`
+
+### Symptoms:
+The test route sent the test mail to every real recipient of the job, and a script run with `--to=` still copied the job's real CC and BCC (the overrides were merged field by field into the job's lists). Only the `[TEST]` subject mark told readers it was a test.
+
+### Root Cause:
+Each job built its own recipient lists as `{ ...jobConfig, ...overrides }`, written four times by different sessions, so there was no single rule for a test.
+
+### Fix:
+One rule in `jobs/jobConfig.js` (`recipientsFor`): a test mail goes only to the test address (`testTo` in the config or `--to=`), cc and bcc empty, refused without an address. The `[TEST]` mark was removed (decided 2026-12-22), so a test mail is the real mail. The duplicated helpers, colours and send code were moved to shared files at the same time; every mail was compared byte for byte before and after (identical).
+
+### Prevention & Lessons Learned:
+1. Safety rules that every job needs (who gets a test) belong in one shared function, not in each job.
+2. Before merging copied code, snapshot every output with fixed data and compare after each step.

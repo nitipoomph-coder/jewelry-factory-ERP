@@ -8,13 +8,19 @@
  * (services/silverRateDbService.js): off unless jobs.silverRate.dbWrite.enabled is true, ITSP only, real runs only (08:00 scheduler or the manual buttons, never test mail or dry-run).
  * If the chart data cannot be read, the mail is still sent without the charts. If the database save fails, the mail is still sent.
  * Weekends (Thai date) are skipped because the market is closed.
+ * A test mail (test: true) is the same mail as the real one, sent only to the test address (jobConfig.recipientsFor), with no database save.
+ * Colours and fonts: jobs/mailTheme.js (SILVER).
  */
-const { getSilverAtThai, getSilverLatest, todayThai } = require('../services/silverPriceService');
-const { sendMail } = require('../services/mailService');
-const { getLondonFixHistory, shiftDay } = require('../services/silverHistoryService');
+const { getSilverAtThai, getSilverLatest } = require('../services/silverPriceService');
+const { getLondonFixHistory } = require('../services/silverHistoryService');
 const { recordSilverRate, readDbWriteConfig, readDayRows } = require('../services/silverRateDbService');
 const { renderSilverChart, lastWeekdays, WEEK_DAYS } = require('../services/chartImage');
-const { resolveRecipients, readPriceTime } = require('./jobConfig');
+const { recipientsFor, noRecipients, readPriceTime } = require('./jobConfig');
+const { MONTHS_SHORT, todayThai, addDays, monthStart, formatDayShort, clock12 } = require('./thaiTime');
+const { isWeekend } = require('./runDays');
+const { fixed2 } = require('./mailFormat');
+const { SILVER, FOOTER_TEXT, previewPage } = require('./mailTheme');
+const { sendJobMail } = require('./sendJobMail');
 
 const id = 'silverRate';
 const label = 'Silver Rate Mail';
@@ -26,29 +32,19 @@ const steps = [
   { key: 'accepted', label: 'Mail server accepted' },
 ];
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// Start of the subject. The mail adds "<date> <time> (TH) - <price> USD/Oz" after it.
+const SUBJECT_PREFIX = 'Silver Rate :';
 
 // "2026-12-11" -> "Dec 11, 2026 08:00 Thailand Time" (the scheduled run reads the priceTime bar, 08:00 by default; a manual run passes the current time)
 function formatThaiStamp(dateThai, time = '08:00') {
   const [year, month, day] = dateThai.split('-');
-  return `${MONTHS[Number(month) - 1]} ${day}, ${year} ${time} Thailand Time`;
+  return `${MONTHS_SHORT[Number(month) - 1]} ${day}, ${year} ${time} Thailand Time`;
 }
 
 // "2026-12-16", "16:31" -> "16/12/2026 04:31 PM" (headline above the mail card)
 function formatHeading(dateThai, time = '08:00') {
   const [year, month, day] = dateThai.split('-');
-  const [hour, minute] = time.split(':').map(Number);
-  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
-  return `${day}/${month}/${year} ${String(hour12).padStart(2, '0')}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
-}
-
-function money(value) {
-  return value.toFixed(2);
-}
-
-// "2026-09-21" -> "Sep 21, 2026"
-function formatDay(day) {
-  return `${MONTHS[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8, 10))}, ${day.slice(0, 4)}`;
+  return `${day}/${month}/${year} ${clock12(time)}`;
 }
 
 // Whole-cent arithmetic so every unit is rounded once, from the price shown in the mail.
@@ -76,22 +72,14 @@ function signed(value) {
 function changeView(price) {
   if (price.change === null || price.changePercent === null) return null;
   const text = `${signed(price.change)} (${signed(price.changePercent)}%)`;
-  const color = price.change > 0 ? '#067647' : price.change < 0 ? '#b42318' : '#5b6270';
+  const color = price.change > 0 ? SILVER.UP : price.change < 0 ? SILVER.DOWN : SILVER.TEXT_MUTED;
   return { text, color };
-}
-
-function isWeekend(dateThai) {
-  const day = new Date(`${dateThai}T00:00:00Z`).getUTCDay();
-  return day === 0 || day === 6;
 }
 
 // Mail card widths (px): the price column, the chart column, and the one-column fallback without charts
 const LEFT_WIDTH = 342;
 const RIGHT_WIDTH = 640; // wide enough for the month chart to show every day number 1-31 on one row
 const SINGLE_WIDTH = 480;
-
-// Blue for the chart titles; the chart line uses the same value (LINE in services/chartImage.js)
-const BLUE = '#1b4f9c';
 
 // column: where the chart sits in the card. width: image width = column width minus its 20px side padding.
 // '1 Week Silver' is the last 7 Mon-Fri dates with data (no weekend slots).
@@ -106,13 +94,13 @@ const CHART_SPECS = [
 async function buildCharts(dateThai) {
   const history = await getLondonFixHistory(dateThai);
   if (!history) return [];
-  const monthStart = `${history.lastDay.slice(0, 8)}01`;
-  const monthTitle = `${MONTHS[Number(history.lastDay.slice(5, 7)) - 1]} ${history.lastDay.slice(0, 4)} Silver`;
+  const firstOfMonth = monthStart(history.lastDay);
+  const monthTitle = `${MONTHS_SHORT[Number(history.lastDay.slice(5, 7)) - 1]} ${history.lastDay.slice(0, 4)} Silver`;
   return CHART_SPECS.map((spec) => {
     const inWindow = spec.mode === 'weekdays'
       ? new Set(lastWeekdays(history.lastDay, WEEK_DAYS))
       : null;
-    const startDay = inWindow ? null : spec.mode === 'month' ? monthStart : shiftDay(history.lastDay, -(spec.spanDays - 1));
+    const startDay = inWindow ? null : spec.mode === 'month' ? firstOfMonth : addDays(history.lastDay, -(spec.spanDays - 1));
     const values = history.days.filter((d) => (inWindow ? inWindow.has(d.day) : d.day >= startDay)).map((d) => d.value);
     if (!values.length) return null; // e.g. no data in the last 7 weekdays: skip that chart only
     return {
@@ -126,16 +114,23 @@ async function buildCharts(dateThai) {
   }).filter(Boolean);
 }
 
-const FONT = "font-family:'Segoe UI',Arial,Helvetica,sans-serif;";
-const MUTED = 'color:#5b6270;';
-const LINE = 'border-top:1px solid #e6e8ec;';
+// Inline style pieces of the card (colours from jobs/mailTheme.js)
+const FONT = SILVER.FONT;
+const MUTED = `color:${SILVER.TEXT_MUTED};`;
+const RULE_TOP = `border-top:1px solid ${SILVER.RULE};`;
+const INK = SILVER.TEXT;
 
-function buildEmail(price, { test = false, charts = [] } = {}) {
+/**
+ * @param {object} price  { dateThai, timeThai, open, change, changePercent }
+ * @param {{ charts?: object[] }} [options]  charts from buildCharts (none = one-column card without charts)
+ * @returns {{ subject: string, html: string, text: string, attachments: object[] }}
+ */
+function buildEmail(price, { charts = [] } = {}) {
   const stamp = formatThaiStamp(price.dateThai, price.timeThai);
   const heading = formatHeading(price.dateThai, price.timeThai);
   const units = unitRows(price.open);
   const change = changeView(price);
-  const subject = `${test ? '[TEST] ' : ''}Silver Rate : ${stamp.replace(' Thailand Time', ' (TH)')} - ${money(price.open)} USD/Oz`;
+  const subject = `${SUBJECT_PREFIX} ${stamp.replace(' Thailand Time', ' (TH)')} - ${fixed2(price.open)} USD/Oz`;
 
   const changeHtml = change
     ? `<tr><td style="padding:10px 0 0 0;font-size:16px;font-weight:bold;white-space:nowrap;color:${change.color};">${change.text}</td></tr>`
@@ -144,7 +139,7 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
   const unitHtml = units.map(([label, value], i) => {
     const top = i === 0 ? 12 : 4;
     const bottom = i === units.length - 1 ? 12 : 4;
-    return `<tr><td style="padding:${top}px 0 ${bottom}px 0;${MUTED}">${label}</td><td align="right" style="padding:${top}px 0 ${bottom}px 0;font-weight:bold;color:#1a1a1a;">${value}</td></tr>`;
+    return `<tr><td style="padding:${top}px 0 ${bottom}px 0;${MUTED}">${label}</td><td align="right" style="padding:${top}px 0 ${bottom}px 0;font-weight:bold;color:${INK};">${value}</td></tr>`;
   }).join('\n');
   // Chart blocks: the week chart sits under the unit table (left column), the others in the right column.
   // The card is two columns wide when there are right-column charts, one column otherwise.
@@ -152,9 +147,9 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
   const rightCharts = charts.filter((c) => c.column === 'right');
   const wide = rightCharts.length > 0;
   const chartRows = (c, { top, divider }) => {
-    const alt = `${c.title}: London Fix ${money(c.first)} to ${money(c.last)}, latest data ${formatDay(c.lastDay)}`;
+    const alt = `${c.title}: London Fix ${fixed2(c.first)} to ${fixed2(c.last)}, latest data ${formatDayShort(c.lastDay)}`;
     return [
-      `<tr><td style="padding:${top}px 20px 0 20px;${divider ? LINE : ''}font-size:16px;font-weight:bold;color:${BLUE};">${c.title}</td></tr>`,
+      `<tr><td style="padding:${top}px 20px 0 20px;${divider ? RULE_TOP : ''}font-size:16px;font-weight:bold;color:${SILVER.ACCENT};">${c.title}</td></tr>`,
       `<tr><td style="padding:10px 20px 14px 20px;"><img src="cid:${c.cid}" width="${c.width}" alt="${alt}" style="display:block;width:100%;max-width:${c.width}px;height:auto;border:0;"></td></tr>`,
     ].join('\n');
   };
@@ -163,26 +158,26 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
   const attachments = charts.map((c) => ({ filename: c.file, content: c.png, cid: c.cid, contentType: 'image/png', contentDisposition: 'inline' }));
 
   // Hidden first line: what the inbox list shows next to the subject
-  const preheader = `${money(price.open)} USD/oz${change ? `, ${change.text}` : ''}${'&nbsp;&zwnj;'.repeat(40)}`;
+  const preheader = `${fixed2(price.open)} USD/oz${change ? `, ${change.text}` : ''}${'&nbsp;&zwnj;'.repeat(40)}`;
 
   const leftWidth = wide ? LEFT_WIDTH : SINGLE_WIDTH;
   const columnsWidth = wide ? LEFT_WIDTH + RIGHT_WIDTH : SINGLE_WIDTH;
   const cardWidth = columnsWidth + 4; // room for the card border so the columns never wrap by a pixel
   const leftColumn = [
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;${FONT}color:#1a1a1a;">`,
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;${FONT}color:${INK};">`,
     `<tr><td style="padding:20px 20px 0 20px;font-size:22px;font-weight:bold;">Live Silver Price</td></tr>`,
-    `<tr><td style="padding:4px 20px 12px 20px;font-size:14px;color:#1a1a1a;">${stamp}</td></tr>`,
-    `<tr><td style="padding:0 20px;${LINE}">`,
+    `<tr><td style="padding:4px 20px 12px 20px;font-size:14px;color:${INK};">${stamp}</td></tr>`,
+    `<tr><td style="padding:0 20px;${RULE_TOP}">`,
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>',
     `<td valign="middle" style="padding:16px 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0">`,
     `<tr><td style="font-size:14px;${MUTED}">Silver</td></tr>`,
     `<tr><td style="padding:4px 0 0 0;font-size:12px;${MUTED}">USD per ounce</td></tr>`,
     changeHtml,
     '</table></td>',
-    `<td valign="middle" align="right" style="padding:16px 0;font-size:64px;line-height:72px;font-weight:bold;white-space:nowrap;color:#1a1a1a;">${money(price.open)}</td>`,
+    `<td valign="middle" align="right" style="padding:16px 0;font-size:64px;line-height:72px;font-weight:bold;white-space:nowrap;color:${INK};">${fixed2(price.open)}</td>`,
     '</tr></table>',
     '</td></tr>',
-    `<tr><td style="padding:0 20px 8px 20px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="${LINE}font-size:14px;">`,
+    `<tr><td style="padding:0 20px 8px 20px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="${RULE_TOP}font-size:14px;">`,
     unitHtml,
     '</table></td></tr>',
     leftChartHtml,
@@ -190,7 +185,7 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
   ].join('\n');
   const rightColumn = wide
     ? [
-      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;${FONT}color:#1a1a1a;">`,
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;${FONT}color:${INK};">`,
       chartHtml,
       '<tr><td style="height:20px;font-size:0;line-height:0;">&nbsp;</td></tr>',
       '</table>',
@@ -201,14 +196,14 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
   // ignores inline-block and max-width, so it gets the same columns as a fixed-width table.
   const column = (width, content) => `<div style="display:inline-block;vertical-align:top;width:100%;max-width:${width}px;font-size:14px;line-height:normal;">${content}</div>`;
   const html = [
-    `<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;color:#ffffff;">${preheader}</div>`,
+    `<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;color:${SILVER.PREHEADER};">${preheader}</div>`,
     `<!--[if mso]><table role="presentation" width="${cardWidth}" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->`,
     `<div style="max-width:${cardWidth}px;">`,
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;${FONT}color:#1a1a1a;">`,
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;${FONT}color:${INK};">`,
     `<tr><td style="padding:0 0 12px 0;font-size:30px;line-height:36px;font-weight:bold;">${heading}</td></tr>`,
     '</table>',
     // Rounded corners show in most clients; Outlook desktop keeps square corners
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#ffffff;border:1px solid #dcdfe4;border-collapse:separate;border-spacing:0;border-radius:8px;">`,
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background:${SILVER.PAGE_BG};border:1px solid ${SILVER.CARD_BORDER};border-collapse:separate;border-spacing:0;border-radius:8px;">`,
     '<tr><td style="font-size:0;line-height:0;">',
     `<!--[if mso]><table role="presentation" width="${columnsWidth}" cellpadding="0" cellspacing="0" border="0"><tr><td width="${leftWidth}" valign="top"><![endif]-->`,
     column(leftWidth, leftColumn),
@@ -217,7 +212,7 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
     '<!--[if mso]></td></tr></table><![endif]-->',
     '</td></tr>',
     // Footer: one full-width row under both columns, one line
-    `<tr><td style="padding:12px 20px 16px 20px;${LINE}font-size:12px;${MUTED}${FONT}">Source: Kitco &middot; Sent automatically, please do not reply</td></tr>`,
+    `<tr><td style="padding:12px 20px 16px 20px;${RULE_TOP}font-size:12px;${MUTED}${FONT}">Source: Kitco &middot; ${FOOTER_TEXT}</td></tr>`,
     '</table>',
     '</div>',
     '<!--[if mso]></td></tr></table><![endif]-->',
@@ -230,14 +225,14 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
     'Live Silver Price',
     stamp,
     '',
-    `Silver (USD per ounce): ${money(price.open)}`,
+    `Silver (USD per ounce): ${fixed2(price.open)}`,
     change ? `Change: ${change.text}` : null,
     '',
     ...units.map(([label, value]) => `${label.padEnd(labelWidth)}  ${value.padStart(valueWidth)}`),
     '',
-    ...charts.map((c) => `${c.title} (London Fix, USD per ounce): ${money(c.first)} -> ${money(c.last)}, latest data ${formatDay(c.lastDay)}`),
+    ...charts.map((c) => `${c.title} (London Fix, USD per ounce): ${fixed2(c.first)} -> ${fixed2(c.last)}, latest data ${formatDayShort(c.lastDay)}`),
     charts.length ? '' : null,
-    'Source: Kitco - Sent automatically, please do not reply',
+    `Source: Kitco - ${FOOTER_TEXT}`,
   ].filter((line) => line !== null).join('\n');
 
   return { subject, html, text, attachments };
@@ -246,6 +241,7 @@ function buildEmail(price, { test = false, charts = [] } = {}) {
 /**
  * @param {{ jobConfig: object, allowedDomains: string[], dateThai: string, report?: (stepKey: string, state: 'active'|'done'|'failed') => void,
  *           test?: boolean, dryRun?: boolean, overrides?: { to?: any, cc?: any, bcc?: any },
+ *   test: the same mail, only to overrides.to (the test address), no database save.
  *           mode?: 'schedule'|'mail'|'save'|'both' }} ctx
  *   mode: 'schedule' (default) = the priceTime price (08:00 by default), save (if enabled) + mail. The other modes are the manual buttons on the Auto Jobs
  *   page: they use the Kitco price of the CURRENT hour and the current Thai time; 'mail' sends only, 'save' saves only
@@ -262,7 +258,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   const saveOnly = !wantMail && wantSave;
   const force = manual; // only the manual buttons may add a second row for the day
   // Only a run that sends mail needs recipients; the "Save to database" button does not
-  const recipientLists = wantMail ? resolveRecipients({ ...jobConfig, ...overrides }, allowedDomains) : { to: [], cc: [], bcc: [] };
+  const recipientLists = wantMail ? recipientsFor({ jobConfig, overrides, test, allowedDomains }) : noRecipients();
 
   if (isWeekend(dateThai)) {
     return { status: 'skipped', message: `Weekend (${dateThai}), Kitco market closed`, recipientLists };
@@ -303,7 +299,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
 
   // Save only (manual button): no charts, no mail
   if (!wantMail) {
-    return { status: saveResult && saveResult.status === 'saved' ? 'ok' : 'skipped', message: `Silver ${money(price.open)} USD/Oz${saveNote}`, price, save: saveResult, recipientLists };
+    return { status: saveResult && saveResult.status === 'saved' ? 'ok' : 'skipped', message: `Silver ${fixed2(price.open)} USD/Oz${saveNote}`, price, save: saveResult, recipientLists };
   }
 
   // Charts are extra: a database or image problem must not stop the price mail
@@ -316,30 +312,18 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
     console.warn(`⚠️ [AUTO JOBS] silver charts skipped: ${err.message}`);
     chartNote = ' | charts skipped: could not read history';
   }
-  const email = buildEmail(price, { test, charts });
+  const email = buildEmail(price, { charts });
 
   if (dryRun) {
-    return { status: 'dry-run', message: `Price ${money(price.open)} USD/Oz (not sent)${chartNote}`, price, email, recipientLists };
+    return { status: 'dry-run', message: `Price ${fixed2(price.open)} USD/Oz (not sent)${chartNote}`, price, email, recipientLists };
   }
 
-  report('send', 'active');
-  const result = await sendMail({ ...recipientLists, subject: email.subject, html: email.html, text: email.text, attachments: email.attachments, fromName: jobConfig.fromName });
-  report('send', 'done');
-
-  // Nothing accepted -> failure (safe to retry). Some accepted -> the mail went out, never retry (would duplicate).
-  if (!result.accepted.length) {
-    report('accepted', 'failed');
-    throw new Error(`Mail server rejected every address: ${result.rejected.join(', ')}`);
-  }
-  report('accepted', 'done');
-
-  const accepted = new Set(result.accepted.map((a) => a.toLowerCase()));
-  const recipientResults = ['to', 'cc', 'bcc'].flatMap((field) =>
-    recipientLists[field].map((address) => ({ address, field, result: accepted.has(address) ? 'accepted' : 'rejected' })));
-  const warning = result.rejected.length ? ` | rejected: ${result.rejected.join(', ')}` : '';
+  // Throws when nothing was accepted (safe to retry); once any address accepted, the mail is out and is never sent again
+  const sent = await sendJobMail({ lists: recipientLists, email, fromName: jobConfig.fromName, report });
+  const { recipientResults, warning } = sent;
   return {
     status: 'ok',
-    message: `Silver ${money(price.open)} USD/Oz sent to ${result.accepted.length} address(es)${warning}${saveNote}${chartNote}`,
+    message: `Silver ${fixed2(price.open)} USD/Oz sent to ${sent.acceptedCount} address(es)${warning}${saveNote}${chartNote}`,
     price,
     recipientLists,
     recipientResults,
@@ -394,8 +378,7 @@ async function preview() {
   for (const file of email.attachments) {
     body = body.split(`cid:${file.cid}`).join(`data:image/png;base64,${Buffer.from(file.content).toString('base64')}`);
   }
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${email.subject}</title><style>body{margin:0;padding:16px;background:#ffffff;}</style></head><body>${body}</body></html>`;
-  return { subject: email.subject, html, nowThai: price.timeThai, chartCount: charts.length };
+  return { subject: email.subject, html: previewPage(email.subject, body), nowThai: price.timeThai, chartCount: charts.length };
 }
 
-module.exports = { id, label, steps, run, buildEmail, peek, preview };
+module.exports = { id, label, steps, run, buildEmail, peek, preview, SUBJECT_PREFIX };

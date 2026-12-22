@@ -16,12 +16,9 @@
  */
 const { getPool, sql } = require('../db');
 const { queryWithDeadlockRetry } = require('../utils/deadlockRetry');
+const { addDays, daysInMonth } = require('../jobs/thaiTime');
 
 const PREFIX_PATTERN = /^[A-Za-z0-9]{1,6}$/;
-
-function daysInMonth(year, month) {
-  return new Date(Date.UTC(year, month, 0)).getUTCDate(); // month is 1-12
-}
 
 /** 'YYYY-MM-DD' minus/plus whole months; a day that does not exist in the target month moves to its last day (31 Mar - 1 month = 28 Feb). */
 function addMonths(dateThai, months) {
@@ -31,11 +28,6 @@ function addMonths(dateThai, months) {
   const month = (index % 12) + 1;
   const day = Math.min(d, daysInMonth(year, month));
   return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-}
-
-function addDays(dateThai, days) {
-  const [y, m, d] = dateThai.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
 /**
@@ -141,4 +133,5 @@ function assignToGroups(orders, groups) {
   return { byGroup, unmatched };
 }
 
+// addDays lives in jobs/thaiTime.js; kept in the exports for callers of this file
 module.exports = { readOldPendingOrders, assignToGroups, ageWindow, addMonths, addDays, compareOrders, PREFIX_PATTERN };

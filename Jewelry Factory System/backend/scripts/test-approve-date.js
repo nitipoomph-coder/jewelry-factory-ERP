@@ -77,7 +77,7 @@ async function main() {
     assert.strictEqual(clock12('12:00'), '12:00 PM', 'noon is PM');
     assert.strictEqual(clock12('00:30'), '12:30 AM');
     assert.strictEqual(clock12('13:10'), '01:10 PM');
-    assert(buildEmail({ dateThai: '2026-12-10', roundLabel: 'x', orders: [], summary: summarize([]) }, { test: true }).subject.startsWith('[TEST] '));
+    assert(!buildEmail({ dateThai: '2026-12-10', roundLabel: 'x', orders: [], summary: summarize([]) }).subject.includes('[TEST]'), 'no [TEST] mark (a test mail looks like the real one)');
   });
   await check('mail: no orders = heading + one big red line, no zero strip, Outlook-safe table', () => {
     const e = buildEmail({ dateThai: '2026-12-22', roundLabel: 'รอบเช้า', roundTime: '12:20', orders: [], summary: summarize([]) });
@@ -176,7 +176,10 @@ async function main() {
       const round1 = { time: '12:10', index: 0, count: 2, times: ['12:10', '18:10'] };
       const round2 = { time: '18:10', index: 1, count: 2, times: ['12:10', '18:10'] };
 
-      await job.run({ ...ctx, test: true });
+      await assert.rejects(() => job.run({ ...ctx, test: true }), /test address/, 'a test mail without a test address is refused');
+      const withCopies = { ...ctx.jobConfig, cc: ['b@clljewelry.com'], bcc: ['c@clljewelry.com'] };
+      const tested = await job.run({ ...ctx, jobConfig: withCopies, test: true, overrides: { to: 'tester@clljewelry.com', cc: 'b@clljewelry.com' } });
+      assert.deepStrictEqual(tested.recipientLists, { to: ['tester@clljewelry.com'], cc: [], bcc: [] }, 'a test mail goes only to the test address');
       assert.strictEqual(sent.length, 1, 'the test mail went out');
       assert(!fs.existsSync(ledgerPath), 'a test mail writes no ledger');
 
@@ -204,7 +207,7 @@ async function main() {
       assert.strictEqual(off.status, 'skipped', 'sendWhenEmpty false: no mail');
       const manual = await job.run({ ...ctx, mode: 'mail' });
       assert.strictEqual(manual.status, 'skipped', 'manual Send mail now with nothing: no mail');
-      const testNotice = await job.run({ ...ctx, test: true });
+      const testNotice = await job.run({ ...ctx, test: true, overrides: { to: 'tester@clljewelry.com' } });
       assert.strictEqual(testNotice.status, 'ok', 'a test mail shows the empty layout');
       assert(sent[sent.length - 1].includes('No orders received'), 'test mail, empty layout');
       assert.strictEqual(sent.length, 5);

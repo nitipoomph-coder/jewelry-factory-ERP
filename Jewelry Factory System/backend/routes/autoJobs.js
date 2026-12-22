@@ -8,26 +8,26 @@
  * Page/Menu:    Security & Audit > Auto Jobs (menu id `admin-auto-jobs`) — admin only
  * Description:  Status of the Auto Jobs (silver rate mail, approve date mail, sales target mail): today's state per round, step progress, mail server
  *               answers per address and the run history, read from data/auto-jobs-state.json and
- *               config/autoJobs.json. The test endpoint sends ONE [TEST] mail of a job to the recipients
- *               in the config (at most once a minute per job). The run endpoint is the manual button: it really sends
- *               and/or saves with the latest Kitco price (see jobs/silverRateJob.js, mode), at most
- *               once every 20 seconds per job; the save needs jobs.<id>.dbWrite.enabled and an allowed DB_HOST.
- *               The peek endpoint returns the current Kitco bar and today's database rows (silver rate), or the orders of the open
- *               window (approve date), or the month to date against the target (sales target), SELECT only, for comparison.
- *               The preview endpoint returns the mail as it would be sent now (subject + HTML with the charts embedded); it sends and saves nothing.
+ *               config/autoJobs.json. The test endpoint sends ONE test mail of a job: the same mail as the real one, ONLY to the
+ *               test address ("testTo" in config/autoJobs.json), never to the job's recipients (at most once a minute per job).
+ *               The run endpoint is the manual button: it really sends and/or saves now (silver rate: the latest Kitco price, see
+ *               jobs/silverRateJob.js, mode), at most once every 20 seconds per job; the save needs jobs.<id>.dbWrite.enabled and an allowed DB_HOST.
+ *               The peek endpoint returns what the Run now panel shows, SELECT only: the current Kitco bar and today's database rows
+ *               (silver rate), the orders the next mail would hold (approve date), or the month to date against the target (sales target).
+ *               The preview endpoint returns the mail as it would be sent now (subject + HTML, silver charts embedded); it sends and saves nothing.
  *               The scheduler endpoint is the On/Off switch on the page: it saves the choice in data/auto-jobs-scheduler.json
  *               (this machine only, see jobs/schedulerSwitch.js). It never stops an attempt that is already running.
- * Data boundary: the approve date job only SELECTs (OrdHD) and the sales target job only SELECTs one view (VW_Web_SalesAllOrdersHD). The only database write is the controlled silver rate save (CLAUDE.md exception 4, ITSP only), reached only
+ * Data boundary: the approve date job only SELECTs (OrdRecHD / OrdRecDT) and the sales target job only SELECTs one view (VW_Web_SalesAllOrdersHD). The only database write is the controlled silver rate save (CLAUDE.md exception 4, ITSP and CLLDBS only), reached only
  *               through the run endpoint (admin) or the scheduler. Nothing secret is returned (no SMTP settings).
  */
 const express = require('express');
 const router = express.Router();
-const { loadConfig } = require('../jobs/jobConfig');
+const { loadConfig, testOverrides } = require('../jobs/jobConfig');
 const jobs = require('../jobs/registry');
 const { readState, isStarted } = require('../jobs/scheduler');
 const { isSchedulerEnabled, writeSwitch } = require('../jobs/schedulerSwitch');
 const { buildStatus } = require('../jobs/statusView');
-const { todayThai } = require('../services/silverPriceService');
+const { todayThai } = require('../jobs/thaiTime');
 
 const TEST_COOLDOWN_MS = 60 * 1000;
 const RUN_COOLDOWN_MS = 20 * 1000;
@@ -76,7 +76,7 @@ router.post('/scheduler', (req, res) => {
   }
 });
 
-// Test mail: same mail as the real run, subject starts with [TEST], no state or history is written
+// Test mail: the same mail as the real run, only to the test address ("testTo" in the config); no state, history, ledger or database row is written
 router.post('/:id/test', async (req, res) => {
   const { id } = req.params;
   try {
@@ -91,11 +91,13 @@ router.post('/:id/test', async (req, res) => {
     const config = loadConfig();
     const jobConfig = config.jobs[id];
     if (!jobConfig) return res.status(404).json({ ok: false, error: 'This job is not in config/autoJobs.json' });
+    const overrides = testOverrides(config);
+    if (!overrides.to) return res.status(400).json({ ok: false, error: 'Set "testTo" in config/autoJobs.json first: a test mail goes only to that address' });
 
     testing.add(id);
     lastTest.set(id, Date.now());
     try {
-      const result = await job.run({ jobConfig, allowedDomains: config.allowedDomains, dateThai: todayThai(), test: true });
+      const result = await job.run({ jobConfig, allowedDomains: config.allowedDomains, dateThai: todayThai(), test: true, overrides });
       console.log(`📨 [AUTO JOBS] test mail for ${id} by ${req.user && req.user.username ? req.user.username : 'admin'}: ${result.message}`);
       res.json({ ok: true, data: { status: result.status, message: result.message } });
     } finally {
@@ -107,7 +109,7 @@ router.post('/:id/test', async (req, res) => {
   }
 });
 
-// Manual run: really sends and/or saves, now, with the latest Kitco price
+// Manual run (Run now button): really sends and/or saves, now (silver rate: with the latest Kitco price)
 router.post('/:id/run', async (req, res) => {
   const { id } = req.params;
   const action = req.body && req.body.action;
@@ -140,7 +142,7 @@ router.post('/:id/run', async (req, res) => {
   }
 });
 
-// Current Kitco price and today's database rows, side by side on the page (read only)
+// What the Run now panel shows (read only): silver = current Kitco price and today's database rows; others = what the next mail would hold
 router.get('/:id/peek', async (req, res) => {
   const { id } = req.params;
   try {
@@ -149,11 +151,11 @@ router.get('/:id/peek', async (req, res) => {
     res.json({ ok: true, data: await job.peek() });
   } catch (err) {
     console.error('❌ [AUTO JOBS] peek:', err.message);
-    res.status(500).json({ ok: false, error: 'Failed to read the current price' });
+    res.status(500).json({ ok: false, error: 'Failed to read the current data' });
   }
 });
 
-// Preview of the mail as it would be sent now (read only: Kitco + chart SELECTs, nothing sent or saved)
+// Preview of the mail as it would be sent now (read only: SELECTs and, for silver, Kitco; nothing sent or saved)
 router.get('/:id/preview', async (req, res) => {
   const { id } = req.params;
   try {
