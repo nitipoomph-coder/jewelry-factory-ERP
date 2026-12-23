@@ -11,7 +11,7 @@
  * A scheduled round with no new orders still sends a short notice (big red line "no new orders") so everybody knows the check ran; jobs.approveDate.sendWhenEmpty: false turns that off.
  * A test mail (test: true) is the same mail as the real one, sent only to the test address (jobConfig.recipientsFor), and writes no ledger.
  * Colours and fonts: jobs/mailTheme.js (REPORT).
- * Excel: a mail with orders carries the same orders as an Excel file (jobs/approveExcel.js, two sheets: Summary = the mail table, Orders = one row per order).
+ * Excel: a mail with orders carries the same orders as an Excel file (jobs/approveExcel.js, one sheet "Order" with the order numbers only).
  * The Run now panel downloads the same file for the orders waiting now (excel()). If the file cannot be built the mail still goes out without it.
  */
 const { readSalesApprovedOrders, summarize, DEFAULT_EXCLUDE_FROM_TOTALS, DEFAULT_EXCLUDE_FROM_QTY, DEFAULT_SKIP_SALES_APPROVERS } = require('../services/approveOrdersService');
@@ -113,7 +113,7 @@ function labelCell(text, big) {
 /**
  * @param {{ dateThai: string, roundLabel: string, roundTime?: string, orders: object[], summary: object }} data
  *   roundTime ('HH:MM', Thai time) is shown after the round name in the heading, e.g. (รอบเช้า 12:00 PM)
- * @returns {{ subject: string, html: string, text: string, heading: string, attachmentName: string }}
+ * @returns {{ subject: string, html: string, text: string, attachmentName: string }}
  *   attachmentName: the name of the Excel file that goes with the mail (the file itself comes from excelFor).
  *   The mail is one table: a Total row, then one row per customer (Order, Quantity, Amount $, Amount EUR, Silver Weight). No order numbers.
  */
@@ -162,14 +162,12 @@ function buildEmail({ dateThai, roundLabel, roundTime, orders, summary }) {
     FOOTER_TEXT,
   ]).join('\n');
 
-  return { subject, html, text, heading, attachmentName: attachmentNameOf(subject) };
+  return { subject, html, text, attachmentName: attachmentNameOf(subject) };
 }
 
-/** The Excel file of a mail, from the same orders and customer rows as the mail table: { filename, content, contentType } as sendMail takes it. */
-async function excelFor({ email, orders, summary }) {
-  const groups = groupByCustomer(orders, summary.excludedPrefixes || [], summary.qtyExcludedPrefixes || []);
-  const buffer = await buildExcel({ heading: email.heading, orders, groups, prefixes: summary.excludedPrefixes, qtyPrefixes: summary.qtyExcludedPrefixes });
-  return toAttachment(email.attachmentName, buffer);
+/** The Excel file of a mail (the order numbers of the mail): { filename, content, contentType } as sendMail takes it. */
+async function excelFor({ email, orders }) {
+  return toAttachment(email.attachmentName, await buildExcel({ orders }));
 }
 
 function configFor(jobConfig) {
@@ -244,7 +242,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   let excelNote = '';
   if (orders.length) {
     try {
-      email.attachments = [await excelFor({ email, orders, summary })];
+      email.attachments = [await excelFor({ email, orders })];
     } catch (err) {
       excelNote = ' | Excel file not attached';
       console.error(`❌ [AUTO JOBS] approve date Excel file not built, the mail goes without it: ${err.message}`);
@@ -309,7 +307,7 @@ async function excel() {
   if (!found.orders.length) throw Object.assign(new Error('No new orders waiting, nothing to download'), { noOrders: true });
   const summary = summarize(found.orders, cfg.exclude, cfg.excludeQty);
   const email = buildEmail({ dateThai: now.date, roundLabel: roundName(now.hhmm), roundTime: now.hhmm, orders: found.orders, summary });
-  const file = await excelFor({ email, orders: found.orders, summary });
+  const file = await excelFor({ email, orders: found.orders });
   return { filename: file.filename, content: file.content, orderCount: found.orders.length };
 }
 

@@ -239,46 +239,27 @@ async function main() {
       delete require.cache[jobPath];
     }
   });
-  await check('excel: Summary = the mail table (same numbers), Orders = one row per order largest $ first, EUR after, BBT / BBP noted', async () => {
+  await check('excel: one sheet "Order" with the order numbers only, largest $ first, EUR after', async () => {
     const ExcelJS = require('exceljs');
     const job = require('../jobs/approveDateJob');
     const orders = [...ORDERS, { orderNo: 'BBC2619600', customer: 'A003', currency: 'USD', qty: 5, amountOrder: 50, amountUsd: 50, silverG: 2.5 }];
     const summary = summarize(orders, ['BBT'], ['BBP']);
     const email = job.buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเช้า', roundTime: '12:30', orders, summary });
     assert.strictEqual(email.attachmentName, 'SSA_Daily Order Approve 10 December 2026.xlsx');
-    const file = await job.excelFor({ email, orders, summary });
+    const file = await job.excelFor({ email, orders });
     assert.strictEqual(file.filename, email.attachmentName);
     assert(file.contentType.includes('spreadsheetml'));
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(file.content);
-    assert.deepStrictEqual(wb.worksheets.map((w) => w.name), ['Summary', 'Orders']);
-    const sum = wb.getWorksheet('Summary');
-    assert.strictEqual(sum.getCell('A1').value, email.heading, 'same title as the mail');
-    assert.deepStrictEqual([2, 3, 4, 5, 6].map((c) => sum.getCell(2, c).value), ['Order', 'Quantity', 'Amount $', 'Amount €', 'Silver Weight (g)']);
-    const total = (c) => sum.getCell(3, c).value.result;
-    assert.strictEqual(total(2), summary.orders, 'Total Order');
-    assert.strictEqual(total(3), summary.qty, 'Total Quantity');
-    assert.strictEqual(total(4), summary.usd, 'Total Amount $');
-    assert.strictEqual(total(5), summary.eur, 'Total Amount EUR');
-    assert.strictEqual(total(6), summary.silverG, 'Total Silver Weight');
-    assert.strictEqual(sum.getCell(3, 4).value.formula, 'SUM(D4:D7)', 'the Total row is a formula over the customer rows');
-    const codes = [4, 5, 6, 7].map((r) => sum.getCell(r, 1).value);
-    assert.deepStrictEqual(codes, ['A003', 'N044', 'N080', 'Q037'], 'one row per customer: largest $ first, then the EUR-only one, then the BBT-only one');
-    assert.strictEqual(sum.getCell(4, 2).value, 2, 'A003 has 2 orders');
-    assert.strictEqual(sum.getCell(5, 3).value, null, 'BBP-only customer: no quantity counted');
-    assert.strictEqual(sum.getCell(7, 4).value, null, 'BBT-only customer: nothing counted, blank cell');
-    assert.strictEqual(sum.getCell(4, 4).numFmt, '_("$"* #,##0.00_)', 'the currency sign at the left edge of the cell');
-    const ord = wb.getWorksheet('Orders');
-    assert.deepStrictEqual([1, 2, 3, 4, 5, 6, 7, 8].map((c) => ord.getCell(1, c).value), ['Order', 'Customer', 'Currency', 'Quantity', 'Amount $', 'Amount €', 'Silver Weight (g)', 'Note']);
-    assert.strictEqual(ord.rowCount, orders.length + 1, 'one row per order');
-    const nos = [2, 3, 4, 5, 6].map((r) => ord.getCell(r, 1).value);
+    assert.deepStrictEqual(wb.worksheets.map((w) => w.name), ['Order'], 'one sheet');
+    const ws = wb.getWorksheet('Order');
+    assert.strictEqual(ws.columnCount, 1, 'one column');
+    assert.strictEqual(ws.getCell(1, 1).value, 'Order');
+    assert.strictEqual(ws.rowCount, orders.length + 1, 'one row per order');
+    const nos = [2, 3, 4, 5, 6].map((r) => ws.getCell(r, 1).value);
     assert.deepStrictEqual(nos, ['BBC2619536', 'BBT2600002', 'BBC2619600', 'BBP2600668', 'BBQ2600001'], 'largest Amount $ first, the EUR order last');
-    assert.strictEqual(ord.getCell(3, 8).value, 'Not counted in the totals', 'BBT noted');
-    assert.strictEqual(ord.getCell(5, 8).value, 'Quantity not counted', 'BBP noted');
-    assert.strictEqual(ord.getCell(6, 6).value, 1000, 'EUR order: the amount is in the EUR column');
-    assert.strictEqual(ord.getCell(6, 5).value, null, 'EUR order: nothing in the $ column');
-    assert.strictEqual(ord.autoFilter, `A1:H${orders.length + 1}`, 'the heading row has filter buttons');
-    await assert.rejects(() => job.excelFor({ email, orders: [], summary }), /at least one order/, 'an empty file is never built');
+    assert.strictEqual(ws.autoFilter, `A1:A${orders.length + 1}`, 'the heading has a filter button');
+    await assert.rejects(() => job.excelFor({ email, orders: [] }), /at least one order/, 'an empty file is never built');
   });
   await check('excel: no file when nothing is waiting; a failing file build never stops the mail', async () => {
     const orderSvc = require('../services/approveOrdersService');
