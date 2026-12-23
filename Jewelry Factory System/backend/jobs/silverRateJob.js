@@ -4,8 +4,10 @@
  * Reads the silver price at priceTime (default 08:00 TH) from Kitco and emails it to the recipients in
  * config/autoJobs.json -> jobs.silverRate (to / cc / bcc).
  * Also draws the 1 Week / this month / 1 Year silver charts (London Fix, last entry of each day) from CostDB.dbo.Info_UpMatCurr.
- * Data boundary: Kitco read + database SELECT + email. The ONLY database write is the optional "Save rate to database" step
- * (services/silverRateDbService.js): off unless jobs.silverRate.dbWrite.enabled is true, ITSP only, real runs only (08:00 scheduler or the manual buttons, never test mail or dry-run).
+ * Under the date headline the mail has a small baht table (a reader asked for it, 2026-12-23): Silver Spot Price (USD/Oz), Exchange Rate (THB/USD),
+ * Silver Price (THB/KG) = price / 31.1 * rate * 1000. The rate is the Bangkok Bank Buying TT (services/bankRateService.js); with no rate the table is left out.
+ * Data boundary: Kitco read + bank rate read + database SELECT + email. The ONLY database write is the optional "Save rate to database" step
+ * (services/silverRateDbService.js): off unless jobs.silverRate.dbWrite.enabled is true, ITSP and CLLDBS only (CLAUDE.md exception 4), real runs only (08:00 scheduler or the manual buttons, never test mail or dry-run).
  * If the chart data cannot be read, the mail is still sent without the charts. If the database save fails, the mail is still sent.
  * Weekends (Thai date) are skipped because the market is closed.
  * A manual button press that really did its work after the round time ends today's round (manualRunEndsRound below, used by jobs/scheduler.js runManual),
@@ -16,11 +18,12 @@
 const { getSilverAtThai, getSilverLatest } = require('../services/silverPriceService');
 const { getLondonFixHistory } = require('../services/silverHistoryService');
 const { recordSilverRate, readDbWriteConfig, readDayRows } = require('../services/silverRateDbService');
+const { getBblTtBuying, RATE_LABEL } = require('../services/bankRateService');
 const { renderSilverChart, lastWeekdays, WEEK_DAYS } = require('../services/chartImage');
 const { recipientsFor, noRecipients, readPriceTime } = require('./jobConfig');
 const { MONTHS_SHORT, todayThai, addDays, monthStart, formatDayShort, clock12 } = require('./thaiTime');
 const { isWeekend } = require('./runDays');
-const { fixed2 } = require('./mailFormat');
+const { fixed2, whole, esc } = require('./mailFormat');
 const { SILVER, FOOTER_TEXT, previewPage } = require('./mailTheme');
 const { sendJobMail } = require('./sendJobMail');
 
@@ -64,6 +67,40 @@ function unitRows(open) {
     ['Pennyweight', formatCents(Math.round(cents / 20))],
     ['Tola', formatCents(Math.round(cents * 0.375))],
   ];
+}
+
+// Baht table (a reader asked for it, 2026-12-23): THB per kilo = USD/oz / 31.1 * THB/USD * 1000, whole baht.
+// 31.1 g per troy ounce on purpose: it is the number in the reader's own calculation (41.47 and 34.18 give 45,577).
+// The exact 31.1035 would print 5 baht less, and a calculator on the numbers of the mail would never match.
+const GRAMS_PER_OZ_BAHT_TABLE = 31.1;
+
+// priceCents and rateCents are the numbers as PRINTED in the mail (two decimals), so the printed result matches a calculator on the printed numbers.
+function bahtPerKilo(priceCents, rateCents) {
+  return Math.round(priceCents / 100 / GRAMS_PER_OZ_BAHT_TABLE * (rateCents / 100) * 1000);
+}
+
+/**
+ * The rows of the baht table and the line that names the source of the rate, or null when there is no rate (the table is then left out).
+ * The price is the same number as the subject and the big number of the mail.
+ * @param {{ open: number }} price
+ * @param {{ rate: number, bankUpdatedAt?: string } | null} bank  from getBblTtBuying
+ * @returns {{ rows: string[][], note: string } | null}
+ */
+function bahtTable(price, bank) {
+  if (!bank) return null;
+  const priceText = fixed2(price.open);
+  const rateText = fixed2(bank.rate);
+  const perKilo = bahtPerKilo(Math.round(Number(priceText) * 100), Math.round(Number(rateText) * 100));
+  // The bank stamp reads "22/12/2026 15:55 (update 2)": keep the date and time only
+  const stamp = String(bank.bankUpdatedAt || '').replace(/\s*\(.*\)\s*$/, '').trim();
+  return {
+    rows: [
+      ['Silver Spot Price (USD/Oz)', priceText],
+      ['Exchange Rate (THB/USD)', rateText],
+      ['Silver Price (THB/KG)', whole(perKilo)],
+    ],
+    note: `Exchange rate: ${RATE_LABEL}${stamp && stamp !== 'unknown time' ? `, ${stamp}` : ''}`,
+  };
 }
 
 function signed(value) {
@@ -116,22 +153,60 @@ async function buildCharts(dateThai) {
   }).filter(Boolean);
 }
 
+/**
+ * The Bangkok Bank rate for the baht table. Never throws: a problem returns bank = null (the table is left out, the mail still goes out)
+ * and a short note for the run message. The answer is cached for five minutes, so a run that also saves the rate reads the same value.
+ * @returns {Promise<{ bank: { rate: number, bankUpdatedAt: string } | null, note: string }>}
+ */
+async function readBahtRate() {
+  try {
+    return { bank: await getBblTtBuying(), note: '' };
+  } catch (err) {
+    console.warn(`⚠️ [AUTO JOBS] silver mail baht table left out: ${err.message}`);
+    return { bank: null, note: ` | baht table left out: ${err.message}` };
+  }
+}
+
 // Inline style pieces of the card (colours from jobs/mailTheme.js)
 const FONT = SILVER.FONT;
 const MUTED = `color:${SILVER.TEXT_MUTED};`;
 const RULE_TOP = `border-top:1px solid ${SILVER.RULE};`;
 const INK = SILVER.TEXT;
+// The baht table copies the table the reader sent (2026-12-23: "exactly like this"): Calibri bold, a black 1px grid, square corners,
+// every row the same size, the numbers centred. The sizes are measured from their picture: 395px wide, a 274px label column, 16pt text.
+const BAHT_TABLE_WIDTH = 395;
+const BAHT_LABEL_COLUMN = 274;
+const BAHT_VALUE_COLUMN = BAHT_TABLE_WIDTH - BAHT_LABEL_COLUMN;
+
+// The baht table above the card. The grid holds the three rows only: the rate source is a small line under it (see buildEmail).
+function bahtTableHtml({ rows }) {
+  // border-box: the width counts padding and border, so the browsers keep the 274 / 121 split; Outlook desktop takes the width attributes
+  const cell = `box-sizing:border-box;border:1px solid ${SILVER.GRID};padding:5px 7px;font-size:16pt;line-height:26px;font-weight:bold;color:${INK};`;
+  const body = rows.map(([label, value]) => [
+    '<tr>',
+    `<td width="${BAHT_LABEL_COLUMN}" style="width:${BAHT_LABEL_COLUMN}px;${cell}">${label}</td>`,
+    `<td width="${BAHT_VALUE_COLUMN}" align="center" style="width:${BAHT_VALUE_COLUMN}px;${cell}text-align:center;">${value}</td>`,
+    '</tr>',
+  ].join('')).join('\n');
+  return [
+    `<table role="presentation" width="${BAHT_TABLE_WIDTH}" cellpadding="0" cellspacing="0" border="0" style="width:${BAHT_TABLE_WIDTH}px;max-width:100%;border-collapse:collapse;${SILVER.GRID_FONT}">`,
+    body,
+    '</table>',
+  ].join('\n');
+}
 
 /**
  * @param {object} price  { dateThai, timeThai, open, change, changePercent }
- * @param {{ charts?: object[] }} [options]  charts from buildCharts (none = one-column card without charts)
+ * @param {{ charts?: object[], bank?: { rate: number, bankUpdatedAt?: string } | null }} [options]
+ *   charts from buildCharts (none = one-column card without charts); bank = the Bangkok Bank rate from getBblTtBuying (none = no baht table)
  * @returns {{ subject: string, html: string, text: string, attachments: object[] }}
  */
-function buildEmail(price, { charts = [] } = {}) {
+function buildEmail(price, { charts = [], bank = null } = {}) {
   const stamp = formatThaiStamp(price.dateThai, price.timeThai);
   const heading = formatHeading(price.dateThai, price.timeThai);
   const units = unitRows(price.open);
   const change = changeView(price);
+  const baht = bahtTable(price, bank);
   const subject = `${SUBJECT_PREFIX} ${stamp.replace(' Thailand Time', ' (TH)')} - ${fixed2(price.open)} USD/Oz`;
 
   const changeHtml = change
@@ -165,6 +240,7 @@ function buildEmail(price, { charts = [] } = {}) {
   const leftWidth = wide ? LEFT_WIDTH : SINGLE_WIDTH;
   const columnsWidth = wide ? LEFT_WIDTH + RIGHT_WIDTH : SINGLE_WIDTH;
   const cardWidth = columnsWidth + 4; // room for the card border so the columns never wrap by a pixel
+  const bahtHtml = baht ? bahtTableHtml(baht) : '';
   const leftColumn = [
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;${FONT}color:${INK};">`,
     `<tr><td style="padding:20px 20px 0 20px;font-size:22px;font-weight:bold;">Live Silver Price</td></tr>`,
@@ -203,6 +279,9 @@ function buildEmail(price, { charts = [] } = {}) {
     `<div style="max-width:${cardWidth}px;">`,
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;${FONT}color:${INK};">`,
     `<tr><td style="padding:0 0 12px 0;font-size:30px;line-height:36px;font-weight:bold;">${heading}</td></tr>`,
+    // The baht table sits right under the headline, above the card, with the rate source in small print under it
+    bahtHtml ? `<tr><td style="padding:0 0 6px 0;">${bahtHtml}</td></tr>` : '',
+    baht ? `<tr><td style="padding:0 0 12px 0;${SILVER.GRID_FONT}font-size:13px;line-height:18px;${MUTED}">${esc(baht.note)}</td></tr>` : '',
     '</table>',
     // Rounded corners show in most clients; Outlook desktop keeps square corners
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background:${SILVER.PAGE_BG};border:1px solid ${SILVER.CARD_BORDER};border-collapse:separate;border-spacing:0;border-radius:8px;">`,
@@ -224,6 +303,7 @@ function buildEmail(price, { charts = [] } = {}) {
   const valueWidth = Math.max(...units.map(([, value]) => value.length));
   const text = [
     heading,
+    ...(baht ? ['', ...baht.rows.map(([label, value]) => `${label}: ${value}`), baht.note, ''] : []),
     'Live Silver Price',
     stamp,
     '',
@@ -314,10 +394,12 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
     console.warn(`⚠️ [AUTO JOBS] silver charts skipped: ${err.message}`);
     chartNote = ' | charts skipped: could not read history';
   }
-  const email = buildEmail(price, { charts });
+  // The baht table needs the bank rate: a problem only leaves the table out, never the mail
+  const { bank, note: bahtNote } = await readBahtRate();
+  const email = buildEmail(price, { charts, bank });
 
   if (dryRun) {
-    return { status: 'dry-run', message: `Price ${fixed2(price.open)} USD/Oz (not sent)${chartNote}`, price, email, recipientLists };
+    return { status: 'dry-run', message: `Price ${fixed2(price.open)} USD/Oz (not sent)${chartNote}${bahtNote}`, price, email, recipientLists };
   }
 
   // Throws when nothing was accepted (safe to retry); once any address accepted, the mail is out and is never sent again
@@ -325,7 +407,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   const { recipientResults, warning } = sent;
   return {
     status: 'ok',
-    message: `Silver ${fixed2(price.open)} USD/Oz sent to ${sent.acceptedCount} address(es)${warning}${saveNote}${chartNote}`,
+    message: `Silver ${fixed2(price.open)} USD/Oz sent to ${sent.acceptedCount} address(es)${warning}${saveNote}${chartNote}${bahtNote}`,
     price,
     recipientLists,
     recipientResults,
@@ -377,7 +459,7 @@ async function peek() {
 }
 
 /**
- * The mail as it would be sent right now (latest Kitco price, charts from the database), for the Preview button on the Auto Jobs page.
+ * The mail as it would be sent right now (latest Kitco price, charts from the database, the bank rate for the baht table), for the Preview button on the Auto Jobs page.
  * Read only: nothing is sent, saved or written to the history, and no recipients are needed. The chart images are embedded in the page
  * (data URIs instead of cid attachments) so a browser can show them. Throws when there is no current Kitco price (weekend, market closed).
  */
@@ -389,7 +471,8 @@ async function preview() {
   } catch (err) {
     console.warn(`⚠️ [AUTO JOBS] preview charts skipped: ${err.message}`);
   }
-  const email = buildEmail(price, { charts });
+  const { bank } = await readBahtRate();
+  const email = buildEmail(price, { charts, bank });
   let body = email.html;
   for (const file of email.attachments) {
     body = body.split(`cid:${file.cid}`).join(`data:image/png;base64,${Buffer.from(file.content).toString('base64')}`);
@@ -397,4 +480,4 @@ async function preview() {
   return { subject: email.subject, html: previewPage(email.subject, body), nowThai: price.timeThai, chartCount: charts.length };
 }
 
-module.exports = { id, label, steps, run, manualRunEndsRound, buildEmail, peek, preview, SUBJECT_PREFIX };
+module.exports = { id, label, steps, run, manualRunEndsRound, buildEmail, bahtPerKilo, bahtTable, readBahtRate, peek, preview, SUBJECT_PREFIX };

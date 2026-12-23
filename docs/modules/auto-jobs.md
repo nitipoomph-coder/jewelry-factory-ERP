@@ -6,7 +6,7 @@ Security & Audit > Auto Jobs (`/admin/auto-jobs`, admin only). Runs inside the b
 
 | Job id | Status | Doc |
 |--------|--------|-----|
-| `silverRate` | Live. 08:00 Thai time, Kitco Silver price mail with 3 charts; optional rate save to the database (off by default, ITSP and CLLDBS only) | [auto-jobs-silver-rate.md](auto-jobs-silver-rate.md) |
+| `silverRate` | Live. 08:00 Thai time, Kitco Silver price mail with a THB/KG table and 3 charts; optional rate save to the database (off by default, ITSP and CLLDBS only) | [auto-jobs-silver-rate.md](auto-jobs-silver-rate.md) |
 | `approveDate` | Built, off until its block is added to `config/autoJobs.json`. Two rounds a day (about 12:30 / 18:30), every order Sales approved that no mail carried yet (ledger file), SELECT only | [auto-jobs-approve-date.md](auto-jobs-approve-date.md) |
 | `salesTarget` | Built, off until its block is added to `config/autoJobs.json`. Friday 18:00 mail: Target, Achieved (month to date), Amount to achieve, % to Target, USD only; SELECT only on `VW_Web_SalesAllOrdersHD` | [auto-jobs-sales-target.md](auto-jobs-sales-target.md) |
 

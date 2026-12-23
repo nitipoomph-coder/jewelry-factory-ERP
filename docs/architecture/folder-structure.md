@@ -261,7 +261,7 @@ gemstone-lifecycle-management/
         │   ├── chartImage.js          # Line chart → SVG → PNG (@resvg/resvg-js) for mail images
         │   ├── approveOrdersService.js # SELECT-only read of the orders Sales approved (OrdRecHD, silver from OrdRecDT) + summary totals for the Approve Date mail
         │   ├── salesTargetService.js  # SELECT-only month-to-date sales from VW_Web_SalesAllOrdersHD + target lookup + the four figures for the Sales Target mail
-        │   ├── bankRateService.js     # Bangkok Bank USD Buying TT from the AllRatesToday API (silver rate Curr_Usd, ALLRATES_API_KEY, off unless dbWrite.ttFromBankApi)
+        │   ├── bankRateService.js     # Bangkok Bank USD Buying TT from the AllRatesToday API (silver rate Curr_Usd when dbWrite.ttFromBankApi is on, and the exchange rate row of the silver mail's baht table; ALLRATES_API_KEY)
         │   └── silverRateDbService.js # Silver rate save: INSERT Info_UpMatCurr + UPDATE Mat_CllRange in one transaction (ITSP and CLLDBS only, off by default, CLAUDE.md exception 4)
         │
         ├── jobs/                      # ⏰ Auto Jobs (Scheduler switch on the page, default from AUTO_JOBS_ENABLED; one machine only)
@@ -280,7 +280,7 @@ gemstone-lifecycle-management/
         │   ├── approveWindow.js       # Calendar helpers of the rounds (weekend, previous working day, round names)
         │   ├── approveLedger.js       # Ledger file of the orders the Approve Date mail already carried (data/approve-date-ledger.json) and the order picking
         │   ├── salesTargetJob.js      # Sales Target mail, Fridays 18:00 (jobs.salesTarget): Target, Achieved month to date, Amount to achieve, % to Target (USD, SELECT only), Preview and Run now
-        │   └── silverRateJob.js       # Silver rate mail 08:00 (Kitco → email; weekends skipped; declares its steps and reports progress; mail + three London Fix charts (1 Week / this month / 1 Year, SELECT only), never writes to a DB)
+        │   └── silverRateJob.js       # Silver rate mail 08:00 (Kitco → email; weekends skipped; declares its steps and reports progress; mail + baht table (THB/KG from the Bangkok Bank rate) + three London Fix charts (1 Week / this month / 1 Year, SELECT only), never writes to a DB)
         │
         ├── utils/
         │
@@ -294,6 +294,7 @@ gemstone-lifecycle-management/
         │   ├── test-sales-target.js   # Checks of the Sales Target job with stubbed mail and database (no mail, no DB write); --db reads the real month to date (SELECT only)
         │   ├── test-manual-run.js     # Checks of the Run now buttons with the scheduler: shared lock, a press that really worked ends the round, real steps and history (fake jobs, temp state file; no mail, no DB)
         │   ├── test-mail-colours.js   # Check: no hard-coded mail colour outside jobs/mailTheme.js
+        │   ├── test-silver-baht-table.js # Checks of the baht table of the silver mail: formula (divide by 31.1), rounding from the printed numbers, rows, source line, the reader's table look (size, black grid, same rows), no rate = no table (no network, no DB, no mail)
         │   └── test-silver-mail.js    # Manual test of silverRateJob: the real mail, only to testTo or --to (--dry-run prints, sends nothing; still reads Kitco and SELECTs the chart data)
         │
         └── sql/                        # 🗄️ SP baselines, views, and planned index scripts

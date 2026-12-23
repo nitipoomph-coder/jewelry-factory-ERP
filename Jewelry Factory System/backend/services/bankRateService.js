@@ -1,5 +1,5 @@
 /**
- * Bangkok Bank USD "Buying TT" rate (Auto Jobs, silver rate job: the Curr_Usd of the row it saves).
+ * Bangkok Bank USD "Buying TT" rate (Auto Jobs, silver rate job: the Curr_Usd of the row it saves, and the exchange rate row of the mail's baht table).
  *
  * Source: the AllRatesToday bank-rates API, a third party that reads Bangkok Bank's public rate page every hour:
  *   GET https://allratestoday.com/api/v1/bank-rates/th/bbl?ccy=USD   with   Authorization: Bearer <ALLRATES_API_KEY>
@@ -15,6 +15,7 @@ const CACHE_MS = 5 * 60 * 1000; // the provider asks callers to cache for five m
 const MIN_RATE = 20; // THB per USD, far outside any real value below or above
 const MAX_RATE = 60;
 const MAX_JUMP = 0.03; // a rate more than 3% away from the last saved Curr_Usd is not trusted
+const RATE_LABEL = 'Bangkok Bank Buying TT'; // how the mail names the source of the rate
 
 let cache = null; // { at: ms, value: { rate, bankUpdatedAt } }
 
@@ -84,4 +85,4 @@ async function getBblTtBuying({ fresh = false } = {}) {
   return value;
 }
 
-module.exports = { getBblTtBuying, parseBblBoard, jumpProblem };
+module.exports = { getBblTtBuying, parseBblBoard, jumpProblem, RATE_LABEL };

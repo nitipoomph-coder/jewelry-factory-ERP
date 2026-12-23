@@ -4,7 +4,7 @@ Job 1 of Auto Jobs. Shared parts (scheduler, switch, recipients, `.env`, page, C
 
 ## What it does
 
-Every day at 08:00 Thai time (`time`) the backend reads the Silver price (USD/oz) from Kitco and emails it. It skips Saturday and Sunday (Kitco has no bars). The mail also carries three charts, **1 Week Silver** (last 7 Mon-Fri dates, no weekend slots), **this month** (title like `Dec 2026 Silver`; x axis is day 1 to the last day of the month, the line stops at the latest data day) and **1 Year Silver** (calendar axis) (London Fix, last entry of each day, from `CostDB.dbo.Info_UpMatCurr`). The job can also save the rate to the database (see "Save rate to database" below); it is **off by default**.
+Every day at 08:00 Thai time (`time`) the backend reads the Silver price (USD/oz) from Kitco and emails it. It skips Saturday and Sunday (Kitco has no bars). The mail also carries three charts, **1 Week Silver** (last 7 Mon-Fri dates, no weekend slots), **this month** (title like `Dec 2026 Silver`; x axis is day 1 to the last day of the month, the line stops at the latest data day) and **1 Year Silver** (calendar axis) (London Fix, last entry of each day, from `CostDB.dbo.Info_UpMatCurr`). The job can also save the rate to the database (see "Save rate to database" below); it is **off by default**. Under the date headline the mail has a small baht table (THB per kilo from the Bangkok Bank rate, see "Baht table" below).
 
 ## Where to change things (silver)
 
@@ -14,6 +14,8 @@ Every day at 08:00 Thai time (`time`) the backend reads the Silver price (USD/oz
 | Change the Kitco price hour | `jobs.silverRate.priceTime` (`"HH:00"`, default `"08:00"`; not later than `time`) | **Yes** |
 | Change the sender name | Leave unset: the mail goes out as CLL Jewelry (`MAIL_FROM` in `.env`). `jobs.silverRate.fromName` overrides it for this job only. | No |
 | Change the mail subject / body | `backend/jobs/silverRateJob.js` (builds subject, html, text) | Yes |
+| Change the baht table (rows, the 31.1 divisor, the source line, its look) | `bahtTable`, `bahtPerKilo`, `bahtTableHtml` in `backend/jobs/silverRateJob.js` | Yes |
+| Change where the baht table gets its exchange rate | `backend/services/bankRateService.js` (and `readBahtRate` in `silverRateJob.js`) | Yes |
 | Change the price source | `backend/services/silverPriceService.js` | Yes |
 | Change which rows / value the charts use (table, which row of the day, window) | `backend/services/silverHistoryService.js` | Yes |
 | Turn the database save on/off, allowed hosts, rounding offset, Modify_User | `backend/config/autoJobs.json` → `jobs.silverRate.dbWrite` | **Yes** (read on every run) |
@@ -28,6 +30,24 @@ At `time` (08:00 by default): read Kitco → save rate to the database (only whe
 
 The Kitco value is the open of the hourly bar of `priceTime` (`"HH:00"` Thai time, default `"08:00"` = the bar that starts at 01:00 UTC). Set `priceTime` to use another hour, for example `"time": "10:00", "priceTime": "10:00"`. The mail text, the +/- change (against the previous trading day at the same hour) and the rate saved to the database all use that hour. `priceTime` must be a whole hour and not later than `time`, otherwise the run fails with a clear message. The manual buttons ignore `priceTime` (they use the latest price). The scheduler reads the config at start, so restart the backend after changing it.
 
+## Baht table (THB per kilo)
+
+A reader asked for it on 2026-12-23 (they worked the price out by hand from the mail). A table that copies the reader's own table sits under the date headline, above the card:
+
+| Row | Value |
+|---|---|
+| Silver Spot Price (USD/Oz) | The same number as the subject and the big number of the mail |
+| Exchange Rate (THB/USD) | The Bangkok Bank **Buying TT** from `bankRateService.js` (the same rate, and the same five-minute cache, as `Curr_Usd` of a saved row) |
+| Silver Price (THB/KG) | `price / 31.1 * rate * 1000`, whole baht with a thousands comma |
+
+- **Formula and rounding:** `USD/oz / 31.1 * THB/USD * 1000`, worked out from the two numbers **as printed** (price and rate with two decimals), so a calculator on the mail gives the printed result. Example: 41.47 and 34.18 give 45,577. The divisor is **31.1 on purpose**, it is the reader's own number. The exact troy ounce (31.1035, used by the Gram row of the card) would print 5 baht less (45,572) and would never match their calculator. The unit rows of the card (Ounce, Gram, Kilo, ...) are USD and unchanged.
+- **Source line:** a small grey line under the table (not part of the grid) names the source and the bank's own stamp without "(update n)", for example `Exchange rate: Bangkok Bank Buying TT, 22/12/2026 15:55`. At 08:00 the first round of the day may not be out yet, so the stamp can be the evening of the day before.
+- **No rate, no table:** no `ALLRATES_API_KEY`, timeout, HTTP error, odd answer, or a rate outside 20 to 60: the whole table is left out, the mail still goes out, and the run message adds ` | baht table left out: <reason>`. Nothing is retried. The 3% jump check against the last saved `Curr_Usd` (used for the database save) is not applied here because it needs a database read; the stamp line shows which bank round was used.
+- **Every mail has it:** the 08:00 run, the manual buttons, the test mail, the dry run and the Preview all build the mail with `buildEmail`, so all show the table (each reads the rate once, cached for five minutes). It never touches the database: `Curr_Usd` of a saved row is still decided by `ttFromBankApi`.
+- **Layout:** a copy of the table the reader sent (the owner's order on 2026-12-23: "exactly like this"): Calibri bold 16 pt, a black 1 px grid round every cell, square corners, every row the same size (the THB/KG row is not bigger), the numbers centred, 395 px wide (label column 274 px, number column 121 px). The sizes were measured from the reader's picture and checked in Edge: the text widths and the row height (37 px) came out the same. The grid holds the three rows only. The rate source is one small grey line (13 px) under the table, outside the grid. The colour and the font come from `SILVER` in `jobs/mailTheme.js` (`GRID`, `GRID_FONT`); the table is the only Calibri part of the silver mail (the headline and the card stay Segoe UI) and it looks the same in the one-column and the two-column card. Two earlier looks were refused by the owner: the soft card style, then dark grey lines. Tables and inline styles only (Outlook desktop).
+- **Open question (2026-12-23):** the reader's own table showed an exchange rate of 34.18. The Bangkok Bank board that day was buy 33.95 / sell 34.25 / middle 34.10 (stamp 22/12/2026 15:55), so 34.18 is none of them, and their source (bank, column, time) is not known yet. With 33.95 the mail prints about 307 baht per kilo less than with 34.18 (41.52 gives 45,325 against 45,632). Change the source in `bankRateService.js` only after they say where 34.18 comes from.
+- **Check:** `node scripts/test-silver-baht-table.js` (no network, no database, no mail).
+
 ## Test mail
 
 The Auto Jobs page has no test-mail button any more (it was removed; use **Send mail** in the manual run panel, or the command line below).
@@ -38,15 +58,16 @@ The Auto Jobs page has no test-mail button any more (it was removed; use **Send 
 
 | Path | Purpose |
 |------|---------|
-| `backend/jobs/silverRateJob.js` | Silver rate job (steps, mail text, run) |
+| `backend/jobs/silverRateJob.js` | Silver rate job (steps, mail text and baht table, run) |
 | `backend/services/silverPriceService.js` | Kitco price reading (also the change vs the previous trading day) |
 | `backend/services/silverHistoryService.js` | SELECT-only read of the London Fix history for the charts (last row of each day) |
 | `backend/services/chartImage.js` | Draws a line chart as an SVG and turns it into a PNG (`@resvg/resvg-js`) |
-| `backend/services/bankRateService.js` | Reads the Bangkok Bank USD Buying TT rate from the AllRatesToday bank-rates API (key `ALLRATES_API_KEY`, 8 s timeout, 5 min cache, sanity checks) |
+| `backend/services/bankRateService.js` | Reads the Bangkok Bank USD Buying TT rate from the AllRatesToday bank-rates API (key `ALLRATES_API_KEY`, 8 s timeout, 5 min cache, sanity checks). Used for `Curr_Usd` of the saved row and for the exchange rate row of the mail's baht table |
 | `backend/services/silverRateDbService.js` | Plans and saves the silver rate row (INSERT `Info_UpMatCurr` + UPDATE `Mat_CllRange`, one transaction, ITSP and CLLDBS only) |
 | `frontend/src/components/dashboard/autoJobs/SilverRateManualRun.tsx` | The "Run now" panel: Kitco price now, today's database rows, and the three buttons (mini Clawd reacts while a run works and for 6 s after) |
 | `frontend/src/components/dashboard/autoJobs/MailPreviewDialog.tsx` | Modal dialog of the Preview mail button: subject line and the mail in a sandboxed frame |
 | `backend/scripts/test-silver-mail.js` | Command-line test of the silver mail |
+| `backend/scripts/test-silver-baht-table.js` | Checks of the baht table (formula, rounding from the printed numbers, rows, source line, the reader's table look (size, black grid, same rows), no rate = no table); no network, no database, no mail |
 | `backend/scripts/test-bank-rate.js` | Offline checks of the rate parsing; `--live` asks the API once; `--plan --lf=<price>` shows the row the job would write with the API rate (SELECT only) |
 | `backend/scripts/test-manual-run.js` | Checks of the Run now buttons together with the scheduler (fake jobs, temp state file; sends and saves nothing): `node scripts/test-manual-run.js` |
 | `backend/scripts/test-silver-db.js` | Shows the row the job would save (`--lf=`, `--usd=`); `--write` really saves it |
@@ -76,8 +97,8 @@ Off by default. Turn it on with `ttFromBankApi: true` in `jobs.silverRate.dbWrit
 - **The rate changes during the day** (the bank publishes several rounds). At 08:00 the first round of the day may not be out yet, so the value can be the last round of the day before. The history line shows which round was used.
 - **Checks before using it:** a number between 20 and 60, and not more than 3% away from the latest saved `Curr_Usd`. Otherwise it is not used.
 - **Fallback:** no key, timeout (8 s), HTTP error, odd answer or a rate that fails a check: the row gets the carried-forward value as before, the save and the mail still go out, and the history says `TT 33.95 from the last row (bank rate not used: <reason>)`. Nothing is retried.
-- **Used by:** the 08:00 run and the manual save buttons (not the test mail, dry run or Preview). Answers are cached for five minutes.
-- **Free plan terms:** the provider asks for a visible link to its site where the data is shown publicly. This job only stores the number in the internal database and does not show it.
+- **Used by:** the 08:00 run and the manual save buttons for `Curr_Usd` (not the test mail, dry run or Preview), and every mail for the exchange rate row of the baht table (test mail and Preview too, read only, see "Baht table"). Answers are cached for five minutes.
+- **Free plan terms:** the provider asks for a visible link to its site where the data is shown publicly. This job stores the number in the internal database and, since 2026-12-23, prints it in the silver mail (an internal mail to company addresses only, nothing public).
 - **Test:** `node scripts/test-bank-rate.js` (offline), `--live`, or `--plan --lf=41.86` (shows the row, writes nothing).
 
 Skips (writes nothing, the mail is still sent): the day already has a row; `Mat_CllRange` has no row for the SilverRate; no earlier `Curr_Usd` to carry forward. It never adds rows to `Mat_CllRange` (the legacy form does that when it opens).
@@ -146,5 +167,5 @@ Each chart point shows the London Fix recorded for that day (the `Londonfix` col
 
 - Read-only database, except the one controlled exception in `CLAUDE.md` (Auto Jobs silver rate save). The chart read is `SELECT` on `CostDB.dbo.Info_UpMatCurr` (with `NOLOCK`, deadlock retry). The save writes only when `dbWrite.enabled` is `true`, `DB_HOST` is in `dbWrite.allowedHosts` (now `ITSP`; `CLLDBS` is allowed by the decision above) and it is a real scheduled run or an admin pressing a manual button. Test mails and `--dry-run` never write. Never allow any other host without a new written decision.
 - If the chart data cannot be read, the price mail is still sent without charts (the run message says "charts skipped"). Without the right-column charts the card falls back to one column (480px).
-- Mail layout: price, unit table and the 1 Week chart on the left, the month and 1 Year charts on the right (card about 990px wide: left column 342px, right column 640px). Above the card is the headline `dd/MM/yyyy hh:mm AM/PM` (Thai time of the price). On a narrow screen (phone) the columns stack. Chart titles and chart lines use one blue (`BLUE` in `silverRateJob.js` and `LINE` in `chartImage.js`; keep them equal). Outlook desktop (Word engine) gets the same columns as a fixed-width table and keeps square corners; its reading pane must be wider than the card or it scrolls sideways.
+- Mail layout: price, unit table and the 1 Week chart on the left, the month and 1 Year charts on the right (card about 990px wide: left column 342px, right column 640px). Above the card is the headline `dd/MM/yyyy hh:mm AM/PM` (Thai time of the price), and under it the baht table (see "Baht table"). On a narrow screen (phone) the columns stack. Chart titles and chart lines use one blue (`BLUE` in `silverRateJob.js` and `LINE` in `chartImage.js`; keep them equal). Outlook desktop (Word engine) gets the same columns as a fixed-width table and keeps square corners; its reading pane must be wider than the card or it scrolls sideways.
 - The charts show the **Londonfix** column (market price in USD/oz, typed by hand by the staff; close to, but not identical to, the Kitco price in the big number). SilverRate (the company rate, picked in 0.50 steps) is not charted. A typing mistake in the table would show as a spike. A day with several rows (about 08:00 and a re-save near 09:30) uses its last row. On a test database whose data ends earlier, the chart ends at the last data day.

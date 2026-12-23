@@ -39,6 +39,8 @@ const SILVER = {
   TEXT_MUTED: '#5b6270',
   RULE: '#e6e8ec', // lines inside the card
   CARD_BORDER: '#dcdfe4',
+  GRID: '#000000', // frame and lines of the baht table: black, like the table the reader sent (RULE is far too faint for a table)
+  GRID_FONT: REPORT.FONT, // the baht table is set in Calibri like the reader's own table; the rest of this mail stays Segoe UI
   ACCENT: '#1b4f9c', // chart titles in the mail and the chart line
   UP: '#067647', // price change up
   DOWN: '#b42318', // price change down
