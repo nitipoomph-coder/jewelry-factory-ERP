@@ -183,9 +183,7 @@ async function main() {
       assert.deepStrictEqual(tested.recipientLists, { to: ['tester@clljewelry.com'], cc: [], bcc: [] }, 'a test mail goes only to the test address');
       assert.strictEqual(sent.length, 1, 'the test mail went out');
       assert(!fs.existsSync(ledgerPath), 'a test mail writes no ledger');
-      assert.strictEqual(attached[0].length, 1, 'a test mail carries the Excel file too');
-      assert.strictEqual(attached[0][0].filename, 'SSA_Daily Order Approve 18 December 2026.xlsx');
-      assert(Buffer.isBuffer(attached[0][0].content) && attached[0][0].content.length > 1000);
+      assert.strictEqual(attached[0].length, 0, 'attachExcel is off by default: no file on the mail');
 
       const noon = await job.run({ ...ctx, round: round1 });
       assert.strictEqual(noon.status, 'ok');
@@ -278,6 +276,13 @@ async function main() {
       await assert.rejects(() => job.excel(), (err) => err.noOrders === true, 'nothing waiting: no file (the route answers 404)');
       visible = [{ orderNo: 'BBC1', customer: 'A003', currency: 'USD', qty: 10, amountOrder: 100, amountUsd: 100, silverG: 1 }];
       const file = await job.excel();
+      // attachExcel on: a mail with orders carries the file (a test mail writes no ledger); off (the default) it does not
+      const onCfg = { jobConfig: { to: ['a@clljewelry.com'], attachExcel: true }, allowedDomains: ['@clljewelry.com'], dateThai: '2026-12-18', test: true, overrides: { to: 'tester@clljewelry.com' } };
+      await job.run(onCfg);
+      assert.strictEqual(sent[0].attachments.length, 1, 'attachExcel true: the file is on the mail');
+      assert.strictEqual(sent[0].attachments[0].filename, 'SSA_Daily Order Approve 18 December 2026.xlsx');
+      assert(Buffer.isBuffer(sent[0].attachments[0].content) && sent[0].attachments[0].content.length > 1000);
+      sent.length = 0;
       assert.strictEqual(file.orderCount, 1);
       assert(file.filename.endsWith('.xlsx') && file.content.length > 1000);
       assert(!fs.existsSync(ledgerPath), 'the download writes nothing');
@@ -285,7 +290,7 @@ async function main() {
       require.cache[excelPath].exports = { ...require.cache[excelPath].exports, buildExcel: async () => { throw new Error('boom'); } };
       delete require.cache[jobPath];
       job = require('../jobs/approveDateJob');
-      const ctx = { jobConfig: { to: ['a@clljewelry.com'] }, allowedDomains: ['@clljewelry.com'], dateThai: '2026-12-18', ledgerPath, round: { time: '12:30', index: 0, count: 2, times: ['12:30', '18:30'] } };
+      const ctx = { jobConfig: { to: ['a@clljewelry.com'], attachExcel: true }, allowedDomains: ['@clljewelry.com'], dateThai: '2026-12-18', ledgerPath, round: { time: '12:30', index: 0, count: 2, times: ['12:30', '18:30'] } };
       const result = await job.run(ctx);
       assert.strictEqual(result.status, 'ok');
       assert(result.message.includes('Excel file not attached'));

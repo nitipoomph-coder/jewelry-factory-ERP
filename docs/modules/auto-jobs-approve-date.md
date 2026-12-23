@@ -15,6 +15,7 @@ Built, **off until you add its block** to `config/autoJobs.json`. Two rounds a d
 | Change the sender name | Leave unset: the mail goes out as CLL Jewelry (`MAIL_FROM` in `.env`). `jobs.approveDate.fromName` overrides it for this job only. | No |
 | Change which order prefixes are left out of the quantity and amounts | `jobs.approveDate.excludeFromTotals` (default `["BBT"]`) | No |
 | Change which order prefixes are left out of the quantity only | `jobs.approveDate.excludeFromQty` (default `["BBP"]`) | No |
+| Attach the Excel file (order numbers) to every mail that has orders | `jobs.approveDate.attachExcel: true` (default false = no file on the mail; the Download Excel button on the page works either way) | No |
 | Turn off the "no new orders" notice mail | `jobs.approveDate.sendWhenEmpty: false` (default true = a scheduled round with no order sends the notice) | No |
 | Change the Approve Date mail layout / subject | `backend/jobs/approveDateJob.js` (`buildEmail`) | Yes |
 | Change which Sales approvers' orders are left out | `jobs.approveDate.skipSalesApprovers` (default `["Sales Assistant", "ADMINISTRATOR"]`) | No |
@@ -42,10 +43,10 @@ Job id `approveDate`, label "Approve Date Mail". Built to replace the legacy mai
 
 ## Excel file (attached to the mail, downloaded from Run now)
 
-Added 2026-12-23 so a reader can sort, filter and copy the numbers: **every mail that has orders carries an Excel file** (`SSA_Daily Order Approve <D Month YYYY>.xlsx`, the subject as the file name), and the Run now panel has a **Download Excel** button for the orders waiting now (the file the next mail would carry). Built by `backend/jobs/approveExcel.js` (library `exceljs`) from the same orders and customer rows as the mail table, so the numbers always agree.
+Added 2026-12-23 so a reader can sort, filter and copy the numbers: **a mail that has orders can carry an Excel file** (switch `jobs.approveDate.attachExcel`, **off by default: the owner said "not yet" on 2026-12-23**, so no mail carries it until the owner sets it to `true` by hand) (`SSA_Daily Order Approve <D Month YYYY>.xlsx`, the subject as the file name), and the Run now panel has a **Download Excel** button for the orders waiting now (the file the next mail would carry). Built by `backend/jobs/approveExcel.js` (library `exceljs`) from the same orders and customer rows as the mail table, so the numbers always agree.
 
 - **One sheet, "Order", one column, "Order":** the order numbers of the mail and nothing else (the readers asked for the order numbers only; the mail table already has the figures). The rows are **largest Amount $ first** (EUR orders after the $ orders, largest Amount € first; a tie goes by order number); the heading has a filter button. Colours from `jobs/mailTheme.js` (REPORT), file helpers in `jobs/excelFormat.js`. (First version, same day: two sheets Summary and Orders with every figure; cut down on the owner's word.)
-- **The notice mail "No orders received" has no file** (nothing to list). A **test mail** carries the file like the real one. A dry run builds none.
+- **The notice mail "No orders received" has no file** (nothing to list). A **test mail** follows the same switch as the real one. A dry run builds none. The **Download Excel button works whatever the switch says**.
 - **A failing file build never stops the mail:** the mail goes out without the file, the run message ends with `| Excel file not attached` and the backend log has the reason.
 - **Download:** `GET /api/admin/auto-jobs/approveDate/excel` (admin only, read only: SELECT only, nothing is sent or saved, the ledger is not touched); 404 `No new orders waiting` when nothing is waiting. The panel button is disabled while the orders are being read, when there are none, or when the read failed.
 - **Why no download link inside the mail:** the web app runs on one machine of the office network and needs a login, so most readers could not open a link; the attachment works for everybody.

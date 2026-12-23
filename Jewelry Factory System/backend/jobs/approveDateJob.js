@@ -11,8 +11,9 @@
  * A scheduled round with no new orders still sends a short notice (big red line "no new orders") so everybody knows the check ran; jobs.approveDate.sendWhenEmpty: false turns that off.
  * A test mail (test: true) is the same mail as the real one, sent only to the test address (jobConfig.recipientsFor), and writes no ledger.
  * Colours and fonts: jobs/mailTheme.js (REPORT).
- * Excel: a mail with orders carries the same orders as an Excel file (jobs/approveExcel.js, one sheet "Order" with the order numbers only).
- * The Run now panel downloads the same file for the orders waiting now (excel()). If the file cannot be built the mail still goes out without it.
+ * Excel: the file (jobs/approveExcel.js, one sheet "Order" with the order numbers only) is attached to a mail with orders only when jobs.approveDate.attachExcel is true
+ * (off by default, decided 2026-12-23: not yet). The Run now panel downloads the same file for the orders waiting now (excel()) whatever that switch says.
+ * If the file cannot be built the mail still goes out without it.
  */
 const { readSalesApprovedOrders, summarize, DEFAULT_EXCLUDE_FROM_TOTALS, DEFAULT_EXCLUDE_FROM_QTY, DEFAULT_SKIP_SALES_APPROVERS } = require('../services/approveOrdersService');
 const { readJobConfig: readConfigBlock, recipientsFor } = require('./jobConfig');
@@ -238,9 +239,9 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
     return { status: 'dry-run', message: `${summary.orders} order(s) (not sent)`, email, recipientLists, data };
   }
 
-  // The Excel file goes with every mail that has orders. A problem with the file must not stop the mail: it goes out without it and the message says so.
+  // The Excel file goes with a mail that has orders when attachExcel is on (off by default). A problem with the file must not stop the mail: it goes out without it and the message says so.
   let excelNote = '';
-  if (orders.length) {
+  if (orders.length && jobConfig && jobConfig.attachExcel === true) {
     try {
       email.attachments = [await excelFor({ email, orders })];
     } catch (err) {

@@ -24,7 +24,7 @@
       }
     },
     "approveDate": {
-      "_help": "Takes every order Sales approved that no mail has carried yet (ledger file data/approve-date-ledger.json). Round times 12:30 and 18:30 (decided 2026-12-23: on 22 Dec Sales approved a big batch from 18:00:20 to 18:00:54, so an 18:00 round cut it in half; an order approved later goes out in the next round). skipSalesApprovers = one-click approvers whose orders are left out. Late start: still sends within giveUpAfterMinutes. No new orders = a short notice mail (sendWhenEmpty false turns it off). Monday to Friday only.",
+      "_help": "Takes every order Sales approved that no mail has carried yet (ledger file data/approve-date-ledger.json). Round times 12:30 and 18:30 (decided 2026-12-23: on 22 Dec Sales approved a big batch from 18:00:20 to 18:00:54, so an 18:00 round cut it in half; an order approved later goes out in the next round). skipSalesApprovers = one-click approvers whose orders are left out. Late start: still sends within giveUpAfterMinutes. No new orders = a short notice mail (sendWhenEmpty false turns it off). attachExcel true = every mail with orders carries the order numbers as an Excel file (off for now; the Download Excel button on the page works either way). Monday to Friday only.",
       "enabled": false,
       "times": ["12:30", "18:30"],
       "retryEveryMinutes": 5,
@@ -33,6 +33,7 @@
       "cc": [],
       "bcc": [],
       "excludeFromTotals": ["BBT"],
+      "attachExcel": false,
       "skipSalesApprovers": ["Sales Assistant", "ADMINISTRATOR"],
       "sendWhenEmpty": true
     },
