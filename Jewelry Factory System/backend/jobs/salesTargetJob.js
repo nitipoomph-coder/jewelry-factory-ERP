@@ -28,7 +28,7 @@ const steps = [
   { key: 'accepted', label: 'Mail server accepted' },
 ];
 
-// Start of the subject, in one place so it is easy to change. The mail adds the date and "<Achieved> $" after it.
+// Start of the subject, in one place so it is easy to change. The mail adds the date and "$<Achieved>" after it (the money sign before the number, decided 2026-12-23).
 const SUBJECT_PREFIX = 'SSA_Sales Amount Weekly';
 
 // "2026-12-18" -> "18 December 2026" (Gregorian year)
@@ -57,7 +57,7 @@ function kpiCell(name, value, unit, first, width) {
  * @returns {{ subject: string, html: string, text: string }}
  */
 function buildEmail({ dateThai, figures }) {
-  const subject = `${SUBJECT_PREFIX} ${formatDay(dateThai)} ${money(figures.achieved)} $`;
+  const subject = `${SUBJECT_PREFIX} ${formatDay(dateThai)} $${money(figures.achieved)}`;
   const heading = `Sales Amount Weekly ${formatPeriod(dateThai)}`;
   const cells = [
     ['Target', money(figures.target), '$'],
@@ -117,7 +117,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   const data = { sales: { month: target.month, ...figures, from: sales.from, to: sales.to } };
   const email = buildEmail({ dateThai, figures });
   if (dryRun) {
-    return { status: 'dry-run', message: `Achieved ${money(figures.achieved)} $ of ${money(figures.target)} $ (not sent)`, email, recipientLists, data };
+    return { status: 'dry-run', message: `Achieved $${money(figures.achieved)} of $${money(figures.target)} (not sent)`, email, recipientLists, data };
   }
 
   // Throws when nothing was accepted (safe to retry); once any address accepted, the mail is out and is never sent again
@@ -125,7 +125,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   const { recipientResults, warning } = sent;
   return {
     status: 'ok',
-    message: `Achieved ${money(figures.achieved)} $ of ${money(figures.target)} $ (${whole(figures.percent)} %), sent to ${sent.acceptedCount} address(es)${warning}`,
+    message: `Achieved $${money(figures.achieved)} of $${money(figures.target)} (${whole(figures.percent)} %), sent to ${sent.acceptedCount} address(es)${warning}`,
     recipientLists,
     recipientResults,
     data,

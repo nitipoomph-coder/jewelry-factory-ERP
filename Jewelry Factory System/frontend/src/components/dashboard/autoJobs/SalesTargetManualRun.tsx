@@ -32,7 +32,7 @@ const MOOD_POSE: Record<'idle' | 'working' | 'ok' | 'fail', { pose: ClawdPose; a
   fail: { pose: 'failed', accent: 'var(--color-danger-600)' },
 };
 
-// Same four cells, labels and order as the mail; the sign always comes after the number
+// Same four cells, labels and order as the mail: the money sign before the number, the percent sign after it
 const SUMMARY_CELLS: { label: string; unit: string; value: (s: SalesTargetFigures) => string }[] = [
   { label: 'Target', unit: '$', value: s => fmtMoney(s.target) },
   { label: 'Achieved', unit: '$', value: s => fmtMoney(s.achieved) },
@@ -179,15 +179,18 @@ export function SalesTargetManualRun({ disabled, disabledReason, recipientCount,
       )}
 
       <div className={`grid grid-cols-2 gap-y-1 border-y border-[var(--color-border-light)] py-1 sm:grid-cols-4 ${dim}`} aria-busy={peeking}>
-        {SUMMARY_CELLS.map(cell => (
-          <div key={cell.label} className="border-[var(--color-border-light)] px-3 py-1 sm:border-l sm:first:border-l-0">
-            <div className="text-[length:var(--erp-text-control)] text-[var(--color-text-secondary)]">{cell.label}</div>
-            <div className="whitespace-nowrap font-bold tabular-nums text-[var(--color-text-primary)]">
-              <span className="text-[length:var(--erp-text-kpi)]">{sales ? cell.value(sales) : '—'}</span>{' '}
-              <span className="text-[length:var(--erp-text-body)]">{cell.unit}</span>
+        {SUMMARY_CELLS.map(cell => {
+          const number = <span className="text-[length:var(--erp-text-kpi)]">{sales ? cell.value(sales) : '—'}</span>;
+          const sign = <span className="text-[length:var(--erp-text-body)]">{cell.unit}</span>;
+          return (
+            <div key={cell.label} className="border-[var(--color-border-light)] px-3 py-1 sm:border-l sm:first:border-l-0">
+              <div className="text-[length:var(--erp-text-control)] text-[var(--color-text-secondary)]">{cell.label}</div>
+              <div className="whitespace-nowrap font-bold tabular-nums text-[var(--color-text-primary)]">
+                {cell.unit === '%' ? <>{number} {sign}</> : <>{sign} {number}</>}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Only drawn when there is something to say: the question before a send, the answer after it, or why sending is off */}

@@ -167,7 +167,7 @@ const SALES_STEP_LABELS: Pick<AutoJobStep, 'key' | 'label'>[] = [
   { key: 'accepted', label: 'Mail server accepted' },
 ];
 
-const SALES_SENT_MESSAGE = 'Achieved 1,223,513.08 $ of 1,500,000.00 $ (82 %), sent to 3 address(es)';
+const SALES_SENT_MESSAGE = 'Achieved $1,223,513.08 of $1,500,000.00 (82 %), sent to 3 address(es)';
 
 /** First 18:00 Friday run (Thailand time) that is still ahead of `now` */
 function nextFridayRun(now: number): number {

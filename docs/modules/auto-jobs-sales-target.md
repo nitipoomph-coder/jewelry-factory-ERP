@@ -4,13 +4,13 @@ Job 3 of Auto Jobs. Shared parts (scheduler, switch, recipients, `.env`, page) a
 
 ## What it does
 
-Built, **off until you add its block** to `config/autoJobs.json`. Every Friday at 18:00 Thai time it emails four figures in USD, replacing the mail the owner wrote by hand (the hand-written mail used the subject `SSA_PO_02_Sales Amount Weekly <date> $<amount>`; this job sends `SSA_Sales Amount Weekly <date> <amount> $`):
+Built, **off until you add its block** to `config/autoJobs.json`. Every Friday at 18:00 Thai time it emails four figures in USD, replacing the mail the owner wrote by hand (the hand-written mail used the subject `SSA_PO_02_Sales Amount Weekly <date> $<amount>`; this job sends `SSA_Sales Amount Weekly <date> $<amount>`):
 
 | Figure | Rule |
 |--------|------|
 | Target | The month's target from the config (`jobs.salesTarget.targets["YYYY-MM"]`) |
 | Achieved | Sales from the 1st of the month up to and including the send date (month to date, not chained from the week before) |
-| Amount to achieve Target | Target minus Achieved, never below zero (a month above target shows `0.00 $`) |
+| Amount to achieve Target | Target minus Achieved, never below zero (a month above target shows `$ 0.00`) |
 | % to Target | Achieved / Target, rounded to a whole percent; the real number even above 100 (112 %) |
 
 Nothing else is in the mail: no greeting, no customers, no EUR line.
@@ -56,8 +56,8 @@ Job id `salesTarget`, label "Sales Target Mail", one run a day (`time`), state k
 
 ## Mail layout
 
-- **Subject:** `SSA_Sales Amount Weekly 18 December 2026 1,223,513.08 $` (Gregorian year; the amount in the subject = Achieved, with `$` after it like the legacy app; a test mail has the same subject and goes only to the test address). The pattern start is the constant `SUBJECT_PREFIX`.
-- **Page:** same style as the Approve mail: a navy heading bar `Sales Amount Weekly 01 – 18 December 2026` (the period shows the figure is cumulative, day numbers have two digits; on the 1st it shows one day, `01 December 2026`), then a strip of 4 cells (Target, Achieved, Amount to achieve Target, % to Target). The card keeps the full width of the mail with four equal cells (a fixed 710px card was tried on 2026-12-23 and dropped, a very long number could run over the cell line). The money sign stands before the number (`$ 1,223,513.08`), the percent sign after it (`82 %`); the subject keeps the `$` after the amount. Numbers in blue. Table layout and inline styles only, no images (Outlook desktop). No greeting line.
+- **Subject:** `SSA_Sales Amount Weekly 18 December 2026 $1,223,513.08` (Gregorian year; the amount in the subject = Achieved, with `$` before it and no space like the hand-written mail (decided 2026-12-23: the money sign always stands before the number); a test mail has the same subject and goes only to the test address). The pattern start is the constant `SUBJECT_PREFIX`.
+- **Page:** same style as the Approve mail: a navy heading bar `Sales Amount Weekly 01 – 18 December 2026` (the period shows the figure is cumulative, day numbers have two digits; on the 1st it shows one day, `01 December 2026`), then a strip of 4 cells (Target, Achieved, Amount to achieve Target, % to Target). The card keeps the full width of the mail with four equal cells (a fixed 710px card was tried on 2026-12-23 and dropped, a very long number could run over the cell line). The money sign stands before the number (`$ 1,223,513.08`), the percent sign after it (`82 %`); the subject and the run message put it before the number too, without a space (`Achieved $1,223,513.08 of $1,500,000.00 (82 %)`, decided 2026-12-23). On the Auto Jobs page the card shows `$1,223,513.08` (like the Approve Date card) and the Run now panel shows the same cells as the mail (`$ 1,223,513.08`, `82 %`). Numbers in blue. Table layout and inline styles only, no images (Outlook desktop). No greeting line.
 
 ## Data rule
 

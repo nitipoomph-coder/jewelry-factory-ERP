@@ -44,9 +44,9 @@ export function SalesTargetCard({ job, now, manual }: SalesTargetCardProps) {
       <p className="m-0 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)]" style={{ minHeight: 20 }}>
         {sales && (
           <>
-            <span>Target <strong className="text-[var(--color-text-primary)]">{fmtMoney(sales.target)} $</strong></span>
-            <span>Achieved <strong className="text-[var(--color-text-primary)]">{fmtMoney(sales.achieved)} $</strong></span>
-            <span>Amount to achieve Target <strong className="text-[var(--color-text-primary)]">{fmtMoney(sales.remaining)} $</strong></span>
+            <span>Target <strong className="text-[var(--color-text-primary)]">${fmtMoney(sales.target)}</strong></span>
+            <span>Achieved <strong className="text-[var(--color-text-primary)]">${fmtMoney(sales.achieved)}</strong></span>
+            <span>Amount to achieve Target <strong className="text-[var(--color-text-primary)]">${fmtMoney(sales.remaining)}</strong></span>
             <span>% to Target <strong className="text-[var(--color-text-primary)]">{fmtWhole(sales.percent)} %</strong></span>
             <span className="text-[var(--color-text-tertiary)]">{fmtThaiDay(sales.from)} – {fmtThaiDay(sales.to)}</span>
           </>
