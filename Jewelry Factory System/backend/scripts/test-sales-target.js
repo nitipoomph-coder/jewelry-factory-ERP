@@ -94,14 +94,15 @@ async function main() {
   const figures = evaluate(1500000, 1223513.08);
   await check('mail: subject pattern, heading, four cells, signs after the numbers', () => {
     const m = buildEmail({ dateThai: FRIDAY, figures });
-    assert.strictEqual(m.subject, 'SSA_PO_02_Sales Amount Weekly 18 December 2026 1,223,513.08 $');
+    assert.strictEqual(m.subject, 'SSA_Sales Amount Weekly 18 December 2026 1,223,513.08 $');
     assert(!m.subject.includes('[TEST]'), 'no [TEST] mark (a test mail looks like the real one)');
     assert(m.html.includes('Sales Amount Weekly 01 – 18 December 2026'), 'heading shows the period');
     for (const label of ['Target', 'Achieved', 'Amount to achieve Target', '% to Target']) assert(m.html.includes(`>${label}</div>`), label);
-    for (const value of ['1,500,000.00', '1,223,513.08', '276,486.92']) assert(m.html.includes(`>${value} <span style="font-size:16px;">$</span>`), value);
-    assert(m.html.includes('>82 <span style="font-size:16px;">%</span>'));
-    assert.strictEqual(m.html.split('width="25%"').length - 1, 4, 'four cells');
-    assert(m.text.includes('Target : 1,500,000.00 $') && m.text.includes('Achieved : 1,223,513.08 $') && m.text.includes('Amount to achieve Target : 276,486.92 $') && m.text.includes('% to Target : 82 %'));
+    for (const value of ['1,500,000.00', '1,223,513.08', '276,486.92']) assert(m.html.includes(`><span style="font-size:16px;">$</span> ${value}</div>`), `$ before ${value}`);
+    assert(m.html.includes('>82 <span style="font-size:16px;">%</span>'), '% stays after the number');
+    assert.strictEqual(m.html.split('width="25%"').length - 1, 4, 'four equal cells');
+    assert(!/width="\d+"/.test(m.html) && !/table-layout:fixed/.test(m.html), 'full width card, no fixed pixel widths (a longer number makes room by itself)');
+    assert(m.text.includes('Target : $ 1,500,000.00') && m.text.includes('Achieved : $ 1,223,513.08') && m.text.includes('Amount to achieve Target : $ 276,486.92') && m.text.includes('% to Target : 82 %'));
     assert(!/2569|dear|hello|greeting/i.test(m.html + m.text), 'Gregorian years, no greeting');
   });
   await check('mail: Outlook-safe (tables and inline styles only) and no customer or order names', () => {
@@ -112,7 +113,7 @@ async function main() {
   });
   await check('mail: above target shows 0.00 $ and the real percent', () => {
     const m = buildEmail({ dateThai: FRIDAY, figures: evaluate(1500000, 1680000) });
-    assert(m.html.includes('>0.00 <span style="font-size:16px;">$</span>') && m.html.includes('>112 <span style="font-size:16px;">%</span>'));
+    assert(m.html.includes('><span style="font-size:16px;">$</span> 0.00</div>') && m.html.includes('>112 <span style="font-size:16px;">%</span>'));
   });
 
   await check('run: scheduled Friday with a target sends one mail', async () => {
@@ -122,7 +123,7 @@ async function main() {
     assert.strictEqual(r.status, 'ok');
     assert.strictEqual(calls.send.length, 1);
     assert.deepStrictEqual(calls.read, [FRIDAY]);
-    assert.strictEqual(calls.send[0].subject, 'SSA_PO_02_Sales Amount Weekly 18 December 2026 1,223,513.08 $');
+    assert.strictEqual(calls.send[0].subject, 'SSA_Sales Amount Weekly 18 December 2026 1,223,513.08 $');
     assert.strictEqual(calls.send[0].fromName, 'CLL Sales Target');
     assert.deepStrictEqual(calls.send[0].to, ['a@clljewelry.com']);
     assert.deepStrictEqual(steps, ['read:active', 'read:done', 'send:active', 'send:done', 'accepted:done']);
@@ -164,7 +165,7 @@ async function main() {
     assert.strictEqual(calls.send.length, 0);
     const t = await job.run({ ...base, dateThai: SATURDAY, test: true, overrides: { to: 'tester@clljewelry.com', cc: 'b@clljewelry.com' } });
     assert(t.status === 'ok' && calls.send.length === 1);
-    assert.strictEqual(calls.send[0].subject, 'SSA_PO_02_Sales Amount Weekly 19 December 2026 1,223,513.08 $');
+    assert.strictEqual(calls.send[0].subject, 'SSA_Sales Amount Weekly 19 December 2026 1,223,513.08 $');
     assert.deepStrictEqual([calls.send[0].to, calls.send[0].cc, calls.send[0].bcc], [['tester@clljewelry.com'], [], []], 'never the real to / cc / bcc');
     reset();
     const d = await job.run({ ...base, dateThai: FRIDAY, dryRun: true });

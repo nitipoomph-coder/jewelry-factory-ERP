@@ -29,7 +29,7 @@ const steps = [
 ];
 
 // Start of the subject, in one place so it is easy to change. The mail adds the date and "<Achieved> $" after it.
-const SUBJECT_PREFIX = 'SSA_PO_02_Sales Amount Weekly';
+const SUBJECT_PREFIX = 'SSA_Sales Amount Weekly';
 
 // "2026-12-18" -> "18 December 2026" (Gregorian year)
 const formatDay = formatDayLong;
@@ -41,9 +41,15 @@ function formatPeriod(dateThai) {
   return Number(day) === 1 ? last : `01 – ${last}`;
 }
 
+// The card keeps the full width of the mail and the four cells are equal (25 % each), so a longer number makes room by itself.
+// A fixed 710px card was tried on 2026-12-23 and dropped: a very long number could run over the cell line.
+
+// The money sign ($) stands before the number, the percent sign after it (decided 2026-12-23)
 function kpiCell(name, value, unit, first, width) {
   const edge = first ? '' : `border-left:1px solid ${REPORT.BORDER};`;
-  return `<td width="${width}" valign="top" style="padding:14px 12px 16px 12px;${edge}"><div style="font-size:13px;font-weight:bold;color:${REPORT.TEXT};">${name}</div><div style="padding-top:4px;font-size:20px;font-weight:bold;line-height:1.25;color:${REPORT.NUMBER};white-space:nowrap;">${value} <span style="font-size:16px;">${unit}</span></div></td>`;
+  const sign = `<span style="font-size:16px;">${unit}</span>`;
+  const shown = unit === '%' ? `${value} ${sign}` : `${sign} ${value}`;
+  return `<td width="${width}" valign="top" style="padding:14px 12px 16px 12px;${edge}"><div style="font-size:13px;font-weight:bold;color:${REPORT.TEXT};">${name}</div><div style="padding-top:4px;font-size:20px;font-weight:bold;line-height:1.25;color:${REPORT.NUMBER};white-space:nowrap;">${shown}</div></td>`;
 }
 
 /**
@@ -72,7 +78,7 @@ function buildEmail({ dateThai, figures }) {
   const text = [
     heading,
     '',
-    ...cells.map(([name, value, unit]) => `${name} : ${value} ${unit}`),
+    ...cells.map(([name, value, unit]) => `${name} : ${unit === '%' ? `${value} ${unit}` : `${unit} ${value}`}`),
     '',
     FOOTER_TEXT,
   ].join('\n');
