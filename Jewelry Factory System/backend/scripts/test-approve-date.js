@@ -237,15 +237,14 @@ async function main() {
       delete require.cache[jobPath];
     }
   });
-  await check('excel: one sheet "Order" with the order numbers only, largest $ first, EUR after', async () => {
+  await check('excel: "Order BBC.xlsx", one sheet "Order" with the BBC order numbers only, largest $ first', async () => {
     const ExcelJS = require('exceljs');
     const job = require('../jobs/approveDateJob');
     const orders = [...ORDERS, { orderNo: 'BBC2619600', customer: 'A003', currency: 'USD', qty: 5, amountOrder: 50, amountUsd: 50, silverG: 2.5 }];
     const summary = summarize(orders, ['BBT'], ['BBP']);
     const email = job.buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเช้า', roundTime: '12:30', orders, summary });
-    assert.strictEqual(email.attachmentName, 'SSA_Daily Order Approve 10 December 2026.xlsx');
-    const file = await job.excelFor({ email, orders });
-    assert.strictEqual(file.filename, email.attachmentName);
+    const file = await job.excelFor({ orders });
+    assert.strictEqual(file.filename, 'Order BBC.xlsx');
     assert(file.contentType.includes('spreadsheetml'));
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(file.content);
@@ -253,11 +252,12 @@ async function main() {
     const ws = wb.getWorksheet('Order');
     assert.strictEqual(ws.columnCount, 1, 'one column');
     assert.strictEqual(ws.getCell(1, 1).value, 'Order');
-    assert.strictEqual(ws.rowCount, orders.length + 1, 'one row per order');
-    const nos = [2, 3, 4, 5, 6].map((r) => ws.getCell(r, 1).value);
-    assert.deepStrictEqual(nos, ['BBC2619536', 'BBT2600002', 'BBC2619600', 'BBP2600668', 'BBQ2600001'], 'largest Amount $ first, the EUR order last');
-    assert.strictEqual(ws.autoFilter, `A1:A${orders.length + 1}`, 'the heading has a filter button');
-    await assert.rejects(() => job.excelFor({ email, orders: [] }), /at least one order/, 'an empty file is never built');
+    assert.strictEqual(ws.rowCount, 3, 'one row per BBC order (BBT, BBP and BBQ are left out)');
+    const nos = [2, 3].map((r) => ws.getCell(r, 1).value);
+    assert.deepStrictEqual(nos, ['BBC2619536', 'BBC2619600'], 'BBC only, largest Amount $ first');
+    assert.strictEqual(ws.autoFilter, 'A1:A3', 'the heading has a filter button');
+    await assert.rejects(() => job.excelFor({ orders: [] }), /at least one BBC order/, 'an empty file is never built');
+    await assert.rejects(() => job.excelFor({ orders: orders.filter((o) => !o.orderNo.startsWith('BBC')) }), /at least one BBC order/, 'no BBC order, no file');
   });
   await check('excel: no file when nothing is waiting; a failing file build never stops the mail', async () => {
     const orderSvc = require('../services/approveOrdersService');
@@ -280,8 +280,16 @@ async function main() {
       const onCfg = { jobConfig: { to: ['a@clljewelry.com'], attachExcel: true }, allowedDomains: ['@clljewelry.com'], dateThai: '2026-12-18', test: true, overrides: { to: 'tester@clljewelry.com' } };
       await job.run(onCfg);
       assert.strictEqual(sent[0].attachments.length, 1, 'attachExcel true: the file is on the mail');
-      assert.strictEqual(sent[0].attachments[0].filename, 'SSA_Daily Order Approve 18 December 2026.xlsx');
+      assert.strictEqual(sent[0].attachments[0].filename, 'Order BBC.xlsx');
       assert(Buffer.isBuffer(sent[0].attachments[0].content) && sent[0].attachments[0].content.length > 1000);
+      sent.length = 0;
+      // orders but no BBC order: the mail goes without a file and without a warning
+      visible = [{ orderNo: 'BBQ1', customer: 'A003', currency: 'USD', qty: 10, amountOrder: 100, amountUsd: 100, silverG: 1 }];
+      const noBbc = await job.run(onCfg);
+      assert(!sent[0].attachments, 'no BBC order: no file');
+      assert(!noBbc.message.includes('Excel file not attached'), 'no warning when there is simply nothing for the file');
+      await assert.rejects(() => job.excel(), (err) => err.noOrders === true && /BBC/.test(err.message), 'download: no BBC order waiting');
+      visible = [{ orderNo: 'BBC1', customer: 'A003', currency: 'USD', qty: 10, amountOrder: 100, amountUsd: 100, silverG: 1 }];
       sent.length = 0;
       assert.strictEqual(file.orderCount, 1);
       assert(file.filename.endsWith('.xlsx') && file.content.length > 1000);

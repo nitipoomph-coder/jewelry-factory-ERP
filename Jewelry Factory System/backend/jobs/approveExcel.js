@@ -1,8 +1,9 @@
 /**
  * The Excel file of the Approve Date mail (attached to the mail, and downloaded from the Run now panel). Library: exceljs.
  *
- * One sheet, "Order", with one column, "Order": the order numbers of the mail, one per row. Nothing else (the readers asked for the order
- * numbers only; the mail table already has the figures). The rows keep the order of the mail's money: largest Amount $ first, then the EUR
+ * The file is named "Order BBC.xlsx" and holds the BBC orders only (decided 2026-12-23: the readers want the BBC order numbers; the mail table
+ * still shows every order). One sheet, "Order", with one column, "Order": the order numbers, one per row. Nothing else (the mail table already
+ * has the figures). The rows keep the order of the mail's money: largest Amount $ first, then the EUR
  * orders (largest Amount EUR first), a tie by order number. The heading has a filter button so the list can be searched and sorted in Excel.
  * Colours come from jobs/mailTheme.js (REPORT).
  */
@@ -10,8 +11,13 @@ const { REPORT } = require('./mailTheme');
 const { argb, fill, ink } = require('./excelFormat');
 
 const SHEET = 'Order';
+const FILE_NAME = 'Order BBC.xlsx';
+const PREFIX = 'BBC';
 const edge = { style: 'thin', color: { argb: argb(REPORT.BORDER) } };
 const BOX = { top: edge, left: edge, bottom: edge, right: edge };
+
+/** Only the BBC orders go into the file */
+const bbcOrders = (orders) => orders.filter((o) => String(o.orderNo).startsWith(PREFIX));
 
 // Largest Amount $ first; EUR orders after the $ orders, largest Amount EUR first; a tie goes by order number (same idea as the customer rows)
 function sortOrders(orders) {
@@ -23,11 +29,12 @@ function sortOrders(orders) {
 }
 
 /**
- * @param {{ orders: object[] }} data orders: the orders of the mail (each has orderNo; currency and the amounts only decide the row order)
+ * @param {{ orders: object[] }} data orders: the orders of the mail (each has orderNo; currency and the amounts only decide the row order); the BBC ones are used
  * @returns {Promise<Buffer>}
  */
-async function buildExcel({ orders }) {
-  if (!orders.length) throw new Error('The Excel file needs at least one order');
+async function buildExcel({ orders: all }) {
+  const orders = bbcOrders(all);
+  if (!orders.length) throw new Error('The Excel file needs at least one BBC order');
   const ExcelJS = require('exceljs'); // loaded on first use, so the backend starts as fast as before
   const wb = new ExcelJS.Workbook();
   wb.creator = 'CLL Auto Jobs';
@@ -52,4 +59,4 @@ async function buildExcel({ orders }) {
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
-module.exports = { buildExcel, sortOrders };
+module.exports = { buildExcel, sortOrders, bbcOrders, FILE_NAME };
