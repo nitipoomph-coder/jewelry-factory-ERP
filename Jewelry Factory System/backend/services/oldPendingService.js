@@ -9,7 +9,8 @@
  *   - cancelled lines are left out: OrdDT.ItemStatus <> 'C'
  *   - Qty = SUM(ItemQty), Balance = SUM(QCQty) - SUM(ItemQty), Status % = SUM(QCQty) / SUM(ItemQty) x 100 (QC based, as the legacy form)
  *   - Plan = OrdHD.PlanDate, Export = OrdHD.ExportDate (both are dates), Sales = OrdHD.SalesName (the header, not GMCust)
- * Age window (decided 2026-12-22): the order date is at least minMonths and at most maxMonths before the send date, counting back
+ *   - Amount = SUM(ISNULL(ItemExchAmnt, ItemAmnt)) of the lines, in USD (ItemExchAmnt holds the USD amount; the same rule as Top Item Gallery)
+ * Age window (decided 2026-12-22, 6 months and no upper limit since 2026-12-23): the order date is at least minMonths and at most maxMonths before the send date, counting back
  * from the send date (a Thai calendar date). maxMonths null = no upper limit.
  * Data boundary: SELECT on OrdHD and OrdDT only (WITH NOLOCK). No write, no stored procedure, no new SQL object.
  * Filtering by sales person and sorting are done here in Node. Customers appear by code only (never the name).
@@ -48,7 +49,7 @@ const dayOrNull = (v) => (typeof v === 'string' && v.length === 10 && v >= '2000
  * Orders of the given prefixes that are not closed and whose order date is inside the window, oldest first.
  * @param {{ dateThai: string, prefixes: string[], minMonths: number, maxMonths: number|null }} options
  * @returns {Promise<{ from: string|null, to: string, orders: { orderNo: string, customer: string, sales: string, po: string, orderDate: string, dueDate: string|null,
- *   planDate: string|null, exportDate: string|null, qty: number, balance: number, percent: number }[] }>}
+ *   planDate: string|null, exportDate: string|null, qty: number, balance: number, percent: number, amount: number }[] }>}
  */
 async function readOldPendingOrders({ dateThai, prefixes, minMonths, maxMonths }) {
   if (!Array.isArray(prefixes) || !prefixes.length || !prefixes.every((p) => PREFIX_PATTERN.test(String(p)))) {
@@ -71,7 +72,8 @@ async function readOldPendingOrders({ dateThai, prefixes, minMonths, maxMonths }
             CONVERT(varchar(10), h.PlanDate, 120) AS PlanDay,
             CONVERT(varchar(10), h.ExportDate, 120) AS ExportDay,
             SUM(ISNULL(d.ItemQty, 0)) AS OrdQty,
-            SUM(ISNULL(d.QCQty, 0)) AS QCQty
+            SUM(ISNULL(d.QCQty, 0)) AS QCQty,
+            SUM(ISNULL(ISNULL(d.ItemExchAmnt, d.ItemAmnt), 0)) AS Amount
        FROM OrdHD h WITH (NOLOCK)
        JOIN OrdDT d WITH (NOLOCK) ON d.OrdNo = h.OrdNo
       WHERE h.CloseStatus = 'N'
@@ -98,6 +100,7 @@ async function readOldPendingOrders({ dateThai, prefixes, minMonths, maxMonths }
       qty: cents(qty),
       balance: cents(qc - qty),
       percent: qty === 0 ? 0 : (qc / qty) * 100,
+      amount: cents(num(r.Amount)),
     };
   });
   orders.sort(compareOrders);
@@ -112,8 +115,12 @@ function compareOrders(a, b) {
 
 const norm = (s) => String(s || '').trim().toLowerCase();
 
+// "sales": "*" in a group = every sales name that no other group lists (asked 2026-12-23: one mail with every team)
+const ALL_SALES = '*';
+
 /**
  * Splits the orders between the mail groups. A group owns the exact SalesName values in its `sales` list (case ignored).
+ * A group whose list is ["*"] takes every order that no named group owns (readSettings allows at most one such group).
  * @param {object[]} orders
  * @param {{ name: string, sales: string[] }[]} groups
  * @returns {{ byGroup: Map<string, object[]>, unmatched: { sales: string, orders: number }[] }}
@@ -121,11 +128,17 @@ const norm = (s) => String(s || '').trim().toLowerCase();
  */
 function assignToGroups(orders, groups) {
   const owner = new Map();
-  for (const g of groups) for (const s of g.sales) owner.set(norm(s), g.name);
+  let everyone = null;
+  for (const g of groups) {
+    for (const s of g.sales) {
+      if (s === ALL_SALES) everyone = g.name;
+      else owner.set(norm(s), g.name);
+    }
+  }
   const byGroup = new Map(groups.map((g) => [g.name, []]));
   const loose = new Map();
   for (const o of orders) {
-    const name = owner.get(norm(o.sales));
+    const name = owner.get(norm(o.sales)) || everyone;
     if (name) byGroup.get(name).push(o);
     else loose.set(o.sales || '(blank)', (loose.get(o.sales || '(blank)') || 0) + 1);
   }
@@ -134,4 +147,4 @@ function assignToGroups(orders, groups) {
 }
 
 // addDays lives in jobs/thaiTime.js; kept in the exports for callers of this file
-module.exports = { readOldPendingOrders, assignToGroups, ageWindow, addMonths, addDays, compareOrders, PREFIX_PATTERN };
+module.exports = { readOldPendingOrders, assignToGroups, ageWindow, addMonths, addDays, compareOrders, PREFIX_PATTERN, ALL_SALES };

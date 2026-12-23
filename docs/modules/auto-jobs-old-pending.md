@@ -1,0 +1,143 @@
+# Auto Jobs: Old Pending Orders Mail (`oldPending`)
+
+Job 4 of Auto Jobs. Shared parts (scheduler, switch, recipients, `.env`, page) are in [auto-jobs.md](auto-jobs.md). Database use: SELECT only (`OrdHD` and `OrdDT`).
+
+## What it does
+
+Built and registered, **off until `enabled` is `true`** in the `jobs.oldPending` block of `config/autoJobs.json`. Every Friday at 08:00 Thai time it sends one mail per group with that group's old pending BBC/BBQ orders (one group with `"sales": "*"` gives one mail with every sales name, asked 2026-12-23): orders that are still open and whose order date is more than 6 months before the send date (decided 2026-12-23; before that the window was 3 to 5 months). It replaces the mail `SSA_PO_04_Old pending orders BBC/BBQ (<sales>)` that staff made by hand from the legacy order summary form (`FrmOrdSummaryXS`, stored procedure `ORD_Show_OrdPen_OrdSum` over the view `VOrdSum`; this job calls neither of them).
+
+Each mail holds:
+
+- a greeting (`Dear <group name>,`, or the group's own `greeting`);
+- a summary (the owner's sketch, 2026-12-23): one table per sales name, titled `Team: <sales name>`, with one row per customer code: Cust, Orders, Qty, Amount (USD), and a Total row;
+- the order list itself as attached Excel files, one per sales name (Order, Cust, Sales, PO, Date, Due, Plan, Export, Qty, Balance, Status), so each reader opens the file of their own team and can sort and filter. Under each team bar the mail names its file (`Excel file: <name>`).
+
+A group with no old pending order that Friday gets no mail. An order whose sales name no group owns (and no group has `"*"`) goes in no mail: the run message and the Run now panel list those names, so no order drops out unseen.
+
+## Where to change things (Old Pending)
+
+| I want to... | Edit this | Restart backend? |
+|--------------|-----------|------------------|
+| Add a sales person (one more mail) | `backend/config/autoJobs.json` -> `jobs.oldPending.groups[]` (`name`, `sales`, `to`, `cc`, `bcc`) | No |
+| One mail with every sales name | one group with `"sales": "*"` | No |
+| Change the age window | `jobs.oldPending.minMonths` (6) and `maxMonths` (`null` = no upper limit, the default) | No |
+| Change the order prefixes | `jobs.oldPending.prefixes` (`["BBC", "BBQ"]`) | No |
+| Change the greeting of one mail | `groups[].greeting` (default `Dear <name>,`) | No |
+| Turn the job on or off, change the send time | `jobs.oldPending.enabled`, `jobs.oldPending.time` (`"08:00"`, Thai time) | No |
+| Change the sender name | Leave unset: the mail goes out as CLL Jewelry (`MAIL_FROM` in `.env`). `jobs.oldPending.fromName` overrides it for this job only. | No |
+| Change retry / give-up time | `jobs.oldPending.retryEveryMinutes / giveUpAfterMinutes` | No |
+| Change the subject start (`SSA_PO_04_Old pending orders`), the mail or the Excel layout | `backend/jobs/oldPendingJob.js` (`SUBJECT_PREFIX`, `buildEmail`, `buildExcel`) | Yes |
+| Change which orders count | `backend/services/oldPendingService.js` | Yes |
+
+Saving any backend file, `config/autoJobs.json` included, restarts the backend when it runs under nodemon. Do not save it just before a job's send time.
+
+## Config block
+
+The template is the `oldPending` block of `backend/config/autoJobs.example.json` (`enabled: false`, one placeholder group). Copy it into `backend/config/autoJobs.json` (not in git) and type the real groups there; addresses never go in the example file or in the code.
+
+```json
+"oldPending": {
+  "enabled": false,
+  "time": "08:00",
+  "retryEveryMinutes": 5,
+  "giveUpAfterMinutes": 120,
+  "prefixes": ["BBC", "BBQ"],
+  "minMonths": 6,
+  "maxMonths": null,
+  "groups": [
+    { "name": "All", "sales": "*", "to": ["name@clljewelry.com"], "cc": [], "bcc": [] }
+  ]
+}
+```
+
+- `name`: the group's name in the subject (`(All)`), the greeting and the page; unique, case ignored. Left out, the first sales name is used (`All` for `"*"`).
+- `sales`: the exact `OrdHD.SalesName` values of the group (case ignored, a part of a name is no match). The database keeps combined names (the sales person and assistants, such as `SalesA-Assistant1`), and one person can have several: put all of them in one group. A sales name may be in one group only. `"*"` (alone in the list, at most one group) = every sales name that no other group lists, also a new one, so one group with `"*"` gives one mail with every team; a group with named people beside it keeps its own names. To see the names that have orders now, press **Check orders** on the page or run `node scripts/test-old-pending.js --db`.
+- `to`, `cc`, `bcc`: `@clljewelry.com` addresses only. Every group needs at least one `to`, also a group that has no orders this week: **one group with a wrong or empty `to` stops the whole run before anything is read or sent** (the page lists it in red and keeps the send button off).
+- A mistake in the block (no groups, a name used twice, a sales name in two groups, `"*"` with other names or in two groups, a number out of range) is refused with a clear message. The Run now panel shows the mistake at once; the scheduled run fails on the next Friday (on other days the scheduler does not wake the job).
+
+## How a run works
+
+Job id `oldPending`, label "Old Pending Orders Mail", one run a day (`time`), state key `oldPending`. Steps: Scheduled time, Read orders, Send mail, Mail server accepted. Retries and give-up follow the shared rules.
+
+- **Friday only:** the job declares `runDays: [5]` (see [auto-jobs.md](auto-jobs.md), Run days). On any other day the scheduler does not wake it: no run, no database read, no history row. The page shows Not today ("Runs on Fridays only") and the next Friday 08:00. A Friday that is a holiday still sends. The guard inside `run()` stays (a scheduled call on another day answers Skipped, "Not a Friday").
+- **Order of work:** check the block, check the recipients of every group, one SELECT, split the orders by group in Node, then for each group that has orders build its mail and its Excel files (one per sales name) and send it.
+- **Several mails in one run:** each mail the server accepts is written to `backend/data/old-pending-sent.json` (the date and the group names; not in git). The scheduler retries a whole run, so a retry after a failure sends only the groups still missing and nobody gets the same mail twice. A new Friday starts a new list. Only the scheduled run reads and writes this file.
+- **A group that fails:** the server rejects every address of its mail, the send throws, or one of its Excel files cannot be built (the mail never goes out without its files, because the text names them). The other groups still go; the run fails and is retried after `retryEveryMinutes` with only the missing groups.
+- **Send mail now (Run now panel):** works on any day, sends every group that has orders now, and neither reads nor writes the sent file. So a press on a Friday before 08:00 and the 08:00 run both send, and a press after the 08:00 run sends the same mails again. Use it for a missed Friday or a check, not on a normal Friday.
+- **Test mail** (the shared endpoint `POST /api/admin/auto-jobs/oldPending/test`; the page has no test button): the same mails (same subject, same Excel files), only to `testTo` in the config, with cc and bcc empty, on any day; it writes nothing.
+- **No database save:** a "save" action is refused (Skipped, "This job has no database save").
+
+## Data rule
+
+- **Source:** `dbGeneration` `OrdHD` joined to `OrdDT`, both `WITH (NOLOCK)`: one parameterized SELECT through `queryWithDeadlockRetry`. The rules are those of the legacy form (read on 2026-12-22); no stored procedure, no view.
+- **Open orders:** `OrdHD.CloseStatus = 'N'` (the legacy "pending"); cancelled lines are left out (`OrdDT.ItemStatus <> 'C'`).
+- **Prefixes:** `OrdNo LIKE 'BBC%'` or `'BBQ%'` (from the config).
+- **Age window:** order dates up to (send date - `minMonths`), that day included, counted back from the Thai send date; with `maxMonths` set, only from (send date - `maxMonths`). A day the target month does not have moves to its last day (31 May - 3 months = 28 Feb). With 6 months and no upper limit, a send on 25 Dec 2026 takes every open order dated 25 Jun 2026 or earlier.
+- **Figures per order:** Qty = `SUM(ItemQty)`, Balance = `SUM(QCQty) - SUM(ItemQty)` (negative = still to finish), Status = `SUM(QCQty) / SUM(ItemQty) x 100` (QC based, as the legacy form). Amount = `SUM(ISNULL(ItemExchAmnt, ItemAmnt))` of the lines, in USD (`ItemExchAmnt` holds the USD amount; the same rule as Top Item Gallery). On 2026-12-23 every old open BBC/BBQ order was in USD.
+- **Columns:** Date / Due / Plan / Export = `OrdHD.OrdDate / DueDate / PlanDate / ExportDate` (a Due, Plan or Export date before 2000, the legacy empty date, shows blank); Sales = `OrdHD.SalesName` (the order header, not GMCust); Cust = `OrdHD.CustCode` (code only, never the name).
+- **Sort:** the Excel files are by sales name like the teams; each has the oldest order date first, the same day by order number. The mail has its teams by sales name and its customers by amount, largest first, the same amount by customer code. Grouping, sorting and totals are done in Node; amounts are rounded to the cent after adding up.
+- **Checked:** on 2026-12-23, a send on 2026-12-25 with 6 months and no upper limit read 32 open BBC/BBQ orders dated up to 2026-06-25, under 3 sales names, none of them in the only group set up that day, so that group gets no mail that week. With the old 3 to 5 months window, 124 orders under 5 sales names.
+
+## Mail layout
+
+- **Subject:** `SSA_PO_04_Old pending orders BBC/BBQ (SalesA) 25 December 2026` (the legacy start, the constant `SUBJECT_PREFIX`; Gregorian year; never `FW:`). A test mail has the same subject.
+- **Body:** the greeting only (the line asking to check the orders and reply by a date was removed 2026-12-23, the owner asked for no words above the tables), then one fixed 480px table per sales name, left aligned, 16px apart: a navy title bar `Team: <sales name>`, a row `Excel file: <file name>` (14px), the heading row (Cust, Orders, Qty, Amount (USD)), one row per customer code and a Total row (orders, Qty, Amount). Sizes and colours are those of the Approve Date mail (asked 2026-12-23): title bar 20px, headings 14px, customer code 16px bold navy, numbers 15px bold blue, the Total row 20px on the light blue total background, a line between columns.
+- Orders and Qty as whole numbers, Amount with two decimals, all with thousands separators. A customer whose lines have no price shows 0.00. No order number, PO, date, Balance or Status in the mail: those are in the Excel file.
+- Table layout and inline styles only, no images (Outlook desktop), plus a plain-text version. Colours and fonts come from `backend/jobs/mailTheme.js` (`REPORT`).
+
+## Excel file
+
+- One file per sales name in the mail (asked 2026-12-23), named `Old_pending_<sales name>_<day>_<Mon>_<year>.xlsx`, for example `Old_pending_SalesA-Assistant1_25_Dec_2026.xlsx` (chosen 2026-12-23: the team first so a reader finds their file, the date so two weeks do not overwrite each other, `_` instead of spaces, characters Windows refuses become `-`); a blank sales name is `(blank)`. The files come in the order of the team tables. Built in memory with `exceljs` (loaded on first use), never saved on the disk.
+- One sheet, `Old pending orders`: the heading row (navy, frozen), one row per order of that sales name, oldest order date first, and a Total row whose `SUBTOTAL` formulas follow the filter (Excel recalculates them on open). The filter covers the heading and the order rows; the Total row stays outside it.
+- Real dates (`dd/mm/yy`), real numbers (`#,##0`), Status as a percent (`0%`) coloured like the legacy form (green from 85 %, orange from 50 %, red below); a PO that starts with `=` stays text. Landscape, one page wide, the heading row repeats on every printed page.
+- Why an attachment and not a link: a link needs a public address and a login, and the app runs on the owner's machine (decided 2026-12-22).
+
+## Run now (manual panel)
+
+On the job's page (Auto Jobs > Old Pending Orders Mail):
+
+- **Check orders** reads the orders now (one SELECT, no Excel file, nothing sent). The table has one row per sales name that has old pending orders now (a name without orders is not shown): its orders and the name of its Excel file, the mail it goes in (group, orders, number of Excel files) and that mail's recipients. A name no group owns shows "No group, no mail". The Total row counts sales names, orders, mails and addresses. The panel reads the config fresh, so a group added to the file shows on the next press without a page reload.
+- **Preview mail** shows the mail of the first group (config order) that has orders, as it would be sent (without the Excel file). Off when no mail would be sent.
+- **Send mail now** asks first (how many mails, how many addresses), then sends every group that has orders now, with one Excel file per sales name. It uses the lowest severity colour (`erp-btn--risk-low`: it only sends mail). Off while a run is working, when the job is disabled, when no mail would be sent, and when a group has wrong recipients ("Nothing can be sent until these recipients are fixed").
+- Admin only, at most one run every 20 seconds per job. Endpoints (shared Auto Jobs routes): `GET /api/admin/auto-jobs/oldPending/peek`, `GET /api/admin/auto-jobs/oldPending/preview`, `POST /api/admin/auto-jobs/oldPending/run` with `{ "action": "mail" }`.
+
+## Files
+
+| Path | Purpose |
+|------|---------|
+| `backend/jobs/oldPendingJob.js` | The job: block check, Friday rule, mail and Excel file, sent file, Run now data (`peek`), Preview |
+| `backend/services/oldPendingService.js` | SELECT-only read of the orders (`OrdHD` + `OrdDT`), age window, split by group |
+| `backend/jobs/registry.js` | Job list (`oldPending` is listed; the config decides whether it runs) |
+| `backend/config/autoJobs.example.json` | Config template (`oldPending` block, disabled, one placeholder group) |
+| `backend/data/old-pending-sent.json` | Written by the scheduled run: the groups already mailed today (not in git) |
+| `backend/scripts/test-old-pending.js` | Checks with stubbed mail, database and config; `--db` reads the real orders |
+| `frontend/src/components/dashboard/autoJobs/OldPendingCard.tsx`, `OldPendingManualRun.tsx` | The job's page: status, steps, Run now panel |
+| `frontend/src/services/autoJobsAPI.ts` (`fetchOldPendingPeek`), `frontend/src/types/autoJobs.ts` (`OldPendingPeek`) | Run now data for the page |
+
+## Tests
+
+- `node scripts/test-old-pending.js` (logic only): age window, block mistakes, grouping, the summary mail (teams, customer rows, amounts to the cent, totals, plain text), the Excel file, every `run()` path (scheduled, retry after a failed group, manual send, test mail, dry run, save, Excel failure, database error), the scheduler on Thursday, Friday and Saturday, retry, disabled, status view, registry, Run now data and Preview. Mail, database and config are stubs and every run uses a temporary sent file; the last check proves the real `data/old-pending-sent.json` is unchanged. No mail is sent.
+- `--db` also reads the real orders for today (or `--day=YYYY-MM-DD`) and prints the order count and USD amount per sales name and group of the real config (SELECT only; no customer, no address).
+- `node scripts/test-run-days.js` and `node scripts/test-mail-colours.js` must still pass.
+
+## Open questions (not decided by the owner yet)
+
+- The send time: 08:00 (the brief) or 18:22 (the time of the legacy mail).
+- The subject: keep `PO_04_` or drop it, as the Sales Target mail dropped `PO_02_` on 2026-12-22. Dropping it also changes the Excel file name.
+- The recipients of the other sales people, and two Cc people of the legacy mail whose addresses are not known yet.
+- Reply-To: the legacy mail asked the readers to reply to a sales coordinator. `mailService` has no Reply-To; adding one changes a file every job shares and needs the owner's OK first.
+
+## Known limits
+
+- The routine list on the Auto Jobs page says "Daily 08:00" for this Friday job (shared `AutoJobRoutineList.tsx`).
+- The job card shows no recipient list or per-address server answers: the shared status view reads only job-level `to` / `cc`, and this job keeps its recipients per group (the Run now panel shows them).
+- The Preview dialog's footer still has the silver wording ("Price read at ...; the charts show ...").
+- No button on the page downloads the Excel file (it is in every mail; a dry run in a script returns it).
+
+## Rules that must stay
+
+- **Database:** SELECT only on `OrdHD` / `OrdDT` `WITH (NOLOCK)`, parameterized, one query. No write, no stored procedure, no new SQL object.
+- **Customers:** by code only. Never add the customer name (mail, Excel file, page, logs).
+- **Test mail:** only to `testTo`, the same subject as the real mail, nothing written.
+- **Colours:** none in the job file; they come from `backend/jobs/mailTheme.js` (`node scripts/test-mail-colours.js`).
+- **Excel files:** a group's mail never goes out without them.

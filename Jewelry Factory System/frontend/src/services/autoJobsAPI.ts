@@ -1,6 +1,6 @@
 import { saveAs } from 'file-saver';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
-import type { ApprovePeek, AutoJobRunAction, AutoJobsStatus, MailPreview, SalesTargetPeek, SilverPeek } from '../types/autoJobs';
+import type { ApprovePeek, AutoJobRunAction, AutoJobsStatus, MailPreview, OldPendingPeek, SalesTargetPeek, SilverPeek } from '../types/autoJobs';
 
 /**
  * Auto Jobs status and the manual run buttons. Admin only (see backend/routes/autoJobs.js).
@@ -97,5 +97,13 @@ export async function fetchSalesTargetPeek(jobId: string): Promise<SalesTargetPe
   const res = await fetchWithAuth(`/api/admin/auto-jobs/${encodeURIComponent(jobId)}/peek`);
   const json = await readJson<SalesTargetPeek>(res);
   if (!res.ok || !json.ok || !json.data) throw new Error(json.error || `Sales check failed (${res.status})`);
+  return json.data;
+}
+
+/** Old Pending Orders job: the sales names that have old pending orders now, the mail that carries them and its recipients, read only. */
+export async function fetchOldPendingPeek(jobId: string): Promise<OldPendingPeek> {
+  const res = await fetchWithAuth(`/api/admin/auto-jobs/${encodeURIComponent(jobId)}/peek`);
+  const json = await readJson<OldPendingPeek>(res);
+  if (!res.ok || !json.ok || !json.data) throw new Error(json.error || `Order check failed (${res.status})`);
   return json.data;
 }

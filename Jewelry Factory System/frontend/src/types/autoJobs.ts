@@ -195,3 +195,47 @@ export interface SilverPeek {
   rows: { time: string; londonFix: number; silverRate: string; matSilverPrc: number; currUsd: number; user: string }[];
   rowsError: string | null;
 }
+
+/** Old Pending Orders: one sales name (exact OrdHD.SalesName) that has old pending orders now. group null = no group in the config owns the name, so no mail carries its orders. */
+export interface OldPendingSalesRow {
+  name: string;
+  orders: number;
+  group: string | null;
+  /** The name of this sales name's Excel file in the mail; null when no group owns the name */
+  excel: string | null;
+}
+
+/** Old Pending Orders: one mail a send now would make (one per group that has orders), with its Excel files (one per sales name) */
+export interface OldPendingMail {
+  group: string;
+  orders: number;
+  subject: string;
+  attachmentNames: string[];
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  /** Why the group's recipients are wrong (a send refuses to start until it is fixed); null when they are fine */
+  error: string | null;
+}
+
+/**
+ * Old Pending Orders: what a mail sent now would hold, read only (one SELECT, no Excel file is built). Customers never appear.
+ * `error` says why there is nothing to show (no block in the config, a config mistake, or the database could not be read).
+ */
+export interface OldPendingPeek {
+  dateThai: string;
+  nowThai: string;
+  /** Order dates looked at, 'YYYY-MM-DD'; from is null when there is no upper age limit */
+  from: string | null;
+  to: string | null;
+  minMonths: number | null;
+  prefixes: string[];
+  /** Old pending orders found in total */
+  orders: number;
+  /** One row per sales name that has orders now (a name without orders is left out); the rows of one group come together, then the names without a group */
+  sales: OldPendingSalesRow[];
+  mails: OldPendingMail[];
+  /** Every group whose recipients are wrong, also a group without orders: a real send checks every group first and refuses to start */
+  groupErrors: { group: string; error: string }[];
+  error: string | null;
+}

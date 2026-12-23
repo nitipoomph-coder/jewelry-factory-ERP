@@ -49,19 +49,18 @@
       "targets": { "2026-12": 1000000 }
     },
     "oldPending": {
-      "_help": "Fridays only (Thai date). One mail per group: open orders (CloseStatus 'N') with these prefixes whose order date is minMonths to maxMonths before the send date (maxMonths null = no upper limit). sales = the exact OrdHD.SalesName values of the group. replyByDays = reply-by date after the send date. A group with no orders gets no mail.",
+      "_help": "Fridays only (Thai date). One mail per group: open orders (CloseStatus 'N') with these prefixes whose order date is at least minMonths (and at most maxMonths, null = no upper limit) before the send date. The mail shows a total per customer code for each sales name and carries one Excel file per sales name with its orders. sales = the exact OrdHD.SalesName values of the group, or '*' = every sales name no other group lists (one mail with every team; at most one group). A group with no orders gets no mail.",
       "enabled": false,
       "time": "08:00",
       "retryEveryMinutes": 5,
       "giveUpAfterMinutes": 120,
       "prefixes": ["BBC", "BBQ"],
-      "minMonths": 3,
-      "maxMonths": 5,
-      "replyByDays": 5,
+      "minMonths": 6,
+      "maxMonths": null,
       "groups": [
         {
-          "name": "SalesA",
-          "sales": ["SalesA-Assistant1", "SalesA-Assistant2"],
+          "name": "All",
+          "sales": "*",
           "to": ["name@clljewelry.com"],
           "cc": [],
           "bcc": []
