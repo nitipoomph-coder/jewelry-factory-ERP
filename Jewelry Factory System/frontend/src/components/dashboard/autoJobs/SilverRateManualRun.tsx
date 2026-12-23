@@ -12,6 +12,10 @@ interface SilverRateManualRunProps {
   disabled: boolean;
   /** Why the buttons are disabled; written next to them so nobody has to guess */
   disabledReason?: string;
+  /** The three run buttons are locked while the scheduled rounds work (silverManualLock.ts); the Unlock link opens them by hand */
+  locked?: boolean;
+  /** The line under the buttons that says why they are locked or open */
+  lockReason?: string;
   /** Number of recipients the mail goes to (shown in the confirmation) */
   recipientCount: number;
   /** Really sends and/or saves now; returns the job's result message */
@@ -57,7 +61,10 @@ function confirmText(action: AutoJobRunAction, kitcoOpen: number | null, recipie
  * Silver rate job: run it by hand at any time of day. Uses the latest Kitco price and the current Thai time
  * (the scheduled 08:00 run is unchanged). Shows the Kitco numbers and today's database rows so they can be compared by eye.
  */
-export function SilverRateManualRun({ disabled, disabledReason, recipientCount, onRun, onPeek, onPreview }: SilverRateManualRunProps) {
+export function SilverRateManualRun({ disabled, disabledReason, locked = false, lockReason, recipientCount, onRun, onPeek, onPreview }: SilverRateManualRunProps) {
+  // Unlocked by hand (Unlock link + confirm): stays open until the page is reloaded
+  const [unlocked, setUnlocked] = useState(false);
+  const [askUnlock, setAskUnlock] = useState(false);
   const [peek, setPeek] = useState<SilverPeek | null>(null);
   const [peekError, setPeekError] = useState<string | null>(null);
   const [peeking, setPeeking] = useState(true);
@@ -150,7 +157,8 @@ export function SilverRateManualRun({ disabled, disabledReason, recipientCount, 
   const mood = running ? 'working' : moodOn && result ? (result.ok ? 'ok' : 'fail') : 'idle';
   const dim = peeking ? 'opacity-50' : ''; // only the price and the table dim while reading, never the buttons or the result
   const question = pending ? confirmText(pending, kitco ? kitco.price : null, recipientCount, peek?.rows.length ?? 0) : null;
-  const whyOff = disabled ? disabledReason : running ? 'A run is working now.' : peeking ? 'Reading the price…' : '';
+  const lockedNow = locked && !unlocked;
+  const whyOff = disabled ? disabledReason : running ? 'A run is working now.' : peeking ? 'Reading the price…' : lockedNow ? lockReason : '';
   const pendingAction = ACTIONS.find(a => a.action === pending);
 
   return (
@@ -178,7 +186,7 @@ export function SilverRateManualRun({ disabled, disabledReason, recipientCount, 
                 data-action={action}
                 title={whyOff || hint}
                 icon={action === 'mail' ? <Mail size={14} aria-hidden="true" /> : <Database size={14} aria-hidden="true" />}
-                disabled={disabled || running || peeking || !!pending}
+                disabled={disabled || lockedNow || running || peeking || !!pending}
                 onClick={() => { setResult(null); setPending(action); }}
               >
                 {label}
@@ -186,6 +194,28 @@ export function SilverRateManualRun({ disabled, disabledReason, recipientCount, 
             ))}
           </div>
         </div>
+      </div>
+      {/* Lock line: why the three run buttons are locked or open, with the Unlock link and its question */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]" style={{ minHeight: 28 }}>
+        {askUnlock ? (
+          <>
+            <span className="text-[length:var(--erp-text-body)] text-[var(--color-text-primary)]">
+              Unlock the three buttons? The scheduled rounds still run. A press after a round's time ends that round.
+            </span>
+            <ErpButton variant="primary" size="sm" onClick={() => { setUnlocked(true); setAskUnlock(false); }}>Unlock</ErpButton>
+            <ErpButton variant="ghost" size="sm" onClick={() => setAskUnlock(false)}>Cancel</ErpButton>
+          </>
+        ) : locked && unlocked ? (
+          <>
+            <span>Unlocked by hand (until the page is reloaded).</span>
+            <ErpButton variant="ghost" size="sm" disabled={running || !!pending} onClick={() => setUnlocked(false)}>Lock again</ErpButton>
+          </>
+        ) : (
+          <>
+            <span>{lockReason}</span>
+            {lockedNow && <ErpButton variant="ghost" size="sm" onClick={() => setAskUnlock(true)}>Unlock</ErpButton>}
+          </>
+        )}
       </div>
       <p className={`m-0 text-[length:var(--erp-text-body)] text-[var(--color-text-secondary)] ${dim}`} style={{ minHeight: 40 }} aria-busy={peeking}>
         {peekError && <span style={{ color: 'var(--color-danger-600)' }}>{peekError}</span>}

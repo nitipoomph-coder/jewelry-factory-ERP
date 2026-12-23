@@ -5,6 +5,7 @@ import { JobRecipients } from './JobRecipients';
 import { PipelineSteps } from './PipelineSteps';
 import { SilverBahtTableSwitch } from './SilverBahtTableSwitch';
 import { SilverRateManualRun } from './SilverRateManualRun';
+import { silverManualLock } from './silverManualLock';
 
 interface AutoJobCardProps {
   job: AutoJobView;
@@ -23,6 +24,7 @@ export function AutoJobCard({ job, now, manual }: AutoJobCardProps) {
   const meta = TODAY_STATUS_META[job.status];
   const nextMs = job.nextAt ? Date.parse(job.nextAt) - now : null;
   const nextLabel = job.status === 'retrying' ? 'Next attempt' : 'Next run';
+  const lock = silverManualLock(job.rounds); // the three run buttons open only when a round has trouble
 
   return (
     <section aria-label={job.label} className="flex flex-col gap-3">
@@ -64,6 +66,8 @@ export function AutoJobCard({ job, now, manual }: AutoJobCardProps) {
           <SilverRateManualRun
             disabled={job.status === 'running' || job.status === 'disabled'}
             disabledReason={job.status === 'running' ? 'A run is working now.' : job.status === 'disabled' ? 'This job is disabled.' : undefined}
+            locked={lock.locked}
+            lockReason={lock.reason}
             recipientCount={job.recipients.length}
             onRun={action => manual.run(job.id, action)}
             onPeek={() => manual.peek(job.id)}
