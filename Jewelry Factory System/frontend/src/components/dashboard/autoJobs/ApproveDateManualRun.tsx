@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Eye, Mail, RefreshCw } from 'lucide-react';
 import { ErpButton } from '../../ui/ErpButtons';
-import { ALL_GROUPS, getCustomerGroupId } from '../../../config/customerGroups';
 import type { ApprovePeek, MailPreview } from '../../../types/autoJobs';
 import { ClawdMascot } from './ClawdMascot';
 import { MailPreviewDialog } from './MailPreviewDialog';
@@ -33,22 +32,18 @@ const MOOD_POSE: Record<'idle' | 'working' | 'ok' | 'fail', { pose: ClawdPose; a
   fail: { pose: 'failed', accent: 'var(--color-danger-600)' },
 };
 
-const groupLabel = (customer: string): string => {
-  const id = getCustomerGroupId(customer);
-  return ALL_GROUPS.find(g => g.id === id)?.id ?? id;
-};
-
 type PeekOrder = ApprovePeek['orders'][number];
 
 interface CustomerGroup {
   code: string;
-  orders: PeekOrder[];
-  count: number;
+  count: number; // every order of the customer (BBT included, like the mail)
+  counted: number; // orders left after the excluded prefixes (BBT)
   qty: number;
+  qtyN: number;
   usd: number;
+  usdN: number;
   eur: number;
-  usdCount: number;
-  eurCount: number;
+  eurN: number;
   silverG: number;
 }
 
@@ -57,49 +52,77 @@ const startsWithAny = (orderNo: string, prefixes: string[]): boolean => {
   return prefixes.some(p => no.startsWith(p));
 };
 
-/** Same rule as the mail: customers in order of first appearance; an order left out of the totals stays listed but is not counted in its customer line */
+/**
+ * Same rule as the mail (jobs/approveDateJob.js): largest Amount $ first, then customers with only EUR orders (largest EUR first), then
+ * customers with nothing counted (all BBT); ties by customer code. Order counts every order; the other columns leave out the excluded prefixes.
+ */
 function groupByCustomer(orders: PeekOrder[], excluded: string[], qtyExcluded: string[]): CustomerGroup[] {
   const groups = new Map<string, CustomerGroup>();
   for (const o of orders) {
     let g = groups.get(o.customer);
-    if (!g) { g = { code: o.customer, orders: [], count: 0, qty: 0, usd: 0, eur: 0, usdCount: 0, eurCount: 0, silverG: 0 }; groups.set(o.customer, g); }
-    g.orders.push(o);
-    if (startsWithAny(o.orderNo, excluded)) continue;
+    if (!g) { g = { code: o.customer, count: 0, counted: 0, qty: 0, qtyN: 0, usd: 0, usdN: 0, eur: 0, eurN: 0, silverG: 0 }; groups.set(o.customer, g); }
     g.count += 1;
-    if (!startsWithAny(o.orderNo, qtyExcluded)) g.qty += o.qty || 0;
-    if (o.currency === 'EUR') { g.eur += o.amountOrder || 0; g.eurCount += 1; } else { g.usd += o.amountUsd || 0; g.usdCount += 1; }
+    if (startsWithAny(o.orderNo, excluded)) continue;
+    g.counted += 1;
+    if (!startsWithAny(o.orderNo, qtyExcluded)) { g.qty += o.qty || 0; g.qtyN += 1; }
+    if (o.currency === 'EUR') { g.eur += o.amountOrder || 0; g.eurN += 1; } else { g.usd += o.amountUsd || 0; g.usdN += 1; }
     g.silverG += o.silverG || 0;
   }
-  return [...groups.values()];
+  const cents = (x: number) => Math.round(x * 100);
+  const tier = (g: CustomerGroup) => (g.usdN ? 0 : g.eurN ? 1 : 2);
+  return [...groups.values()].sort((a, b) => (
+    tier(a) - tier(b)
+    || (tier(a) === 0 ? cents(b.usd) - cents(a.usd) : tier(a) === 1 ? cents(b.eur) - cents(a.eur) : 0)
+    || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0)
+  ));
 }
 
-/**
- * Customer band, same fields and order as the mail: the sign or unit always comes after the number. Dollars and euros are never mixed or
- * converted; the € amount shows only for a customer with EUR orders, and a customer with EUR orders only does not show a 0.00 $.
- */
-function bandFields(g: CustomerGroup): { label: string; text: string }[] {
-  const fields = [
-    { label: 'Total Order', text: `${fmtWhole(g.count)} Order` },
-    { label: 'Total Quantity', text: `${fmtWhole(g.qty)} PCS` },
+/** One cell of the table: the number, and the currency sign for the two Amount columns. null = blank (nothing to show, no dash) */
+type Cell = { value: string; sign?: string } | null;
+
+/** Order, Quantity, Amount $, Amount €, Silver Weight (g). Dollars and euros are never mixed or converted. */
+function customerCells(g: CustomerGroup): Cell[] {
+  return [
+    { value: fmtWhole(g.count) },
+    g.qtyN ? { value: fmtWhole(g.qty) } : null,
+    g.usdN ? { value: fmtMoney(g.usd), sign: '$' } : null,
+    g.eurN ? { value: fmtMoney(g.eur), sign: '€' } : null,
+    g.counted ? { value: fmtMoney(g.silverG) } : null,
   ];
-  if (!(g.eurCount > 0 && g.usdCount === 0)) fields.push({ label: 'Total Amount', text: `${fmtMoney(g.usd)} $` });
-  if (g.eurCount > 0) fields.push({ label: 'Total Amount', text: `${fmtMoney(g.eur)} €` });
-  fields.push({ label: 'Total Silver Weight', text: `${fmtMoney(g.silverG)} g` });
-  return fields;
 }
-
-/** Every order shows its amount in its own currency, never converted */
-const orderAmount = (o: PeekOrder): string => (o.currency === 'EUR' ? `${fmtMoney(o.amountOrder)} €` : `${fmtMoney(o.amountUsd)} $`);
 
 type Summary = NonNullable<ApprovePeek['summary']>;
-const SUMMARY_CELLS: { label: string; unit: string; value: (s: Summary) => string }[] = [
-  { label: 'Total Order', unit: 'Order', value: s => fmtWhole(s.orders) },
-  { label: 'Total Quantity', unit: 'PCS', value: s => fmtWhole(s.qty) },
-  { label: 'Total Amount', unit: '$', value: s => fmtMoney(s.usd) },
-  // Always shown, 0.00 when the window has no EUR order
-  { label: 'Total Amount', unit: '€', value: s => fmtMoney(s.eur) },
-  { label: 'Total Silver Weight', unit: 'g', value: s => fmtMoney(s.silverG ?? 0) },
+
+/** The Total row: € always shows, 0.00 when there is no EUR order; dashes while the first read is running, so the table keeps its footprint */
+const totalCells = (s: Summary | null): Cell[] => (s ? [
+  { value: fmtWhole(s.orders) },
+  { value: fmtWhole(s.qty) },
+  { value: fmtMoney(s.usd), sign: '$' },
+  { value: fmtMoney(s.eur), sign: '€' },
+  { value: fmtMoney(s.silverG ?? 0) },
+] : [{ value: '—' }, { value: '—' }, { value: '—', sign: '$' }, { value: '—', sign: '€' }, { value: '—' }]);
+
+// Same columns as the mail: customer, Order and Quantity narrow and centered, then the three wider columns
+const COLUMNS: { label: string; width: number; center: boolean }[] = [
+  { label: '', width: 90, center: false },
+  { label: 'Order', width: 70, center: true },
+  { label: 'Quantity', width: 100, center: true },
+  { label: 'Amount $', width: 150, center: false },
+  { label: 'Amount €', width: 150, center: false },
+  { label: 'Silver Weight (g)', width: 150, center: false },
 ];
+
+function ValueCell({ cell, center, big }: { cell: Cell; center: boolean; big: boolean }) {
+  const size = big ? 'text-[length:var(--erp-text-kpi)]' : 'text-[length:var(--erp-text-body)]';
+  const number = <span className={`font-bold tabular-nums text-[var(--color-info-600)] ${size}`}>{cell?.value}</span>;
+  return (
+    <td className={`border-l border-[var(--color-border-light)] px-3 ${big ? 'py-2' : 'py-1.5'} ${center ? 'text-center' : 'text-right'}`}>
+      {cell && (cell.sign
+        ? <div className="flex items-baseline justify-between"><span className="text-[var(--color-text-primary)]">{cell.sign}</span>{number}</div>
+        : number)}
+    </td>
+  );
+}
 
 /**
  * Approve Date job: send the mail by hand at any time of day. It holds the orders Sales has approved that no mail has carried yet, the same
@@ -243,43 +266,31 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
         <p role="alert" className="m-0 text-[length:var(--erp-text-body)]" style={{ color: 'var(--color-danger-600)' }}>{peekError ?? peek?.error}</p>
       )}
 
-      <div className={`grid grid-cols-2 gap-y-1 border-y border-[var(--color-border-light)] py-1 sm:grid-cols-5 ${dim}`} aria-busy={peeking}>
-        {SUMMARY_CELLS.map(cell => (
-          <div key={`${cell.label}:${cell.unit}`} className="border-[var(--color-border-light)] px-3 py-1 sm:border-l sm:first:border-l-0">
-            <div className="text-[length:var(--erp-text-control)] text-[var(--color-text-secondary)]">{cell.label}</div>
-            <div className="whitespace-nowrap font-bold tabular-nums text-[var(--color-text-primary)]">
-              <span className="text-[length:var(--erp-text-kpi)]">{summary ? cell.value(summary) : '—'}</span>{' '}
-              <span className="text-[length:var(--erp-text-body)]">{cell.unit}</span>
-            </div>
-          </div>
-        ))}
-      </div>
-
       <div className={`overflow-auto ${dim}`} style={{ minHeight: 80, maxHeight: 'clamp(112px, calc(100dvh - 520px), 260px)' }} aria-busy={peeking}>
-        {customers.map(g => (
-          <section key={g.code} className="mb-2" aria-label={`Customer ${g.code}`}>
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-[var(--color-border-light)] bg-[var(--color-table-header)] px-3 py-1.5 text-[length:var(--erp-text-body)]">
-              <strong className="text-[var(--color-text-primary)]">{g.code}</strong>
-              {groupLabel(g.code) !== g.code && <span className="text-[var(--color-text-secondary)]">{groupLabel(g.code)}</span>}
-              <span className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 tabular-nums">
-                {bandFields(g).map(f => (
-                  <span key={`${f.label}:${f.text.split(' ').pop()}`} className="whitespace-nowrap">
-                    <span className="font-bold text-[var(--color-text-secondary)]">{f.label}</span>{' '}
-                    <strong className="text-[var(--color-info-600)]">{f.text}</strong>
-                  </span>
+        {!empty && !peek?.error && (
+          <table className="table-fixed border-collapse border border-[var(--color-border-light)]" style={{ width: COLUMNS.reduce((sum, c) => sum + c.width, 0) }}>
+            <colgroup>{COLUMNS.map((c, i) => <col key={i} style={{ width: c.width }} />)}</colgroup>
+            <thead>
+              <tr className="sticky top-0 bg-[var(--color-table-header)]">
+                {COLUMNS.map((c, i) => (
+                  <th key={i} scope="col" className={`border-b border-[var(--color-border-light)] px-3 py-1.5 text-[length:var(--erp-text-body)] font-bold text-[var(--color-text-secondary)] ${i > 0 ? 'border-l' : ''} ${c.center ? 'text-center' : i === 0 ? 'text-left' : 'text-right'}`}>{c.label}</th>
                 ))}
-              </span>
-            </div>
-            <ul className="m-0 grid list-none grid-cols-2 p-0 sm:grid-cols-4 xl:grid-cols-8">
-              {g.orders.map((o, i) => (
-                <li key={`${o.orderNo}:${i}`} className="border-b border-r border-[var(--color-border-light)] px-2 py-1.5 text-[length:var(--erp-text-body)]">
-                  <div className="whitespace-nowrap tabular-nums text-[var(--color-text-primary)]">{o.orderNo}</div>
-                  <div className="whitespace-nowrap tabular-nums text-[var(--color-text-secondary)]">{orderAmount(o)}</div>
-                </li>
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="bg-[var(--color-table-footer)]">
+                <th scope="row" className="border-b border-[var(--color-border-light)] px-3 py-2 text-left text-[length:var(--erp-text-section)] font-bold text-[var(--color-text-primary)]">Total</th>
+                {totalCells(summary).map((cell, i) => <ValueCell key={i} cell={cell} center={COLUMNS[i + 1].center} big />)}
+              </tr>
+              {customers.map(g => (
+                <tr key={g.code} className="border-b border-[var(--color-border-light)]">
+                  <th scope="row" className="px-3 py-1.5 text-left text-[length:var(--erp-text-body)] font-bold text-[var(--color-text-primary)]">{g.code}</th>
+                  {customerCells(g).map((cell, i) => <ValueCell key={i} cell={cell} center={COLUMNS[i + 1].center} big={false} />)}
+                </tr>
               ))}
-            </ul>
-          </section>
-        ))}
+            </tbody>
+          </table>
+        )}
         {empty && (
           <p className="m-0 px-3 py-2 text-[length:var(--erp-text-body)] text-[var(--color-text-tertiary)]">No new orders approved by Sales yet</p>
         )}
