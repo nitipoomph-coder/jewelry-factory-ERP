@@ -1,5 +1,5 @@
 /**
- * Job: Approve Date mail (two rounds a day, set in config/autoJobs.json -> jobs.approveDate.times, e.g. ["12:00", "18:00"]).
+ * Job: Approve Date mail (two rounds a day, set in config/autoJobs.json -> jobs.approveDate.times, e.g. ["12:30", "18:30"]).
  *
  * Lists the orders Sales has approved that the mail has not carried yet (no time window: see jobs/approveLedger.js and
  * services/approveOrdersService.js), with a Total row and one row per customer (orders, pieces, USD, EUR, silver weight; USD and EUR are never mixed or converted),
