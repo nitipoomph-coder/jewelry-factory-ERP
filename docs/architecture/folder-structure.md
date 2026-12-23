@@ -278,6 +278,8 @@ gemstone-lifecycle-management/
         │   ├── runDays.js             # Shared run days of a job (`runDays: [5]` = Fridays only): scheduler does not wake it on other days, page shows Not today (see docs/modules/auto-jobs.md)
         │   ├── approveDateJob.js      # Approve Date mail, two rounds a day (jobs.approveDate.times): orders approved since the previous round (SELECT only), summary + order table, Preview and Run now
         │   ├── approveWindow.js       # Calendar helpers of the rounds (weekend, previous working day, round names)
+        │   ├── approveExcel.js        # Excel file of the Approve Date mail (sheets Summary and Orders, exceljs); attached to the mail and downloaded from Run now
+        │   ├── excelFormat.js         # Helpers for jobs that attach an Excel file (exceljs colours, file name from the subject, attachment object)
         │   ├── approveLedger.js       # Ledger file of the orders the Approve Date mail already carried (data/approve-date-ledger.json) and the order picking
         │   ├── salesTargetJob.js      # Sales Target mail, Fridays 18:00 (jobs.salesTarget): Target, Achieved month to date, Amount to achieve, % to Target (USD, SELECT only), Preview and Run now
         │   └── silverRateJob.js       # Silver rate mail 08:00 (Kitco → email; weekends skipped; declares its steps and reports progress; mail + baht table (THB/KG from the Bangkok Bank rate) + three London Fix charts (1 Week / this month / 1 Year, SELECT only), never writes to a DB)

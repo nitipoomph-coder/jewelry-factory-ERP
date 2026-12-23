@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { Eye, Mail, RefreshCw } from 'lucide-react';
+import { Eye, FileSpreadsheet, Mail, RefreshCw } from 'lucide-react';
 import { ErpButton } from '../../ui/ErpButtons';
 import type { ApprovePeek, MailPreview } from '../../../types/autoJobs';
 import { ClawdMascot } from './ClawdMascot';
@@ -21,6 +21,8 @@ interface ApproveDateManualRunProps {
   onPeek: () => Promise<ApprovePeek>;
   /** Builds the mail as it would be sent now, without sending anything */
   onPreview: () => Promise<MailPreview>;
+  /** Downloads the Excel file the next mail would carry (the orders above); returns the file name */
+  onDownload: () => Promise<string>;
 }
 
 const MOOD_MS = 6000; // how long Clawd keeps the result pose after a run
@@ -129,7 +131,7 @@ function ValueCell({ cell, center, big }: { cell: Cell; center: boolean; big: bo
  * orders the next scheduled round would take; a manual send marks them as mailed, so that round does not repeat them. Read only on the database
  * (the mailed orders are remembered in a file on the backend machine).
  */
-export function ApproveDateManualRun({ disabled, disabledReason, recipientCount, onRun, onPeek, onPreview }: ApproveDateManualRunProps) {
+export function ApproveDateManualRun({ disabled, disabledReason, recipientCount, onRun, onPeek, onPreview, onDownload }: ApproveDateManualRunProps) {
   const [peek, setPeek] = useState<ApprovePeek | null>(null);
   const [peekError, setPeekError] = useState<string | null>(null);
   const [peeking, setPeeking] = useState(true);
@@ -139,6 +141,7 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
   const [moodOn, setMoodOn] = useState(false);
   const [preview, setPreview] = useState<MailPreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const moodTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const confirmRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -213,6 +216,18 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
     }
   };
 
+  const download = async () => {
+    setDownloading(true);
+    setResult(null);
+    try {
+      setResult({ ok: true, text: `Downloaded ${await onDownload()}` });
+    } catch (err) {
+      setResult({ ok: false, text: err instanceof Error ? err.message : 'Download failed' });
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && pending && !running) closeQuestion();
   };
@@ -241,6 +256,17 @@ export function ApproveDateManualRun({ disabled, disabledReason, recipientCount,
           )}
           <ErpButton variant="ghost" size="sm" icon={<Eye size={14} aria-hidden="true" />} loading={previewing} disabled={running} onClick={() => void openPreview()}>
             Preview mail
+          </ErpButton>
+          <ErpButton
+            variant="ghost"
+            size="sm"
+            icon={<FileSpreadsheet size={14} aria-hidden="true" />}
+            loading={downloading}
+            disabled={running || peeking || empty || !!peek?.error}
+            title={empty ? 'No new orders, so there is no file.' : 'Downloads the Excel file the next mail will carry (the orders below). Nothing is sent or saved.'}
+            onClick={() => void download()}
+          >
+            Download Excel
           </ErpButton>
           <ErpButton variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden="true" />} disabled={peeking || running} onClick={() => void loadPeek()}>
             Check orders

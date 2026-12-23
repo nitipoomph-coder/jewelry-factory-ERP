@@ -5,6 +5,7 @@
  *               POST /api/admin/auto-jobs/:id/run   body { action: 'mail' | 'save' | 'both' }
  *               GET  /api/admin/auto-jobs/:id/peek
  *               GET  /api/admin/auto-jobs/:id/preview
+ *               GET  /api/admin/auto-jobs/:id/excel
  * Page/Menu:    Security & Audit > Auto Jobs (menu id `admin-auto-jobs`) — admin only
  * Description:  Status of the Auto Jobs (silver rate mail, approve date mail, sales target mail): today's state per round, step progress, mail server
  *               answers per address and the run history, read from data/auto-jobs-state.json and
@@ -18,6 +19,8 @@
  *               The peek endpoint returns what the Run now panel shows, SELECT only: the current Kitco bar and today's database rows
  *               (silver rate), the orders the next mail would hold (approve date), or the month to date against the target (sales target).
  *               The preview endpoint returns the mail as it would be sent now (subject + HTML, silver charts embedded); it sends and saves nothing.
+ *               The excel endpoint (approve date only) downloads the Excel file of the orders the next mail would hold, the same file the mail carries
+ *               (jobs/approveExcel.js); 404 when nothing is waiting. Read only: nothing is sent or saved.
  *               The scheduler endpoint is the On/Off switch on the page: it saves the choice in data/auto-jobs-scheduler.json
  *               (this machine only, see jobs/schedulerSwitch.js). It never stops an attempt that is already running.
  * Data boundary: the approve date job only SELECTs (OrdRecHD / OrdRecDT) and the sales target job only SELECTs one view (VW_Web_SalesAllOrdersHD). The only database write is the controlled silver rate save (CLAUDE.md exception 4, ITSP and CLLDBS only), reached only
@@ -31,6 +34,7 @@ const { readState, isStarted, runManual } = require('../jobs/scheduler');
 const { isSchedulerEnabled, writeSwitch } = require('../jobs/schedulerSwitch');
 const { buildStatus } = require('../jobs/statusView');
 const { todayThai } = require('../jobs/thaiTime');
+const { XLSX_TYPE } = require('../jobs/excelFormat');
 
 const TEST_COOLDOWN_MS = 60 * 1000;
 const RUN_COOLDOWN_MS = 20 * 1000;
@@ -163,6 +167,32 @@ router.get('/:id/peek', async (req, res) => {
   } catch (err) {
     console.error('❌ [AUTO JOBS] peek:', err.message);
     res.status(500).json({ ok: false, error: 'Failed to read the current data' });
+  }
+});
+
+// Download of the Excel file the next mail would carry (read only; a job without an excel() function has none)
+router.get('/:id/excel', async (req, res) => {
+  const { id } = req.params;
+  try {
+    const job = Object.prototype.hasOwnProperty.call(jobs, id) ? jobs[id] : null;
+    if (!job || typeof job.excel !== 'function') return res.status(404).json({ ok: false, error: 'This job has no Excel file' });
+    if (previewing.has(id)) return res.status(429).json({ ok: false, error: 'The file is already being built, please wait' });
+    previewing.add(id);
+    try {
+      const file = await job.excel();
+      res.set({
+        'Content-Type': XLSX_TYPE,
+        'Content-Disposition': `attachment; filename="${file.filename.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(file.filename)}`,
+        'Cache-Control': 'no-store',
+      });
+      res.send(file.content);
+    } finally {
+      previewing.delete(id);
+    }
+  } catch (err) {
+    if (err.noOrders === true) return res.status(404).json({ ok: false, error: err.message });
+    console.error('❌ [AUTO JOBS] excel:', err.message);
+    res.status(500).json({ ok: false, error: 'Failed to build the Excel file' });
   }
 });
 

@@ -16,6 +16,8 @@ interface ApproveDateCardProps {
     run: (jobId: string, action: AutoJobRunAction) => Promise<string>;
     peek: (jobId: string) => Promise<ApprovePeek>;
     preview: (jobId: string) => Promise<MailPreview>;
+    /** Downloads the Excel file of the orders waiting now; returns the file name */
+    excel: (jobId: string) => Promise<string>;
   };
 }
 
@@ -118,6 +120,7 @@ export function ApproveDateCard({ job, now, manual }: ApproveDateCardProps) {
             onRun={() => manual.run(job.id, 'mail')}
             onPeek={() => manual.peek(job.id)}
             onPreview={() => manual.preview(job.id)}
+            onDownload={() => manual.excel(job.id)}
           />
         </div>
       )}

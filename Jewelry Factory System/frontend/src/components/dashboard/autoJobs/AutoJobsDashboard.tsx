@@ -6,7 +6,7 @@ import { ErpButton, ErpSegmentedControl } from '../../ui/ErpButtons';
 import { BREADCRUMBS } from '../../../config/breadcrumbs';
 import { PREVIEW_SCENARIOS, RUNNING_ACTIVE_STEPS, buildPreviewStatus, type PreviewScenario } from '../../../config/autoJobPreview';
 import { useTopbarRefresh } from '../../../hooks/useTopbarRefresh';
-import { fetchApprovePeek, fetchAutoJobsStatus, fetchMailPreview, fetchSalesTargetPeek, fetchSilverPeek, runAutoJob, setSchedulerEnabled } from '../../../services/autoJobsAPI';
+import { downloadApproveExcel, fetchApprovePeek, fetchAutoJobsStatus, fetchMailPreview, fetchSalesTargetPeek, fetchSilverPeek, runAutoJob, setSchedulerEnabled } from '../../../services/autoJobsAPI';
 import type { AutoJobRunAction, AutoJobsStatus } from '../../../types/autoJobs';
 import { ApproveDateCard } from './ApproveDateCard';
 import { AutoJobCard } from './AutoJobCard';
@@ -112,7 +112,7 @@ export function AutoJobsDashboard() {
     };
     return {
       silver: { run, peek: fetchSilverPeek, preview: fetchMailPreview },
-      approve: { run, peek: fetchApprovePeek, preview: fetchMailPreview },
+      approve: { run, peek: fetchApprovePeek, preview: fetchMailPreview, excel: downloadApproveExcel },
       sales: { run, peek: fetchSalesTargetPeek, preview: fetchMailPreview },
     };
   }, []);

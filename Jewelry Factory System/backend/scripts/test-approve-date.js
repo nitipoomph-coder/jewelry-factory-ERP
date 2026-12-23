@@ -168,7 +168,8 @@ async function main() {
     let failSend = false;
     let dbDown = false;
     orderSvc.readSalesApprovedOrders = async () => { if (dbDown) throw new Error('DB down'); return { orders: visible, skipped: 3 }; };
-    mailSvc.sendMail = async (m) => { if (failSend) throw new Error('SMTP down'); sent.push(m.html); return { accepted: m.to, rejected: [] }; };
+    const attached = []; // the attachments of every mail sent
+    mailSvc.sendMail = async (m) => { if (failSend) throw new Error('SMTP down'); sent.push(m.html); attached.push(m.attachments || []); return { accepted: m.to, rejected: [] }; };
     delete require.cache[jobPath];
     try {
       const job = require('../jobs/approveDateJob');
@@ -182,6 +183,9 @@ async function main() {
       assert.deepStrictEqual(tested.recipientLists, { to: ['tester@clljewelry.com'], cc: [], bcc: [] }, 'a test mail goes only to the test address');
       assert.strictEqual(sent.length, 1, 'the test mail went out');
       assert(!fs.existsSync(ledgerPath), 'a test mail writes no ledger');
+      assert.strictEqual(attached[0].length, 1, 'a test mail carries the Excel file too');
+      assert.strictEqual(attached[0][0].filename, 'SSA_Daily Order Approve 18 December 2026.xlsx');
+      assert(Buffer.isBuffer(attached[0][0].content) && attached[0][0].content.length > 1000);
 
       const noon = await job.run({ ...ctx, round: round1 });
       assert.strictEqual(noon.status, 'ok');
@@ -201,6 +205,7 @@ async function main() {
       assert.strictEqual(sent.length, 4);
       const notice = sent[sent.length - 1];
       assert(notice.includes('No orders received') && notice.includes('font-size:32px') && notice.includes('#c00000'), 'big red line');
+      assert.strictEqual(attached[attached.length - 1].length, 0, 'the "No orders received" notice has no Excel file');
       assert(!notice.includes('Total Order') && !notice.includes('BBC'), 'no summary strip, no order list');
       assert.deepStrictEqual(Object.keys(ledgerLib.readLedger(ledgerPath).mailed), ['BBC1', 'BBC2', 'BBC3'], 'the notice marks nothing');
       const off = await job.run({ ...ctx, jobConfig: { ...ctx.jobConfig, sendWhenEmpty: false }, round: { ...round2 } });
@@ -231,6 +236,85 @@ async function main() {
     } finally {
       orderSvc.readSalesApprovedOrders = saved.read;
       mailSvc.sendMail = saved.send;
+      delete require.cache[jobPath];
+    }
+  });
+  await check('excel: Summary = the mail table (same numbers), Orders = one row per order largest $ first, EUR after, BBT / BBP noted', async () => {
+    const ExcelJS = require('exceljs');
+    const job = require('../jobs/approveDateJob');
+    const orders = [...ORDERS, { orderNo: 'BBC2619600', customer: 'A003', currency: 'USD', qty: 5, amountOrder: 50, amountUsd: 50, silverG: 2.5 }];
+    const summary = summarize(orders, ['BBT'], ['BBP']);
+    const email = job.buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเช้า', roundTime: '12:30', orders, summary });
+    assert.strictEqual(email.attachmentName, 'SSA_Daily Order Approve 10 December 2026.xlsx');
+    const file = await job.excelFor({ email, orders, summary });
+    assert.strictEqual(file.filename, email.attachmentName);
+    assert(file.contentType.includes('spreadsheetml'));
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(file.content);
+    assert.deepStrictEqual(wb.worksheets.map((w) => w.name), ['Summary', 'Orders']);
+    const sum = wb.getWorksheet('Summary');
+    assert.strictEqual(sum.getCell('A1').value, email.heading, 'same title as the mail');
+    assert.deepStrictEqual([2, 3, 4, 5, 6].map((c) => sum.getCell(2, c).value), ['Order', 'Quantity', 'Amount $', 'Amount €', 'Silver Weight (g)']);
+    const total = (c) => sum.getCell(3, c).value.result;
+    assert.strictEqual(total(2), summary.orders, 'Total Order');
+    assert.strictEqual(total(3), summary.qty, 'Total Quantity');
+    assert.strictEqual(total(4), summary.usd, 'Total Amount $');
+    assert.strictEqual(total(5), summary.eur, 'Total Amount EUR');
+    assert.strictEqual(total(6), summary.silverG, 'Total Silver Weight');
+    assert.strictEqual(sum.getCell(3, 4).value.formula, 'SUM(D4:D7)', 'the Total row is a formula over the customer rows');
+    const codes = [4, 5, 6, 7].map((r) => sum.getCell(r, 1).value);
+    assert.deepStrictEqual(codes, ['A003', 'N044', 'N080', 'Q037'], 'one row per customer: largest $ first, then the EUR-only one, then the BBT-only one');
+    assert.strictEqual(sum.getCell(4, 2).value, 2, 'A003 has 2 orders');
+    assert.strictEqual(sum.getCell(5, 3).value, null, 'BBP-only customer: no quantity counted');
+    assert.strictEqual(sum.getCell(7, 4).value, null, 'BBT-only customer: nothing counted, blank cell');
+    assert.strictEqual(sum.getCell(4, 4).numFmt, '_("$"* #,##0.00_)', 'the currency sign at the left edge of the cell');
+    const ord = wb.getWorksheet('Orders');
+    assert.deepStrictEqual([1, 2, 3, 4, 5, 6, 7, 8].map((c) => ord.getCell(1, c).value), ['Order', 'Customer', 'Currency', 'Quantity', 'Amount $', 'Amount €', 'Silver Weight (g)', 'Note']);
+    assert.strictEqual(ord.rowCount, orders.length + 1, 'one row per order');
+    const nos = [2, 3, 4, 5, 6].map((r) => ord.getCell(r, 1).value);
+    assert.deepStrictEqual(nos, ['BBC2619536', 'BBT2600002', 'BBC2619600', 'BBP2600668', 'BBQ2600001'], 'largest Amount $ first, the EUR order last');
+    assert.strictEqual(ord.getCell(3, 8).value, 'Not counted in the totals', 'BBT noted');
+    assert.strictEqual(ord.getCell(5, 8).value, 'Quantity not counted', 'BBP noted');
+    assert.strictEqual(ord.getCell(6, 6).value, 1000, 'EUR order: the amount is in the EUR column');
+    assert.strictEqual(ord.getCell(6, 5).value, null, 'EUR order: nothing in the $ column');
+    assert.strictEqual(ord.autoFilter, `A1:H${orders.length + 1}`, 'the heading row has filter buttons');
+    await assert.rejects(() => job.excelFor({ email, orders: [], summary }), /at least one order/, 'an empty file is never built');
+  });
+  await check('excel: no file when nothing is waiting; a failing file build never stops the mail', async () => {
+    const orderSvc = require('../services/approveOrdersService');
+    const mailSvc = require('../services/mailService');
+    const saved = { read: orderSvc.readSalesApprovedOrders, send: mailSvc.sendMail };
+    const jobPath = require.resolve('../jobs/approveDateJob');
+    const excelPath = require.resolve('../jobs/approveExcel');
+    const ledgerPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ledger-xl-')), 'ledger.json');
+    const sent = [];
+    let visible = [];
+    orderSvc.readSalesApprovedOrders = async () => ({ orders: visible, skipped: 0 });
+    mailSvc.sendMail = async (m) => { sent.push(m); return { accepted: m.to, rejected: [] }; };
+    delete require.cache[jobPath];
+    try {
+      let job = require('../jobs/approveDateJob');
+      await assert.rejects(() => job.excel(), (err) => err.noOrders === true, 'nothing waiting: no file (the route answers 404)');
+      visible = [{ orderNo: 'BBC1', customer: 'A003', currency: 'USD', qty: 10, amountOrder: 100, amountUsd: 100, silverG: 1 }];
+      const file = await job.excel();
+      assert.strictEqual(file.orderCount, 1);
+      assert(file.filename.endsWith('.xlsx') && file.content.length > 1000);
+      assert(!fs.existsSync(ledgerPath), 'the download writes nothing');
+      // the file builder fails: the mail still goes out, without the file, and the message says so
+      require.cache[excelPath].exports = { ...require.cache[excelPath].exports, buildExcel: async () => { throw new Error('boom'); } };
+      delete require.cache[jobPath];
+      job = require('../jobs/approveDateJob');
+      const ctx = { jobConfig: { to: ['a@clljewelry.com'] }, allowedDomains: ['@clljewelry.com'], dateThai: '2026-12-18', ledgerPath, round: { time: '12:30', index: 0, count: 2, times: ['12:30', '18:30'] } };
+      const result = await job.run(ctx);
+      assert.strictEqual(result.status, 'ok');
+      assert(result.message.includes('Excel file not attached'));
+      assert.strictEqual(sent.length, 1);
+      assert(!sent[0].attachments, 'no file on that mail');
+      assert('BBC1' in ledgerLib.readLedger(ledgerPath).mailed, 'the mail was sent, so the order is in the ledger');
+    } finally {
+      orderSvc.readSalesApprovedOrders = saved.read;
+      mailSvc.sendMail = saved.send;
+      delete require.cache[excelPath];
       delete require.cache[jobPath];
     }
   });

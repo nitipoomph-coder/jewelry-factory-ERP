@@ -1,3 +1,4 @@
+import { saveAs } from 'file-saver';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
 import type { ApprovePeek, AutoJobRunAction, AutoJobsStatus, MailPreview, SalesTargetPeek, SilverPeek } from '../types/autoJobs';
 
@@ -71,6 +72,24 @@ export async function fetchApprovePeek(jobId: string): Promise<ApprovePeek> {
   const json = await readJson<ApprovePeek>(res);
   if (!res.ok || !json.ok || !json.data) throw new Error(json.error || `Order check failed (${res.status})`);
   return json.data;
+}
+
+/**
+ * Approve Date job: downloads the Excel file the next mail would carry (the orders waiting now). Read only: nothing is sent or saved.
+ * Returns the file name. A 404 means no order is waiting.
+ */
+export async function downloadApproveExcel(jobId: string): Promise<string> {
+  const res = await fetchWithAuth(`/api/admin/auto-jobs/${encodeURIComponent(jobId)}/excel`);
+  if (!res.ok) {
+    const json = await readJson<unknown>(res);
+    throw new Error(json.error || `Download failed (${res.status})`);
+  }
+  const disposition = res.headers.get('Content-Disposition') || '';
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+  const plain = /filename="([^"]+)"/i.exec(disposition);
+  const filename = encoded ? decodeURIComponent(encoded[1]) : plain ? plain[1] : 'Approve Date.xlsx';
+  saveAs(await res.blob(), filename);
+  return filename;
 }
 
 /** Sales Target job: the figures a manual mail would carry today (month so far), read only. */
