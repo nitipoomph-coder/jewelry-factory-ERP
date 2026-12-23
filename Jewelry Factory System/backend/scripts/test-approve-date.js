@@ -371,6 +371,118 @@ async function main() {
     assert.strictEqual(view.rounds[0].summary.orders, 1);
   });
 
+  // ---- Run now (manual send) and the rounds: a press that mailed orders ends the open round, no second "No orders received" mail ----
+  const approveJob = require('../jobs/approveDateJob');
+  const ACCEPTED = [{ address: 'a@clljewelry.com', field: 'to', result: 'accepted' }];
+  const manualSetup = () => {
+    const sp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'approve-manual-')), 'state.json');
+    let ms = Date.parse('2026-12-23T04:00:00Z'); // 11:00 Thai, Wednesday
+    const sent = []; // what the fake job mailed: 'schedule 12:30 (orders)', 'schedule 12:30 (notice)', 'manual (orders)'
+    const job = {
+      id: 'approveDate', label: 'Approve Date Mail', steps: [{ key: 'read', label: 'Read' }, { key: 'send', label: 'Send' }],
+      waiting: 5, hold: null, throws: false,
+      manualRunEndsRound: approveJob.manualRunEndsRound, // the real rule
+      run: async ({ round, mode = 'schedule', report }) => { // mode defaults to 'schedule' like the real job
+        if (job.hold) await job.hold;
+        report('read', 'active'); report('read', 'done'); report('send', 'active');
+        if (job.throws) throw new Error('SMTP down');
+        // like the real job: a scheduled round with nothing waiting sends the notice, a press with nothing waiting is skipped
+        if (!job.waiting && mode !== 'schedule') return { status: 'skipped', message: 'No new orders approved by Sales since 2026-12-22, no mail', data: { summary: { orders: 0 } } };
+        const orders = job.waiting;
+        sent.push(round ? `schedule ${round.time} (${orders ? 'orders' : 'notice'})` : `manual (${orders ? 'orders' : 'notice'})`);
+        job.waiting = 0; // the mailed orders are in the ledger now
+        report('send', 'done');
+        return { status: 'ok', message: orders ? `sent ${orders} order(s)` : 'no new orders, notice sent', data: { summary: { orders } }, recipientResults: ACCEPTED };
+      },
+    };
+    const cfg2 = { allowedDomains: ['@clljewelry.com'], jobs: { approveDate: { enabled: true, times: ['12:30', '18:30'], to: ['a@clljewelry.com'], retryEveryMinutes: 5, giveUpAfterMinutes: 120 } } };
+    const sched = createScheduler({ jobs: { approveDate: job }, readConfig: () => cfg2, statePath: sp, clock: () => new Date(ms), log: silent, isEnabled: () => true });
+    return {
+      job, sched, sent, cfg2,
+      at: (iso) => { ms = Date.parse(iso); },
+      press: () => sched.runManual({ id: 'approveDate', job, jobCfg: cfg2.jobs.approveDate, allowedDomains: cfg2.allowedDomains, action: 'mail', user: 'ADMIN' }),
+      state: () => sched.getState(),
+    };
+  };
+
+  await check('run now: the rule counts only a press that mailed orders (mail accepted)', () => {
+    const rule = approveJob.manualRunEndsRound;
+    const done = { status: 'ok', data: { summary: { orders: 3 } }, recipientResults: ACCEPTED };
+    assert.strictEqual(rule({ action: 'mail', result: done }), true);
+    assert.strictEqual(rule({ action: 'both', result: done }), true);
+    assert.strictEqual(rule({ action: 'save', result: done }), false, 'save does nothing for this job');
+    assert.strictEqual(rule({ action: 'mail', result: { ...done, status: 'skipped' } }), false);
+    assert.strictEqual(rule({ action: 'mail', result: { ...done, data: { summary: { orders: 0 } } } }), false, 'a notice is not a send of orders');
+    assert.strictEqual(rule({ action: 'mail', result: { ...done, recipientResults: [{ result: 'rejected' }] } }), false);
+    assert.strictEqual(rule({ action: 'mail', result: { status: 'ok', data: {} } }), false);
+    assert.strictEqual(rule({ action: 'mail', result: null }), false);
+  });
+  await check('run now: a press after 12:30 ends the 12:30 round, so no "No orders received" notice follows; 18:30 still runs on its own', async () => {
+    const s = manualSetup();
+    s.at('2026-12-23T05:45:00Z'); // 12:45 Thai, the 12:30 round has not run (backend was off)
+    const out = await s.press();
+    assert.ok(/12:30 round is marked done/.test(out.note), out.note);
+    assert.strictEqual(s.state().jobs['approveDate#1230'].status, 'ok');
+    await s.sched.tick();
+    assert.deepStrictEqual(s.sent, ['manual (orders)'], 'the 12:30 round did not send a notice');
+    s.at('2026-12-23T11:31:00Z'); // 18:31 Thai, nothing new since
+    await s.sched.tick();
+    assert.deepStrictEqual(s.sent, ['manual (orders)', 'schedule 18:30 (notice)'], 'the next round is not blocked');
+  });
+  await check('run now: the round already done at 12:30 is not changed by a press at 13:00 (extra run, history line)', async () => {
+    const s = manualSetup();
+    s.at('2026-12-23T05:30:30Z'); await s.sched.tick(); // 12:30 round sends the 5 orders
+    s.job.waiting = 2;
+    s.at('2026-12-23T06:00:00Z');
+    const out = await s.press();
+    assert.ok(/already done, so this was an extra run/.test(out.note), out.note);
+    assert.strictEqual(s.state().jobs['approveDate#1230'].message, 'sent 5 order(s)', 'the card keeps the scheduled run');
+    assert.deepStrictEqual(s.sent, ['schedule 12:30 (orders)', 'manual (orders)']);
+  });
+  await check('run now: a press before 12:30 does not end the round (the slot window has not started)', async () => {
+    const s = manualSetup();
+    s.at('2026-12-23T05:20:00Z'); // 12:20 Thai
+    const out = await s.press();
+    assert.ok(/Pressed before 12:30/.test(out.note), out.note);
+    assert.strictEqual(s.state().jobs['approveDate#1230'], undefined);
+    assert.strictEqual(s.state().history.length, 1, 'one history line for the press');
+  });
+  await check('run now: a press with no orders waiting changes nothing; a press that fails neither (the retry still runs)', async () => {
+    const s = manualSetup();
+    s.at('2026-12-23T05:45:00Z');
+    s.job.waiting = 0;
+    const skipped = await s.press();
+    assert.strictEqual(skipped.result.status, 'skipped');
+    assert.strictEqual(s.state().jobs['approveDate#1230'], undefined);
+    assert.strictEqual(s.state().history.length, 0);
+    s.job.waiting = 4; s.job.throws = true;
+    await assert.rejects(() => s.press(), /SMTP down/);
+    assert.strictEqual(s.sched.isRunning('approveDate'), false, 'the lock is freed after a failed press');
+    s.job.throws = false;
+    await s.sched.tick();
+    assert.deepStrictEqual(s.sent, ['schedule 12:30 (orders)'], 'the scheduled round still sends');
+  });
+  await check('run now: a press and the scheduled round never run at the same moment (lock), so one mail only', async () => {
+    const s = manualSetup();
+    s.at('2026-12-23T05:30:30Z');
+    let release; s.job.hold = new Promise((r) => { release = r; });
+    const round = s.sched.tick(); // 12:30 round is working (held)
+    await assert.rejects(() => s.press(), (err) => err.roundBusy === true && err.status === 409);
+    release(); s.job.hold = null; await round;
+    assert.deepStrictEqual(s.sent, ['schedule 12:30 (orders)']);
+    // the other way round: a press is working, the tick starts nothing
+    s.job.waiting = 3;
+    s.at('2026-12-23T11:30:30Z'); // 18:30
+    let release2; s.job.hold = new Promise((r) => { release2 = r; });
+    const press = s.press();
+    await s.sched.tick();
+    release2(); s.job.hold = null; await press;
+    assert.deepStrictEqual(s.sent, ['schedule 12:30 (orders)', 'manual (orders)'], 'the tick did not start the 18:30 round while the press worked');
+    assert.strictEqual(s.state().jobs['approveDate#1830'].status, 'ok');
+    await s.sched.tick();
+    assert.strictEqual(s.sent.length, 2, '18:30 is not sent again after the press');
+  });
+
   if (process.argv.includes('--db')) {
     const { readSalesApprovedOrders } = require('../services/approveOrdersService');
     const approve = require('../jobs/approveDateJob');

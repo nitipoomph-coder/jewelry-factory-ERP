@@ -14,6 +14,8 @@
  * Excel: the file (jobs/approveExcel.js, one sheet "Order" with the order numbers only) is attached to a mail with orders only when jobs.approveDate.attachExcel is true
  * (off by default, decided 2026-12-23: not yet). The Run now panel downloads the same file for the orders waiting now (excel()) whatever that switch says.
  * If the file cannot be built the mail still goes out without it.
+ * Run now (a manual send): manualRunEndsRound (bottom) lets the scheduler share its lock with the press and end the open round after a press that mailed orders,
+ * so the round that follows does not send a "No orders received" notice for the same orders.
  */
 const { readSalesApprovedOrders, summarize, DEFAULT_EXCLUDE_FROM_TOTALS, DEFAULT_EXCLUDE_FROM_QTY, DEFAULT_SKIP_SALES_APPROVERS } = require('../services/approveOrdersService');
 const { readJobConfig: readConfigBlock, recipientsFor } = require('./jobConfig');
@@ -323,4 +325,20 @@ async function preview() {
   return { subject: email.subject, html: previewPage(email.subject, email.html), nowThai: now.hhmm, chartCount: 0, orderCount: found.orders.length };
 }
 
-module.exports = { id, label, steps, run, buildEmail, excelFor, clock12, peek, preview, excel, SUBJECT_PREFIX };
+/**
+ * Does this manual run (the Run now button) end the round that is open now? Asked by the scheduler after the run (jobs/scheduler.js, runManual).
+ * Yes only when the press mailed real orders and the mail server accepted the mail. Those orders are in the ledger then, so the scheduled round
+ * of that time would find nothing and send the "No orders received" notice: the readers would get a second mail for the same round.
+ * A press with no orders waiting is skipped and a failed press throws, so neither ends a round. Having this function also makes the
+ * scheduler share its lock with the press (no two sends at the same moment).
+ * @param {{ action: 'mail'|'save'|'both', result: object }} ctx
+ * @returns {boolean}
+ */
+function manualRunEndsRound({ action, result }) {
+  if (action === 'save' || !result || result.status !== 'ok') return false;
+  const summary = result.data && result.data.summary;
+  if (!summary || !(summary.orders > 0)) return false;
+  return Array.isArray(result.recipientResults) && result.recipientResults.some((r) => r.result === 'accepted');
+}
+
+module.exports = { id, label, steps, run, manualRunEndsRound, buildEmail, excelFor, clock12, peek, preview, excel, SUBJECT_PREFIX };
