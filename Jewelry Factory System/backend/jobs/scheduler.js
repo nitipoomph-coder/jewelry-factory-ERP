@@ -17,18 +17,23 @@
  *   - already ok / skipped / gave up today       -> nothing
  *   - failed earlier today                       -> retry every retryEveryMinutes
  *   - more than giveUpAfterMinutes past its time -> give up (also the limit for catching up after a late start)
+ * Run now buttons (routes/autoJobs.js -> runManual below): a job that has manualRunEndsRound (the silver rate job) shares the `running` lock
+ *   with the scheduler. A press is refused while the round is working and the round leaves the job alone while a press is working.
+ *   A press that really did its work (the job decides) after the round time ends that round, so the schedule never sends or saves
+ *   the same thing twice; the page then shows the real steps, mail server answers and price of the press. Every press leaves one history line.
  * Run this on ONE machine only, otherwise the mail is sent once per machine.
  */
 const path = require('path');
 const { loadConfig, jobSlots, retrySettings } = require('./jobConfig');
 const { readJson, writeJsonAtomic } = require('./jsonFile');
-const { thaiClock, parseTime } = require('./thaiTime');
+const { thaiClock, thaiNow, parseTime } = require('./thaiTime');
 const { hasRunDays, isRunDay } = require('./runDays');
 const { isSchedulerEnabled } = require('./schedulerSwitch');
 
 const TICK_MS = 30 * 1000;
 const HISTORY_LIMIT = 200;
 const DEFAULT_STATE_PATH = path.join(__dirname, '..', 'data', 'auto-jobs-state.json');
+const MANUAL_LABELS = { mail: 'Send mail', save: 'Save to database', both: 'Save and send mail' }; // the names of the buttons on the page
 
 /** Reads the state file fresh from disk (the status API uses this; the file is the single source of truth). */
 function readState(statePath = DEFAULT_STATE_PATH) {
@@ -116,6 +121,100 @@ function createScheduler({ jobs, readConfig = loadConfig, statePath = DEFAULT_ST
     } finally {
       running.delete(id);
     }
+  }
+
+  // ---- Run now buttons (manual runs) ----
+
+  /**
+   * One manual run of a job (a Run now button on the Auto Jobs page).
+   * A job without manualRunEndsRound runs exactly as before: no lock, nothing written to the state.
+   * A job with it shares the lock with the scheduler: the press is refused (status 409) while the scheduled round or another press is
+   * working, and the scheduler leaves the job alone while a press is working. After the run, recordManualRun writes what really happened.
+   * @returns {Promise<{ result: object, note: string }>} note = a sentence for the page about what the press did to today's round ('' = nothing to say)
+   */
+  async function runManual({ id, job, jobCfg, allowedDomains, action, user }) {
+    const today = thaiClock(clock()).date;
+    if (typeof job.manualRunEndsRound !== 'function') {
+      return { result: await job.run({ jobConfig: jobCfg, allowedDomains, dateThai: today, mode: action }), note: '' };
+    }
+    if (running.has(id)) {
+      const busy = new Error('The scheduled round of this job is working right now. Wait a moment, look at its card, then press again if it is still needed.');
+      busy.status = 409;
+      busy.roundBusy = true; // the route tells this refusal from any other error that happens to carry a status
+      throw busy;
+    }
+    running.add(id); // taken at once, with no await since the check above: the tick cannot slip in between
+    try {
+      const reported = {};
+      const report = (stepKey, stepState) => { reported[stepKey] = { state: stepState, at: stepState === 'active' ? null : clock().toISOString() }; };
+      const result = await job.run({ jobConfig: jobCfg, allowedDomains, dateThai: today, mode: action, report });
+      let note;
+      try {
+        note = recordManualRun({ id, job, jobCfg, action, user, result, reported });
+      } catch (err) {
+        // The press itself worked (the mail may be out): never turn that into an error for the user
+        log.error(`❌ [AUTO JOBS] ${id}: the manual run worked but could not be written to the state: ${err.message}`);
+        note = 'The run worked, but it could not be written to the page, so the schedule may still run.';
+      }
+      return { result, note };
+    } finally {
+      running.delete(id);
+    }
+  }
+
+  /**
+   * Writes what a finished manual run really did. Only a run whose result is 'ok' is written; a skipped run changes nothing.
+   * It never writes the status 'running' (after a restart that would look like an interrupted round) and never changes a round that is already ok.
+   * Every written run gets one history line. The run also ends the round (status ok, with the real steps, mail server answers and price of the press)
+   * only when the job says so (job.manualRunEndsRound), the round's time has come today, the job is on and today is one of its run days.
+   * @returns {string} the sentence the page shows after the press
+   */
+  function recordManualRun({ id, job, jobCfg, action, user, result, reported }) {
+    if (!result || result.status !== 'ok') return '';
+    const now = thaiNow(clock());
+    const message = `Run now "${MANUAL_LABELS[action] || action}" by ${user} at ${now.hhmm}: ${result.message}`;
+
+    let slots = [];
+    try { slots = jobSlots(id, jobCfg); } catch { slots = []; } // a bad config is reported by the tick
+    const due = slots.filter((s) => parseTime(s.time) <= now.minutes);
+    const slot = due.length ? due[due.length - 1] : null; // the round that matters now: the latest one whose time has come
+    const previous = slot && state.jobs[slot.key] && state.jobs[slot.key].date === now.date ? state.jobs[slot.key] : null;
+    const addLine = () => { pushHistory(slot || { multi: false }, id, now.date, 'ok', message); saveState(); };
+
+    if (!slot) {
+      addLine();
+      return slots.length ? `Pressed before ${slots[0].time}: the scheduled round still runs at ${slots[0].time}.` : '';
+    }
+    if (previous && previous.status === 'ok') {
+      addLine();
+      return `Today's ${slot.time} round was already done, so this was an extra run.`;
+    }
+    if (jobCfg.enabled === false || !isRunDay(job, now.date)) {
+      addLine();
+      return '';
+    }
+    if (!job.manualRunEndsRound({ action, result, dateThai: now.date })) {
+      addLine();
+      return "Not counted as today's round, so the scheduled round still runs.";
+    }
+
+    const stamp = clock().toISOString();
+    const steps = Object.fromEntries((job.steps || []).map((s) => {
+      const step = reported[s.key];
+      if (!step) return [s.key, { state: 'skipped', at: null }]; // this press did not do that step: never show it as done
+      return [s.key, step.state === 'active' ? { state: 'failed', at: stamp } : step];
+    }));
+    finish(slot, id, now.date, 'ok', message, {
+      startedAt: previous && previous.startedAt ? previous.startedAt : stamp,
+      attempts: (previous ? previous.attempts || 0 : 0) + 1,
+      steps,
+      data: result.data || (result.price ? { price: result.price.open } : {}),
+      recipients: result.recipientResults || [],
+    });
+    let rest = '';
+    if (action === 'save') rest = `, so no mail will be sent unless you press "${MANUAL_LABELS.mail}"`;
+    if (action === 'mail') rest = `, so nothing will be saved to the database unless you press "${MANUAL_LABELS.save}"`;
+    return `Today's ${slot.time} round is marked done: the schedule will not run again today${rest}.`;
   }
 
   async function tick() {
@@ -206,7 +305,7 @@ function createScheduler({ jobs, readConfig = loadConfig, statePath = DEFAULT_ST
     timer = null;
   }
 
-  return { start, stop, tick, getState: () => state, isStarted: () => timer !== null };
+  return { start, stop, tick, runManual, isRunning: (id) => running.has(id), getState: () => state, isStarted: () => timer !== null };
 }
 
 const defaultScheduler = createScheduler({ jobs: require('./registry') });
@@ -218,4 +317,6 @@ module.exports = {
   start: defaultScheduler.start,
   stop: defaultScheduler.stop,
   isStarted: defaultScheduler.isStarted,
+  runManual: defaultScheduler.runManual,
+  isRunning: defaultScheduler.isRunning,
 };

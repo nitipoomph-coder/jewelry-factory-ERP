@@ -62,6 +62,17 @@ Settings and code that belong to one job are in that job's file.
 3. On failure it retries every 5 minutes and gives up after 120 minutes (`retryEveryMinutes`, `giveUpAfterMinutes`, per job).
 4. If the backend crashes after the mail was sent, the mail is **never sent again** for that day.
 5. Progress, per-address server answers and history are saved in `backend/data/auto-jobs-state.json` (not in git).
+6. A Run now press of a job that has `manualRunEndsRound` takes part in this: it shares the lock and can end the round (see "Run now buttons and the scheduler" below).
+
+## Run now buttons and the scheduler
+
+A Run now press goes through `runManual` in `backend/jobs/scheduler.js` (the route only calls it). What happens depends on the job module:
+
+- **A job without `manualRunEndsRound`** (approve date, sales target, old pending): as before. No lock, no state, no history line; the press only runs the job (cooldown of 20 seconds per job in the route).
+- **A job with `manualRunEndsRound`** (the silver rate job): the press shares the job's lock with the scheduler (409 while the scheduled round works; the tick skips the job while a press works), and every press that worked adds one history line. When the job's rule says the press really did its work and the round's time has come today (the round is not ok yet, the job is on, today is a run day of the job), the round ends: status `ok`, the steps the press really reported (steps it did not report show `skipped`), the mail server answers, the price and the message `Run now "<button>" by <user> at HH:MM: <result>`. The scheduler then sees `ok` and does nothing more that day.
+- **Never written:** the status `running` (after a restart that would look like an interrupted round), anything for a skipped or failed press, and anything for a round that is already `ok` except the history line.
+
+The hook, in the job module: `manualRunEndsRound({ action, result, dateThai }) -> boolean` (`action` is `mail`, `save` or `both`; `result` is what `run()` returned; `dateThai` is today in Thailand by the scheduler's clock). For a press of such a job the scheduler gives `run()` a `report(stepKey, state)` function, so `run()` reports its steps as it does for a scheduled run. Use only the statuses the page knows (`ok` in the state and the history). The silver rules are in `docs/modules/auto-jobs-silver-rate.md` ("A press and the scheduled round").
 
 ## Scheduler switch
 
@@ -80,7 +91,8 @@ The top band of the page has a Scheduler On/Off switch (admin only). A click ask
 3. Add its block (`enabled`, `time` or `times` for several runs a day, `to`, `cc`, `bcc`, retry settings) to `backend/config/autoJobs.json` and to the example file.
 4. Show its steps in the page by declaring them in the job module (the page reads them from the status API).
 5. If the job works on some days of the week only, add `runDays` to the job module (see "Run days" below). Without it the job works every day.
-6. Write `docs/modules/auto-jobs-<name>.md` for the job, add a row to the Jobs table above, and update `docs/api/endpoints.md`.
+6. If a manual press may stand in for the scheduled round (the silver rate job does), add `manualRunEndsRound` to the job module (see "Run now buttons and the scheduler"). Without it a press stays outside the scheduler.
+7. Write `docs/modules/auto-jobs-<name>.md` for the job, add a row to the Jobs table above, and update `docs/api/endpoints.md`.
 
 ## Run days (a job that works on some days only)
 
@@ -109,7 +121,7 @@ Files of one job are in that job's doc.
 
 | Path | Purpose |
 |------|---------|
-| `backend/jobs/scheduler.js` | Tick loop, retry, crash recovery, state file |
+| `backend/jobs/scheduler.js` | Tick loop, retry, crash recovery, state file, the Run now lock and record (`runManual`) |
 | `backend/jobs/schedulerSwitch.js` | Reads / saves the Scheduler On/Off choice (`data/auto-jobs-scheduler.json`) |
 | `frontend/src/components/dashboard/autoJobs/SchedulerSwitch.tsx` | The Scheduler On/Off switch in the top band (asks for a confirmation, shows busy and error) |
 | `backend/jobs/registry.js` | List of known jobs |

@@ -880,3 +880,26 @@ One rule in `jobs/jobConfig.js` (`recipientsFor`): a test mail goes only to the 
 ### Prevention & Lessons Learned:
 1. Safety rules that every job needs (who gets a test) belong in one shared function, not in each job.
 2. Before merging copied code, snapshot every output with fixed data and compare after each step.
+
+## Issue: A Run now press and the scheduled silver round both sent a mail
+**Date:** 2026-12-23
+**Component:** `backend/jobs/scheduler.js`, `backend/routes/autoJobs.js`, `backend/jobs/silverRateJob.js`
+
+### Symptoms:
+Kitco published the 08:00 bar only at about 08:03, so the 08:00 attempt failed and waited for its retry (every 5 minutes then). At 08:03 the owner pressed "Save and send mail": a mail with 41.52 and a database row 41.52. At 08:05 the retry ran as if nothing had happened: a second mail (41.41, the 08:00 bar) to the same 13 addresses, and its save was skipped because the day already had a row. So the last mail matched no row, and the card showed only the schedule's run (the press was visible only in the backend terminal). A second row (41.48, one minute later) was not written by the backend (the log shows one press and one save); the database cannot tell who wrote it (same `Modify_User`).
+
+### Root Cause:
+The Run now route called `job.run()` directly. It had its own 20-second cooldown but no link to the scheduler: no shared lock, and it never wrote the round's state, so the scheduler still saw "retrying" and ran the round again. A press at the moment of a retry could also run at the same time as the round.
+
+### Fix:
+`runManual()` in `jobs/scheduler.js` (called by the route) for a job that has `manualRunEndsRound` (the silver rate job; other jobs run as before):
+1. One lock (`running`) shared with the scheduler: a press during the scheduled round gets 409; the tick leaves the job alone while a press works.
+2. A press that really did its work (the mail server accepted the mail, or the row was written) at or after the round time ends the round: status `ok` with the real steps (steps the press did not do show `skipped`, a failed save shows `failed`), the mail server answers, the price and the message `Run now "<button>" by <user> at HH:MM: ...`. The retry then finds the round ok and sends nothing.
+3. A press before the round time, a skipped or failed press, or a press whose price is not from today never ends the round. A press when the round is already ok is an extra run (history line only).
+4. Every press that worked adds one history line.
+Checks: `scripts/test-manual-run.js` (15 checks, fake jobs, temp state file). Silver `retryEveryMinutes` is 1 in the real config.
+
+### Prevention & Lessons Learned:
+1. Two ways to run one job (a button and a timer) need one lock and one record of "done today".
+2. A "done" mark must come from the real result (mail accepted, row written) and show the real steps, never from a blank flag.
+3. The database cannot tell a person from the job (same user). Keep one writer per day: while staff also key the morning rate, a second row and a different number in the mail are expected and no code here can stop it.

@@ -12,6 +12,9 @@
  *               test address ("testTo" in config/autoJobs.json), never to the job's recipients (at most once a minute per job).
  *               The run endpoint is the manual button: it really sends and/or saves now (silver rate: the latest Kitco price, see
  *               jobs/silverRateJob.js, mode), at most once every 20 seconds per job; the save needs jobs.<id>.dbWrite.enabled and an allowed DB_HOST.
+ *               For the silver rate job the press shares one lock with the scheduled round (409 while the round is working) and, when it really
+ *               did its work after the round time, ends today's round so the schedule does not send or save again; every press that worked
+ *               adds one line to the history (jobs/scheduler.js, runManual).
  *               The peek endpoint returns what the Run now panel shows, SELECT only: the current Kitco bar and today's database rows
  *               (silver rate), the orders the next mail would hold (approve date), or the month to date against the target (sales target).
  *               The preview endpoint returns the mail as it would be sent now (subject + HTML, silver charts embedded); it sends and saves nothing.
@@ -24,7 +27,7 @@ const express = require('express');
 const router = express.Router();
 const { loadConfig, testOverrides } = require('../jobs/jobConfig');
 const jobs = require('../jobs/registry');
-const { readState, isStarted } = require('../jobs/scheduler');
+const { readState, isStarted, runManual } = require('../jobs/scheduler');
 const { isSchedulerEnabled, writeSwitch } = require('../jobs/schedulerSwitch');
 const { buildStatus } = require('../jobs/statusView');
 const { todayThai } = require('../jobs/thaiTime');
@@ -113,6 +116,7 @@ router.post('/:id/test', async (req, res) => {
 router.post('/:id/run', async (req, res) => {
   const { id } = req.params;
   const action = req.body && req.body.action;
+  const lastBefore = lastRun.get(id); // put back when a press is refused (409)
   try {
     const job = Object.prototype.hasOwnProperty.call(jobs, id) ? jobs[id] : null;
     if (!job) return res.status(404).json({ ok: false, error: 'Unknown job' });
@@ -130,13 +134,20 @@ router.post('/:id/run', async (req, res) => {
     testing.add(id);
     lastRun.set(id, Date.now());
     try {
-      const result = await job.run({ jobConfig, allowedDomains: config.allowedDomains, dateThai: todayThai(), mode: action });
-      console.log(`▶️ [AUTO JOBS] manual ${action} for ${id} by ${req.user && req.user.username ? req.user.username : 'admin'}: ${result.message}`);
-      res.json({ ok: true, data: { status: result.status, message: result.message } });
+      const user = req.user && req.user.username ? req.user.username : 'admin';
+      // runManual (jobs/scheduler.js): for the silver rate job the press shares the lock with the scheduled round and ends today's round when it really did its work
+      const { result, note } = await runManual({ id, job, jobCfg: jobConfig, allowedDomains: config.allowedDomains, action, user });
+      console.log(`▶️ [AUTO JOBS] manual ${action} for ${id} by ${user}: ${result.message}${note ? ` | ${note}` : ''}`);
+      res.json({ ok: true, data: { status: result.status, message: note ? `${result.message} | ${note}` : result.message } });
     } finally {
       testing.delete(id);
     }
   } catch (err) {
+    if (err.roundBusy === true) {
+      // The scheduled round is working: the press did not run, so it starts no cooldown
+      if (lastBefore === undefined) lastRun.delete(id); else lastRun.set(id, lastBefore);
+      return res.status(409).json({ ok: false, error: err.message });
+    }
     console.error('❌ [AUTO JOBS] manual run:', err.message);
     res.status(500).json({ ok: false, error: err.message });
   }

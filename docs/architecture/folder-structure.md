@@ -265,7 +265,7 @@ gemstone-lifecycle-management/
         │   └── silverRateDbService.js # Silver rate save: INSERT Info_UpMatCurr + UPDATE Mat_CllRange in one transaction (ITSP and CLLDBS only, off by default, CLAUDE.md exception 4)
         │
         ├── jobs/                      # ⏰ Auto Jobs (Scheduler switch on the page, default from AUTO_JOBS_ENABLED; one machine only)
-        │   ├── scheduler.js           # Ticks every 30 s (Thai time): per job and run time (slot): run, retry, catch up, give up; state in data/auto-jobs-state.json (a job with `times` has one state entry per round)
+        │   ├── scheduler.js           # Ticks every 30 s (Thai time): per job and run time (slot): run, retry, catch up, give up; state in data/auto-jobs-state.json (a job with `times` has one state entry per round); `runManual` = the Run now lock and record for a job with `manualRunEndsRound`
         │   ├── schedulerSwitch.js     # Scheduler On/Off choice saved in data/auto-jobs-scheduler.json (else AUTO_JOBS_ENABLED)
         │   ├── jobConfig.js           # Loads config/autoJobs.json, validates To/CC/BCC (company domains only); recipientsFor: a test mail goes only to testTo
         │   ├── mailFormat.js          # Shared number/text formats of the mails (money, fixed2, whole, esc)
@@ -292,6 +292,7 @@ gemstone-lifecycle-management/
         │   ├── test-top-gallery.js    # Read-only check of the Top Item Gallery source: handler totals vs VW_Web_SalesAllOrders, and with all four excludes vs the old VW_Web_SalesDashboard; exit 1 on failure
         │   ├── test-run-days.js       # Checks of the shared run-days helper (weekday, next run day, label, bad values, status view); no DB, no mail
         │   ├── test-sales-target.js   # Checks of the Sales Target job with stubbed mail and database (no mail, no DB write); --db reads the real month to date (SELECT only)
+        │   ├── test-manual-run.js     # Checks of the Run now buttons with the scheduler: shared lock, a press that really worked ends the round, real steps and history (fake jobs, temp state file; no mail, no DB)
         │   ├── test-mail-colours.js   # Check: no hard-coded mail colour outside jobs/mailTheme.js
         │   └── test-silver-mail.js    # Manual test of silverRateJob: the real mail, only to testTo or --to (--dry-run prints, sends nothing; still reads Kitco and SELECTs the chart data)
         │

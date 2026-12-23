@@ -8,6 +8,8 @@
  * (services/silverRateDbService.js): off unless jobs.silverRate.dbWrite.enabled is true, ITSP only, real runs only (08:00 scheduler or the manual buttons, never test mail or dry-run).
  * If the chart data cannot be read, the mail is still sent without the charts. If the database save fails, the mail is still sent.
  * Weekends (Thai date) are skipped because the market is closed.
+ * A manual button press that really did its work after the round time ends today's round (manualRunEndsRound below, used by jobs/scheduler.js runManual),
+ * so the schedule does not send or save the same thing again. The press and the schedule share one lock.
  * A test mail (test: true) is the same mail as the real one, sent only to the test address (jobConfig.recipientsFor), with no database save.
  * Colours and fonts: jobs/mailTheme.js (SILVER).
  */
@@ -333,6 +335,20 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
 }
 
 /**
+ * Does this manual run (a Run now button) end today's round? Asked by the scheduler after the run (jobs/scheduler.js, runManual).
+ * Yes only when the press really did its work: mail / both = the mail server accepted the mail, save = the row was really written.
+ * A skipped or failed press never ends the round. A press whose price is not from today does not stand in for today's round either
+ * (getSilverLatest already throws on an old bar; this keeps the rule explicit).
+ * @param {{ action: 'mail'|'save'|'both', result: object, dateThai: string }} ctx dateThai = today in Thailand (the scheduler's clock)
+ * @returns {boolean}
+ */
+function manualRunEndsRound({ action, result, dateThai }) {
+  if (!result || result.status !== 'ok' || !result.price || result.price.dateThai !== dateThai) return false;
+  if (action === 'save') return Boolean(result.save && result.save.status === 'saved');
+  return Array.isArray(result.recipientResults) && result.recipientResults.some((r) => r.result === 'accepted');
+}
+
+/**
  * What the Auto Jobs page shows next to the manual buttons: the latest Kitco price (`price`, the one a manual run uses) with the
  * current hour bar's open/high/low/close, and today's rows in the
  * database, so the two can be compared by eye. Read only. A Kitco or database problem is reported, never thrown.
@@ -381,4 +397,4 @@ async function preview() {
   return { subject: email.subject, html: previewPage(email.subject, body), nowThai: price.timeThai, chartCount: charts.length };
 }
 
-module.exports = { id, label, steps, run, buildEmail, peek, preview, SUBJECT_PREFIX };
+module.exports = { id, label, steps, run, manualRunEndsRound, buildEmail, peek, preview, SUBJECT_PREFIX };
