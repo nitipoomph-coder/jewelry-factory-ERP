@@ -15,7 +15,7 @@ Built, **off until you add its block** to `config/autoJobs.json`. Two rounds a d
 | Change the sender name | Leave unset: the mail goes out as CLL Jewelry (`MAIL_FROM` in `.env`). `jobs.approveDate.fromName` overrides it for this job only. | No |
 | Change which order prefixes are left out of the quantity and amounts | `jobs.approveDate.excludeFromTotals` (default `["BBT"]`) | No |
 | Change which order prefixes are left out of the quantity only | `jobs.approveDate.excludeFromQty` (default `["BBP"]`) | No |
-| Attach the Excel file (`Order BBC.xlsx`, BBC order numbers) to every mail that has a BBC order | `jobs.approveDate.attachExcel: true` (default false = no file on the mail; the Download Excel button on the page works either way) | No |
+| Attach the Excel file (`Order_Approve_<yyyy-MM-dd>_<12|18>.xlsx`, BBC order numbers) to every mail that has a BBC order | `jobs.approveDate.attachExcel: true` (default false = no file on the mail; the Download Excel button on the page works either way) | No |
 | Turn off the "no new orders" notice mail | `jobs.approveDate.sendWhenEmpty: false` (default true = a scheduled round with no order sends the notice) | No |
 | Change the Approve Date mail layout / subject | `backend/jobs/approveDateJob.js` (`buildEmail`) | Yes |
 | Change which Sales approvers' orders are left out | `jobs.approveDate.skipSalesApprovers` (default `["Sales Assistant", "ADMINISTRATOR"]`) | No |
@@ -43,10 +43,10 @@ Job id `approveDate`, label "Approve Date Mail". Built to replace the legacy mai
 
 ## Excel file (attached to the mail, downloaded from Run now)
 
-Added 2026-12-23 so a reader can sort, filter and copy the numbers: **a mail that has orders can carry an Excel file** (switch `jobs.approveDate.attachExcel`, **off by default: the owner said "not yet" on 2026-12-23**, so no mail carries it until the owner sets it to `true` by hand) (file name **`Order BBC.xlsx`**, decided 2026-12-23), and the Run now panel has a **Download Excel** button for the orders waiting now (the file the next mail would carry). Built by `backend/jobs/approveExcel.js` (library `exceljs`) from the same orders as the mail table.
+Added 2026-12-23 so a reader can sort, filter and copy the numbers: **a mail that has orders can carry an Excel file** (switch `jobs.approveDate.attachExcel`, **off by default: the owner said "not yet" on 2026-12-23**, so no mail carries it until the owner sets it to `true` by hand) (file name **`Order_Approve_<yyyy-MM-dd>_<12|18>.xlsx`**: the day of the mail and its round, 12 = morning (before 16:00), 18 = evening; the owner wrote yyyy/MM/dd, a slash cannot be in a file name so `-` is used; BBC orders only; decided 2026-12-23), and the Run now panel has a **Download Excel** button for the orders waiting now (the file the next mail would carry). Built by `backend/jobs/approveExcel.js` (library `exceljs`) from the same orders as the mail table.
 
 - **BBC orders only (decided 2026-12-23):** the file holds the order numbers that start with `BBC`; BBT, BBP, BBQ and the rest stay in the mail table but not in the file. A mail with orders but no BBC order carries no file (no warning), and the Download Excel button answers 404 `No new BBC orders waiting`.
-- **One sheet, "Order", one column, "Order":** the order numbers and nothing else (the readers asked for the order numbers only; the mail table already has the figures). The rows are **largest Amount $ first** (EUR orders after the $ orders, largest Amount € first; a tie goes by order number); the heading has a filter button. Colours from `jobs/mailTheme.js` (REPORT), file helpers in `jobs/excelFormat.js`. (First version, same day: two sheets Summary and Orders with every figure; cut down on the owner's word.)
+- **One sheet, "Order", three columns: Order, Cust, QTY:** the order number, the customer code (never the name) and the pieces of that order, nothing else (the readers first asked for the order numbers only; Cust and QTY were added on the owner's word 2026-12-23; the mail table has the money). The rows are **largest Amount $ first** (EUR orders after the $ orders, largest Amount € first; a tie goes by order number); the heading has a filter button. Colours from `jobs/mailTheme.js` (REPORT), file helpers in `jobs/excelFormat.js`. (First version, same day: two sheets Summary and Orders with every figure; cut down on the owner's word.)
 - **The notice mail "No orders received" has no file** (nothing to list). A **test mail** follows the same switch as the real one. A dry run builds none. The **Download Excel button works whatever the switch says**.
 - **A failing file build never stops the mail:** the mail goes out without the file, the run message ends with `| Excel file not attached` and the backend log has the reason.
 - **Download:** `GET /api/admin/auto-jobs/approveDate/excel` (admin only, read only: SELECT only, nothing is sent or saved, the ledger is not touched); 404 `No new orders waiting` when nothing is waiting. The panel button is disabled while the orders are being read, when there are none, or when the read failed.
@@ -57,12 +57,12 @@ Added 2026-12-23 so a reader can sort, filter and copy the numbers: **a mail tha
 | Path | Purpose |
 |------|---------|
 | `backend/jobs/approveDateJob.js` | Approve Date job (rounds, mail layout, Preview, Run now data, the Excel attachment, `excel()` for the download) |
-| `backend/jobs/approveExcel.js` | The Excel file `Order BBC.xlsx`: one sheet "Order" with the BBC order numbers (exceljs) |
+| `backend/jobs/approveExcel.js` | The Excel file `Order_Approve_<yyyy-MM-dd>_<12|18>.xlsx`: one sheet "Order" with the BBC orders: Order, Cust, QTY (exceljs) |
 | `backend/jobs/excelFormat.js` | Small helpers for jobs that attach an Excel file: colours for exceljs, the file name helper, the attachment object |
 | `backend/jobs/approveLedger.js` | Ledger of the orders already mailed (file `data/approve-date-ledger.json`), the first day an order is looked at, and picking the orders not mailed yet |
 | `backend/jobs/approveWindow.js` | Calendar helpers: weekend, previous working day, round names |
 | `backend/services/approveOrdersService.js` | SELECT-only read of the orders Sales approved (`OrdRecHD`, silver from `OrdRecDT`), the one-click approvers left out, and the summary totals |
-| `backend/scripts/test-approve-date.js` | Checks of the order selection, the ledger, a whole run (fake database and mail, the file on the mail), totals, mail, the Excel file (one sheet, one column, sort, filter) and the two-round scheduler; `--db` reads real orders |
+| `backend/scripts/test-approve-date.js` | Checks of the order selection, the ledger, a whole run (fake database and mail, the file on the mail), totals, mail, the Excel file (one sheet, Order / Cust / QTY columns, BBC only, name, sort, filter) and the two-round scheduler; `--db` reads real orders |
 | `frontend/src/components/dashboard/autoJobs/ApproveDateCard.tsx`, `ApproveDateManualRun.tsx` | Approve Date page (Download Excel button in the Run now panel): status of one round at a time with a Morning / Evening switch (starts on the round that matters now: working, else retrying, else the next waiting one, else the last; the other round is one click away, decided 2026-12-18), recipients, Run now panel |
 
 ## Run now (manual panel)

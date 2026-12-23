@@ -11,7 +11,7 @@
  * A scheduled round with no new orders still sends a short notice (big red line "no new orders") so everybody knows the check ran; jobs.approveDate.sendWhenEmpty: false turns that off.
  * A test mail (test: true) is the same mail as the real one, sent only to the test address (jobConfig.recipientsFor), and writes no ledger.
  * Colours and fonts: jobs/mailTheme.js (REPORT).
- * Excel: the file (jobs/approveExcel.js, "Order BBC.xlsx": one sheet "Order" with the BBC order numbers only) is attached to a mail with orders only when jobs.approveDate.attachExcel is true
+ * Excel: the file (jobs/approveExcel.js, "Order_Approve_<date>_<12|18>.xlsx": one sheet "Order" with the BBC order numbers only) is attached to a mail with orders only when jobs.approveDate.attachExcel is true
  * (off by default, decided 2026-12-23: not yet). The Run now panel downloads the same file for the orders waiting now (excel()) whatever that switch says.
  * If the file cannot be built the mail still goes out without it.
  * Run now (a manual send): manualRunEndsRound (bottom) lets the scheduler share its lock with the press and end the open round after a press that mailed orders,
@@ -23,7 +23,7 @@ const { thaiNow, formatDayLong, clock12 } = require('./thaiTime');
 const { money, whole, esc } = require('./mailFormat');
 const { REPORT, FOOTER_TEXT, reportMail, titleBand, previewPage } = require('./mailTheme');
 const { sendJobMail } = require('./sendJobMail');
-const { buildExcel, bbcOrders, FILE_NAME } = require('./approveExcel');
+const { buildExcel, bbcOrders, fileNameFor } = require('./approveExcel');
 const { toAttachment } = require('./excelFormat');
 const { roundName, isWeekend } = require('./approveWindow');
 const { readLedger, writeLedger, ensureStarted, sinceDate, pickNew, markMailed } = require('./approveLedger');
@@ -167,9 +167,9 @@ function buildEmail({ dateThai, roundLabel, roundTime, orders, summary }) {
   return { subject, html, text };
 }
 
-/** The Excel file of a mail ("Order BBC.xlsx": the BBC order numbers of the mail): { filename, content, contentType } as sendMail takes it. */
-async function excelFor({ orders }) {
-  return toAttachment(FILE_NAME, await buildExcel({ orders }));
+/** The Excel file of a mail ("Order_Approve_<date>_<12|18>.xlsx": the BBC order numbers of the mail): { filename, content, contentType } as sendMail takes it. */
+async function excelFor({ orders, dateThai, roundTime }) {
+  return toAttachment(fileNameFor({ dateThai, roundTime }), await buildExcel({ orders }));
 }
 
 function configFor(jobConfig) {
@@ -244,7 +244,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   let excelNote = '';
   if (bbcOrders(orders).length && jobConfig && jobConfig.attachExcel === true) { // a mail with no BBC order has no file
     try {
-      email.attachments = [await excelFor({ orders })];
+      email.attachments = [await excelFor({ orders, dateThai, roundTime: info.roundTime })];
     } catch (err) {
       excelNote = ' | Excel file not attached';
       console.error(`❌ [AUTO JOBS] approve date Excel file not built, the mail goes without it: ${err.message}`);
@@ -298,7 +298,7 @@ async function peek() {
 }
 
 /**
- * The Excel file ("Order BBC.xlsx") of the BBC orders waiting now (Run now panel, Download Excel). Read only; nothing is sent or saved.
+ * The Excel file ("Order_Approve_<date>_<12|18>.xlsx") of the BBC orders waiting now (Run now panel, Download Excel). Read only; nothing is sent or saved.
  * @returns {Promise<{ filename: string, content: Buffer, orderCount: number }>} throws an Error with `noOrders = true` when no BBC order is waiting
  */
 async function excel() {
@@ -307,7 +307,7 @@ async function excel() {
   const cfg = configFor(jobConfig);
   const found = await readNewOrders({ dateThai: now.date, ledger: readLedger(), skipApprovers: cfg.skipApprovers });
   if (!bbcOrders(found.orders).length) throw Object.assign(new Error('No new BBC orders waiting, nothing to download'), { noOrders: true });
-  const file = await excelFor({ orders: found.orders });
+  const file = await excelFor({ orders: found.orders, dateThai: now.date, roundTime: now.hhmm });
   return { filename: file.filename, content: file.content, orderCount: bbcOrders(found.orders).length };
 }
 

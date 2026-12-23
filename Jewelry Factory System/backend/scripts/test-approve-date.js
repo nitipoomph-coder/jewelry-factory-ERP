@@ -237,27 +237,30 @@ async function main() {
       delete require.cache[jobPath];
     }
   });
-  await check('excel: "Order BBC.xlsx", one sheet "Order" with the BBC order numbers only, largest $ first', async () => {
+  await check('excel: "Order_Approve_<date>_<12|18>.xlsx", one sheet "Order" with the BBC order numbers only, largest $ first', async () => {
     const ExcelJS = require('exceljs');
     const job = require('../jobs/approveDateJob');
     const orders = [...ORDERS, { orderNo: 'BBC2619600', customer: 'A003', currency: 'USD', qty: 5, amountOrder: 50, amountUsd: 50, silverG: 2.5 }];
     const summary = summarize(orders, ['BBT'], ['BBP']);
     const email = job.buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเช้า', roundTime: '12:30', orders, summary });
-    const file = await job.excelFor({ orders });
-    assert.strictEqual(file.filename, 'Order BBC.xlsx');
+    const file = await job.excelFor({ orders, dateThai: '2026-12-10', roundTime: '12:30' });
+    assert.strictEqual(file.filename, 'Order_Approve_2026-12-10_12.xlsx');
+    assert.strictEqual((await job.excelFor({ orders, dateThai: '2026-12-10', roundTime: '18:30' })).filename, 'Order_Approve_2026-12-10_18.xlsx');
+    assert.strictEqual((await job.excelFor({ orders, dateThai: '2026-12-10', roundTime: '15:59' })).filename, 'Order_Approve_2026-12-10_12.xlsx', 'before 16:00 is the morning round');
     assert(file.contentType.includes('spreadsheetml'));
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(file.content);
     assert.deepStrictEqual(wb.worksheets.map((w) => w.name), ['Order'], 'one sheet');
     const ws = wb.getWorksheet('Order');
-    assert.strictEqual(ws.columnCount, 1, 'one column');
-    assert.strictEqual(ws.getCell(1, 1).value, 'Order');
+    assert.strictEqual(ws.columnCount, 3, 'Order, Cust, QTY');
+    assert.deepStrictEqual([1, 2, 3].map((c) => ws.getCell(1, c).value), ['Order', 'Cust', 'QTY']);
     assert.strictEqual(ws.rowCount, 3, 'one row per BBC order (BBT, BBP and BBQ are left out)');
     const nos = [2, 3].map((r) => ws.getCell(r, 1).value);
     assert.deepStrictEqual(nos, ['BBC2619536', 'BBC2619600'], 'BBC only, largest Amount $ first');
-    assert.strictEqual(ws.autoFilter, 'A1:A3', 'the heading has a filter button');
-    await assert.rejects(() => job.excelFor({ orders: [] }), /at least one BBC order/, 'an empty file is never built');
-    await assert.rejects(() => job.excelFor({ orders: orders.filter((o) => !o.orderNo.startsWith('BBC')) }), /at least one BBC order/, 'no BBC order, no file');
+    assert.deepStrictEqual([2, 3].map((r) => [ws.getCell(r, 2).value, ws.getCell(r, 3).value]), [['A003', 100], ['A003', 5]], 'customer code and the pieces of each order');
+    assert.strictEqual(ws.autoFilter, 'A1:C3', 'the heading has a filter button');
+    await assert.rejects(() => job.excelFor({ orders: [], dateThai: '2026-12-10', roundTime: '12:30' }), /at least one BBC order/, 'an empty file is never built');
+    await assert.rejects(() => job.excelFor({ orders: orders.filter((o) => !o.orderNo.startsWith('BBC')), dateThai: '2026-12-10', roundTime: '12:30' }), /at least one BBC order/, 'no BBC order, no file');
   });
   await check('excel: no file when nothing is waiting; a failing file build never stops the mail', async () => {
     const orderSvc = require('../services/approveOrdersService');
@@ -280,7 +283,7 @@ async function main() {
       const onCfg = { jobConfig: { to: ['a@clljewelry.com'], attachExcel: true }, allowedDomains: ['@clljewelry.com'], dateThai: '2026-12-18', test: true, overrides: { to: 'tester@clljewelry.com' } };
       await job.run(onCfg);
       assert.strictEqual(sent[0].attachments.length, 1, 'attachExcel true: the file is on the mail');
-      assert.strictEqual(sent[0].attachments[0].filename, 'Order BBC.xlsx');
+      assert(/^Order_Approve_2026-12-18_(12|18)\.xlsx$/.test(sent[0].attachments[0].filename), sent[0].attachments[0].filename); // a test mail has no round: the time of the run decides
       assert(Buffer.isBuffer(sent[0].attachments[0].content) && sent[0].attachments[0].content.length > 1000);
       sent.length = 0;
       // orders but no BBC order: the mail goes without a file and without a warning
