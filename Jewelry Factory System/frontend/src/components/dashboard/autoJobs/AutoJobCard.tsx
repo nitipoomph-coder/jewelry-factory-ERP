@@ -3,6 +3,7 @@ import type { AutoJobRunAction, AutoJobView, MailPreview, SilverPeek } from '../
 import { TODAY_STATUS_META, fmtCountdown, fmtThaiDateTime } from './autoJobFormat';
 import { JobRecipients } from './JobRecipients';
 import { PipelineSteps } from './PipelineSteps';
+import { SilverBahtTableSwitch } from './SilverBahtTableSwitch';
 import { SilverRateManualRun } from './SilverRateManualRun';
 
 interface AutoJobCardProps {
@@ -17,7 +18,7 @@ interface AutoJobCardProps {
   };
 }
 
-/** One job: status, step line, price and attempts, a one-line recipient summary (the full list opens on demand), and the manual run panel. */
+/** One job: status, step line, price and attempts, a one-line recipient summary (the full list opens on demand), the baht table switch and the manual run panel. */
 export function AutoJobCard({ job, now, manual }: AutoJobCardProps) {
   const meta = TODAY_STATUS_META[job.status];
   const nextMs = job.nextAt ? Date.parse(job.nextAt) - now : null;
@@ -54,6 +55,9 @@ export function AutoJobCard({ job, now, manual }: AutoJobCardProps) {
       </p>
 
       <JobRecipients recipients={job.recipients} />
+
+      {/* Live page only (the sample preview has no backend to save to) */}
+      {manual && <SilverBahtTableSwitch />}
 
       {manual && (
         <div className="border-t border-[var(--color-border-light)] pt-3">

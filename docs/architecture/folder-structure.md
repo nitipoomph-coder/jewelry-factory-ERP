@@ -84,7 +84,7 @@ gemstone-lifecycle-management/
     │       │   │   │   └── ProductionDashboardSkeleton.tsx # Loading skeleton
     │       │   │   ├── materialReadiness/       # Material Readiness (Board, Timeline, Table, line drawer, standard packaging list, Parts tab with packaging stock, skeleton, photo, format helpers)
     │       │   │   ├── subcontractAging/        # Subcontract Aging Report (age cells, Lines and Vendors tables, skeleton, format helpers; config/agingBuckets.ts, types/subcontract.ts)
-    │       │   │   ├── autoJobs/                # Auto Jobs status page (live from the API; sample states only with ?preview=1): AutoJobsDashboard, AutoJobCard (silver), ApproveDateCard (one row per round + Run now), ApproveDateManualRun, SalesTargetCard (Friday sales-target job + Run now), SalesTargetManualRun, JobRecipients, AutoJobRoutineList, MailPreviewDialog (left list of routines), AutoJobsMascotBand (one flat row: Clawd + one-sentence status + Scheduler switch), SchedulerSwitch (Scheduler On/Off switch with confirm), ClawdMascot / clawdPoses (pixel mascot, 8 poses), mascotSpeech (status to pose and sentence), PipelineSteps (one-row animated step line), SilverRateManualRun (Run now buttons + Kitco/database check), AutoJobHistoryTable, AutoJobsSkeleton, autoJobFormat, autoJobs.css; config/autoJobPreview.ts, types/autoJobs.ts, services/autoJobsAPI.ts
+    │       │   │   ├── autoJobs/                # Auto Jobs status page (live from the API; sample states only with ?preview=1): AutoJobsDashboard, AutoJobCard (silver), ApproveDateCard (one row per round + Run now), ApproveDateManualRun, SalesTargetCard (Friday sales-target job + Run now), SalesTargetManualRun, JobRecipients, AutoJobRoutineList, MailPreviewDialog (left list of routines), AutoJobsMascotBand (one flat row: Clawd + one-sentence status + Scheduler switch), SchedulerSwitch (On/Off switch with confirm: the Scheduler, also the silver Baht table switch), SilverBahtTableSwitch (Baht table On/Off of the silver mail, on the silver card; services/silverMailOptionsAPI.ts), ClawdMascot / clawdPoses (pixel mascot, 8 poses), mascotSpeech (status to pose and sentence), PipelineSteps (one-row animated step line), SilverRateManualRun (Run now buttons + Kitco/database check), AutoJobHistoryTable, AutoJobsSkeleton, autoJobFormat, autoJobs.css; config/autoJobPreview.ts, types/autoJobs.ts, services/autoJobsAPI.ts
     │       │   │   ├── productionForecast/
     │       │   │   │   ├── ProductionForecastChart.tsx  # ComposedChart for forecast
     │       │   │   │   ├── ProductionForecastDashboard.tsx # Dashboard wrapper
@@ -267,6 +267,7 @@ gemstone-lifecycle-management/
         ├── jobs/                      # ⏰ Auto Jobs (Scheduler switch on the page, default from AUTO_JOBS_ENABLED; one machine only)
         │   ├── scheduler.js           # Ticks every 30 s (Thai time): per job and run time (slot): run, retry, catch up, give up; state in data/auto-jobs-state.json (a job with `times` has one state entry per round); `runManual` = the Run now lock and record for a job with `manualRunEndsRound`
         │   ├── schedulerSwitch.js     # Scheduler On/Off choice saved in data/auto-jobs-scheduler.json (else AUTO_JOBS_ENABLED)
+        │   ├── silverMailOptions.js   # Baht table On/Off of the silver mail, saved in data/silver-mail-options.json (no file = on)
         │   ├── jobConfig.js           # Loads config/autoJobs.json, validates To/CC/BCC (company domains only); recipientsFor: a test mail goes only to testTo
         │   ├── mailFormat.js          # Shared number/text formats of the mails (money, fixed2, whole, esc)
         │   ├── mailTheme.js           # Every mail colour and font by role (REPORT, SILVER), footer, reportMail, titleBand, previewPage
@@ -296,7 +297,8 @@ gemstone-lifecycle-management/
         │   ├── test-sales-target.js   # Checks of the Sales Target job with stubbed mail and database (no mail, no DB write); --db reads the real month to date (SELECT only)
         │   ├── test-manual-run.js     # Checks of the Run now buttons with the scheduler: shared lock, a press that really worked ends the round, real steps and history (fake jobs, temp state file; no mail, no DB)
         │   ├── test-mail-colours.js   # Check: no hard-coded mail colour outside jobs/mailTheme.js
-        │   ├── test-silver-baht-table.js # Checks of the baht table of the silver mail: formula (divide by 31.1), rounding from the printed numbers, rows, source line, the reader's table look (size, black grid, same rows), no rate = no table (no network, no DB, no mail)
+        │   ├── test-silver-rounds.js   # Checks of the silver 08:00 / 09:00 rounds: price hour per round, the 09:00 round adds one row and never a second on a retry (stubs, no network, no DB, no mail)
+        │   ├── test-silver-baht-table.js # Checks of the baht table of the silver mail and its On/Off switch: formula (divide by 31.1), rounding from the printed numbers, rows, source line, the reader's table look (size, black grid, same rows), no rate = no table (no network, no DB, no mail)
         │   └── test-silver-mail.js    # Manual test of silverRateJob: the real mail, only to testTo or --to (--dry-run prints, sends nothing; still reads Kitco and SELECTs the chart data)
         │
         └── sql/                        # 🗄️ SP baselines, views, and planned index scripts

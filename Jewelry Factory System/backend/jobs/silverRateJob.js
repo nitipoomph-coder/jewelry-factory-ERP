@@ -1,11 +1,13 @@
 /**
  * Job: Silver rate mail (08:00 Thailand time by default; jobs.silverRate.time = send time, priceTime = the Thai hour of the price).
+ * Several rounds a day: jobs.silverRate.times, e.g. ["08:00", "09:00"] (a reader asked for both, 2026-12-23). See roundPlan below.
  *
  * Reads the silver price at priceTime (default 08:00 TH) from Kitco and emails it to the recipients in
  * config/autoJobs.json -> jobs.silverRate (to / cc / bcc).
  * Also draws the 1 Week / this month / 1 Year silver charts (London Fix, last entry of each day) from CostDB.dbo.Info_UpMatCurr.
  * Under the date headline the mail has a small baht table (a reader asked for it, 2026-12-23): Silver Spot Price (USD/Oz), Exchange Rate (THB/USD),
  * Silver Price (THB/KG) = price / 31.1 * rate * 1000. The rate is the Bangkok Bank Buying TT (services/bankRateService.js); with no rate the table is left out.
+ * The table has an On/Off switch on the Auto Jobs page (jobs/silverMailOptions.js, on unless someone turned it off); off = no rate read, no table.
  * Data boundary: Kitco read + bank rate read + database SELECT + email. The ONLY database write is the optional "Save rate to database" step
  * (services/silverRateDbService.js): off unless jobs.silverRate.dbWrite.enabled is true, ITSP and CLLDBS only (CLAUDE.md exception 4), real runs only (08:00 scheduler or the manual buttons, never test mail or dry-run).
  * If the chart data cannot be read, the mail is still sent without the charts. If the database save fails, the mail is still sent.
@@ -19,6 +21,7 @@ const { getSilverAtThai, getSilverLatest } = require('../services/silverPriceSer
 const { getLondonFixHistory } = require('../services/silverHistoryService');
 const { recordSilverRate, readDbWriteConfig, readDayRows } = require('../services/silverRateDbService');
 const { getBblTtBuying, RATE_LABEL } = require('../services/bankRateService');
+const { isBahtTableOn } = require('./silverMailOptions');
 const { renderSilverChart, lastWeekdays, WEEK_DAYS } = require('../services/chartImage');
 const { recipientsFor, noRecipients, readPriceTime } = require('./jobConfig');
 const { MONTHS_SHORT, todayThai, addDays, monthStart, formatDayShort, clock12 } = require('./thaiTime');
@@ -165,6 +168,16 @@ async function readBahtRate() {
     console.warn(`⚠️ [AUTO JOBS] silver mail baht table left out: ${err.message}`);
     return { bank: null, note: ` | baht table left out: ${err.message}` };
   }
+}
+
+/**
+ * The rate for the mail's baht table, read only when the table is switched on (Auto Jobs page, jobs/silverMailOptions.js).
+ * Switched off: no rate is read, bank = null (no table) and the run message says " | baht table off", unlike a rate problem.
+ * @param {() => boolean} [isOn] the switch (a test passes its own)
+ */
+async function mailBahtRate(isOn = isBahtTableOn) {
+  if (!isOn()) return { bank: null, note: ' | baht table off' };
+  return readBahtRate();
 }
 
 // Inline style pieces of the card (colours from jobs/mailTheme.js)
@@ -321,24 +334,44 @@ function buildEmail(price, { charts = [], bank = null } = {}) {
 }
 
 /**
+ * How a scheduled round runs (jobs/scheduler.js passes `round` only when jobs.silverRate has "times").
+ * The first round (or the only one) reads priceTime (08:00 by default) and saves only when the day has no row yet, as before.
+ * A later round (09:00) reads the price of its own hour and adds one more row for the day even when the day has rows (owner, 2026-12-23).
+ * @param {object} jobConfig
+ * @param {{ time: string, index: number }} [round]
+ * @returns {{ priceTime: string, later: boolean, since?: string }}
+ */
+function roundPlan(jobConfig, round) {
+  if (!round || !round.index) return { priceTime: readPriceTime(jobConfig), later: false };
+  return { priceTime: `${round.time.slice(0, 2)}:00`, later: true, since: round.time };
+}
+
+/** The first of the day's rows (readDayRows, time 'HH:MM:SS') saved at or after time 'HH:MM', or null. */
+function savedSince(rows, time) {
+  return (rows || []).find((row) => String(row.time).slice(0, 5) >= time) || null;
+}
+
+/**
  * @param {{ jobConfig: object, allowedDomains: string[], dateThai: string, report?: (stepKey: string, state: 'active'|'done'|'failed') => void,
  *           test?: boolean, dryRun?: boolean, overrides?: { to?: any, cc?: any, bcc?: any },
  *   test: the same mail, only to overrides.to (the test address), no database save.
- *           mode?: 'schedule'|'mail'|'save'|'both' }} ctx
- *   mode: 'schedule' (default) = the priceTime price (08:00 by default), save (if enabled) + mail. The other modes are the manual buttons on the Auto Jobs
+ *           mode?: 'schedule'|'mail'|'save'|'both', round?: { time: string, index: number } }} ctx
+ *   round: the scheduled round (several times a day), see roundPlan.
+ *   mode: 'schedule' (default) = the priceTime price (08:00 by default; a later round: its own hour), save (if enabled) + mail. The other modes are the manual buttons on the Auto Jobs
  *   page: they use the Kitco price of the CURRENT hour and the current Thai time; 'mail' sends only, 'save' saves only
  *   (it needs dbWrite.enabled), 'both' does both. A manual save ignores a row that the day already has (adds one more row, like staff re-keying when the rate moves);
- *   the 08:00 run still skips when the day already has a row.
+ *   the 08:00 run still skips when the day already has a row; a later round (09:00) adds one more row.
  * @returns {Promise<{ status: 'ok'|'skipped'|'dry-run', message: string, price?: object, email?: object,
  *           recipientLists: { to: string[], cc: string[], bcc: string[] }, recipientResults?: object[], data?: object }>}
  *   Throws when the run failed and may be retried.
  */
-async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, test = false, dryRun = false, overrides = {}, mode = 'schedule' }) {
+async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, test = false, dryRun = false, overrides = {}, mode = 'schedule', round }) {
   const manual = mode !== 'schedule';
   const wantSave = mode !== 'mail';
   const wantMail = mode !== 'save';
   const saveOnly = !wantMail && wantSave;
-  const force = manual; // only the manual buttons may add a second row for the day
+  const plan = roundPlan(jobConfig, round); // a scheduled round: which hour's price, and does it add a row for the day
+  const force = manual || plan.later; // the manual buttons and a later round (09:00) may add another row for the day
   // Only a run that sends mail needs recipients; the "Save to database" button does not
   const recipientLists = wantMail ? recipientsFor({ jobConfig, overrides, test, allowedDomains }) : noRecipients();
 
@@ -347,7 +380,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   }
 
   report('price', 'active');
-  const price = manual ? await getSilverLatest() : await getSilverAtThai(dateThai, readPriceTime(jobConfig)); // a throw here leaves "price" as the failed step
+  const price = manual ? await getSilverLatest() : await getSilverAtThai(dateThai, plan.priceTime); // a throw here leaves "price" as the failed step
   if (manual) dateThai = price.dateThai;
   report('price', 'done');
 
@@ -366,7 +399,11 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
     } else {
       report('save', 'active');
       try {
-        const saved = await recordSilverRate({ dateThai, londonFix: price.open, jobConfig, force });
+        // A later round adds one row only: a row saved at or after its time today (its own save before a mail retry, or a press) is enough
+        const earlier = !manual && plan.later ? savedSince(await readDayRows(dateThai), plan.since) : null;
+        const saved = earlier
+          ? { status: 'exists', message: `skipped: a row was already saved at ${earlier.time} today` }
+          : await recordSilverRate({ dateThai, londonFix: price.open, jobConfig, force });
         saveResult = saved;
         saveNote = ` | database ${saved.message}`;
         report('save', saved.status === 'saved' ? 'done' : 'skipped');
@@ -394,8 +431,8 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
     console.warn(`⚠️ [AUTO JOBS] silver charts skipped: ${err.message}`);
     chartNote = ' | charts skipped: could not read history';
   }
-  // The baht table needs the bank rate: a problem only leaves the table out, never the mail
-  const { bank, note: bahtNote } = await readBahtRate();
+  // The baht table needs the bank rate: a problem only leaves the table out, never the mail; the page switch can turn the table off
+  const { bank, note: bahtNote } = await mailBahtRate();
   const email = buildEmail(price, { charts, bank });
 
   if (dryRun) {
@@ -459,7 +496,7 @@ async function peek() {
 }
 
 /**
- * The mail as it would be sent right now (latest Kitco price, charts from the database, the bank rate for the baht table), for the Preview button on the Auto Jobs page.
+ * The mail as it would be sent right now (latest Kitco price, charts from the database, the baht table when it is switched on), for the Preview button on the Auto Jobs page.
  * Read only: nothing is sent, saved or written to the history, and no recipients are needed. The chart images are embedded in the page
  * (data URIs instead of cid attachments) so a browser can show them. Throws when there is no current Kitco price (weekend, market closed).
  */
@@ -471,7 +508,7 @@ async function preview() {
   } catch (err) {
     console.warn(`⚠️ [AUTO JOBS] preview charts skipped: ${err.message}`);
   }
-  const { bank } = await readBahtRate();
+  const { bank } = await mailBahtRate();
   const email = buildEmail(price, { charts, bank });
   let body = email.html;
   for (const file of email.attachments) {
@@ -480,4 +517,4 @@ async function preview() {
   return { subject: email.subject, html: previewPage(email.subject, body), nowThai: price.timeThai, chartCount: charts.length };
 }
 
-module.exports = { id, label, steps, run, manualRunEndsRound, buildEmail, bahtPerKilo, bahtTable, readBahtRate, peek, preview, SUBJECT_PREFIX };
+module.exports = { id, label, steps, run, roundPlan, savedSince, manualRunEndsRound, buildEmail, bahtPerKilo, bahtTable, readBahtRate, mailBahtRate, peek, preview, SUBJECT_PREFIX };

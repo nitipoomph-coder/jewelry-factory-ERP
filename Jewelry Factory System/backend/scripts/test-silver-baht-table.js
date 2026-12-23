@@ -1,11 +1,16 @@
 /**
- * Checks of the baht table in the silver rate mail (jobs/silverRateJob.js: bahtPerKilo, bahtTable, readBahtRate, buildEmail).
+ * Checks of the baht table in the silver rate mail (jobs/silverRateJob.js: bahtPerKilo, bahtTable, readBahtRate, mailBahtRate, buildEmail)
+ * and its On/Off switch (jobs/silverMailOptions.js, in a temporary folder, never the real data file).
  * Pure checks: no Kitco, no bank API call, no database, no mail.
  *
  *   node scripts/test-silver-baht-table.js     exits with 1 on the first failed check
  */
 const assert = require('assert');
-const { buildEmail, bahtPerKilo, bahtTable, readBahtRate } = require('../jobs/silverRateJob');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { buildEmail, bahtPerKilo, bahtTable, readBahtRate, mailBahtRate } = require('../jobs/silverRateJob');
+const { readBahtTableSwitch, isBahtTableOn, writeBahtTableSwitch } = require('../jobs/silverMailOptions');
 const { RATE_LABEL } = require('../services/bankRateService');
 const { SILVER } = require('../jobs/mailTheme');
 
@@ -171,6 +176,58 @@ async function main() {
       if (saved !== undefined) process.env.ALLRATES_API_KEY = saved;
     }
   });
+
+  // ---- the On/Off switch on the Auto Jobs page (a temporary file, never data/silver-mail-options.json) ----
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'silver-switch-'));
+  const file = path.join(dir, 'silver-mail-options.json');
+  try {
+    await check('switch: no file = the table is on (a missing or broken file never takes the table away)', () => {
+      assert.deepStrictEqual(readBahtTableSwitch(file), { enabled: true, changedAt: null, changedBy: null });
+      fs.writeFileSync(file, '{ not json');
+      assert.strictEqual(isBahtTableOn(file), true);
+      fs.writeFileSync(file, JSON.stringify({ bahtTable: 'no' }));
+      assert.strictEqual(isBahtTableOn(file), true, 'only a real true / false counts');
+    });
+
+    await check('switch: off is saved and read back with who and when, on again works', () => {
+      const now = new Date('2026-12-23T10:30:00Z');
+      assert.deepStrictEqual(writeBahtTableSwitch(false, 'admin1', file, now), { enabled: false, changedAt: now.toISOString(), changedBy: 'admin1' });
+      assert.deepStrictEqual(readBahtTableSwitch(file), { enabled: false, changedAt: now.toISOString(), changedBy: 'admin1' });
+      assert.strictEqual(isBahtTableOn(file), false);
+      writeBahtTableSwitch(true, 'admin1', file, now);
+      assert.strictEqual(isBahtTableOn(file), true);
+      assert(!fs.existsSync(`${file}.tmp`), 'no temporary file left behind');
+    });
+
+    await check('switch off: no rate is read, no table, and the run message says "off" (not "left out")', async () => {
+      const saved = process.env.ALLRATES_API_KEY;
+      delete process.env.ALLRATES_API_KEY; // if the rate were read, the note would say "left out: ... not set"
+      try {
+        const off = await mailBahtRate(() => false);
+        assert.deepStrictEqual(off, { bank: null, note: ' | baht table off' });
+        assert.strictEqual(buildEmail(PRICE, { bank: off.bank }).html, without.html);
+      } finally {
+        if (saved !== undefined) process.env.ALLRATES_API_KEY = saved;
+      }
+    });
+
+    await check('switch on: the rate is read as before (here no key, so "left out" with the reason)', async () => {
+      const saved = process.env.ALLRATES_API_KEY;
+      delete process.env.ALLRATES_API_KEY;
+      const warn = console.warn;
+      console.warn = () => {};
+      try {
+        const on = await mailBahtRate(() => true);
+        assert.strictEqual(on.bank, null);
+        assert(/^ \| baht table left out: ALLRATES_API_KEY is not set/.test(on.note), on.note);
+      } finally {
+        console.warn = warn;
+        if (saved !== undefined) process.env.ALLRATES_API_KEY = saved;
+      }
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 
   console.log(`\n${passed} checks passed`);
 }

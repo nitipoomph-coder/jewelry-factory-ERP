@@ -6,6 +6,8 @@
  *               GET  /api/admin/auto-jobs/:id/peek
  *               GET  /api/admin/auto-jobs/:id/preview
  *               GET  /api/admin/auto-jobs/:id/excel
+ *               GET  /api/admin/auto-jobs/silverRate/baht-table
+ *               POST /api/admin/auto-jobs/silverRate/baht-table  body { enabled: true | false }
  * Page/Menu:    Security & Audit > Auto Jobs (menu id `admin-auto-jobs`) — admin only
  * Description:  Status of the Auto Jobs (silver rate mail, approve date mail, sales target mail): today's state per round, step progress, mail server
  *               answers per address and the run history, read from data/auto-jobs-state.json and
@@ -23,6 +25,9 @@
  *               (jobs/approveExcel.js); 404 when nothing is waiting. Read only: nothing is sent or saved.
  *               The scheduler endpoint is the On/Off switch on the page: it saves the choice in data/auto-jobs-scheduler.json
  *               (this machine only, see jobs/schedulerSwitch.js). It never stops an attempt that is already running.
+ *               The baht-table endpoints are the On/Off switch of the THB per kilo table in the silver mail: the choice is saved in
+ *               data/silver-mail-options.json (this machine only, see jobs/silverMailOptions.js; no file = on). Every silver mail from then on
+ *               follows it (08:00, Run now, test mail, Preview); the database save does not read it.
  * Data boundary: the approve date job only SELECTs (OrdRecHD / OrdRecDT) and the sales target job only SELECTs one view (VW_Web_SalesAllOrdersHD). The only database write is the controlled silver rate save (CLAUDE.md exception 4, ITSP and CLLDBS only), reached only
  *               through the run endpoint (admin) or the scheduler. Nothing secret is returned (no SMTP settings).
  */
@@ -32,6 +37,7 @@ const { loadConfig, testOverrides } = require('../jobs/jobConfig');
 const jobs = require('../jobs/registry');
 const { readState, isStarted, runManual } = require('../jobs/scheduler');
 const { isSchedulerEnabled, writeSwitch } = require('../jobs/schedulerSwitch');
+const { readBahtTableSwitch, writeBahtTableSwitch } = require('../jobs/silverMailOptions');
 const { buildStatus } = require('../jobs/statusView');
 const { todayThai } = require('../jobs/thaiTime');
 const { XLSX_TYPE } = require('../jobs/excelFormat');
@@ -80,6 +86,30 @@ router.post('/scheduler', (req, res) => {
   } catch (err) {
     console.error('❌ [AUTO JOBS] scheduler switch:', err.message);
     res.status(500).json({ ok: false, error: 'Failed to save the scheduler switch' });
+  }
+});
+
+// Baht table On/Off switch of the silver mail (saved on this machine, no database); the next silver mail follows it
+router.get('/silverRate/baht-table', (req, res) => {
+  try {
+    res.json({ ok: true, data: readBahtTableSwitch() });
+  } catch (err) {
+    console.error('❌ [AUTO JOBS] baht table switch read:', err.message);
+    res.status(500).json({ ok: false, error: 'Failed to read the baht table switch' });
+  }
+});
+
+router.post('/silverRate/baht-table', (req, res) => {
+  try {
+    const enabled = req.body && req.body.enabled;
+    if (typeof enabled !== 'boolean') return res.status(400).json({ ok: false, error: 'enabled must be true or false' });
+    const by = req.user && req.user.username ? req.user.username : 'admin';
+    const saved = writeBahtTableSwitch(enabled, by);
+    console.log(`⏰ [AUTO JOBS] silver mail baht table switched ${enabled ? 'on' : 'off'} by ${by}`);
+    res.json({ ok: true, data: saved });
+  } catch (err) {
+    console.error('❌ [AUTO JOBS] baht table switch:', err.message);
+    res.status(500).json({ ok: false, error: 'Failed to save the baht table switch' });
   }
 });
 

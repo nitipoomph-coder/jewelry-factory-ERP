@@ -6,13 +6,22 @@ interface SchedulerSwitchProps {
   enabled: boolean;
   /** Saves the new state on the backend; rejects with a message when it fails */
   onChange: (enabled: boolean) => Promise<void>;
+  /** Name next to the switch (default "Scheduler") */
+  label?: string;
+  /** The question before turning on / off (defaults: the scheduler's) */
+  askOn?: string;
+  askOff?: string;
 }
 
+const SCHEDULER_ASK_ON = 'Turn on? It sends the mail at the set time from this machine only.';
+const SCHEDULER_ASK_OFF = 'Turn off? Nothing is sent automatically. A run that is working now will finish.';
+
 /**
- * Scheduler On/Off switch. A click does not change anything yet: it asks for a confirmation first.
+ * On/Off switch (the scheduler by default; label and questions can be given, e.g. the silver mail's baht table).
+ * A click does not change anything yet: it asks for a confirmation first.
  * While saving the switch is busy; a failure is written next to it and the old state stays.
  */
-export function SchedulerSwitch({ enabled, onChange }: SchedulerSwitchProps) {
+export function SchedulerSwitch({ enabled, onChange, label = 'Scheduler', askOn = SCHEDULER_ASK_ON, askOff = SCHEDULER_ASK_OFF }: SchedulerSwitchProps) {
   const [target, setTarget] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +48,7 @@ export function SchedulerSwitch({ enabled, onChange }: SchedulerSwitchProps) {
       setTarget(null);
       switchRef.current?.focus();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not change the scheduler');
+      setError(err instanceof Error ? err.message : `Could not change the ${label.toLowerCase()}`);
     } finally {
       setSaving(false);
     }
@@ -52,7 +61,7 @@ export function SchedulerSwitch({ enabled, onChange }: SchedulerSwitchProps) {
   return (
     <span className="relative inline-flex items-center gap-x-3" onKeyDown={onKeyDown}>
       <span className="inline-flex items-center gap-2">
-        <span id={labelId}>Scheduler</span>
+        <span id={labelId}>{label}</span>
         <button
           ref={switchRef}
           type="button"
@@ -91,13 +100,11 @@ export function SchedulerSwitch({ enabled, onChange }: SchedulerSwitchProps) {
         <span
           ref={askRef}
           role="group"
-          aria-label={target ? 'Turn the scheduler on' : 'Turn the scheduler off'}
+          aria-label={target ? `Turn the ${label.toLowerCase()} on` : `Turn the ${label.toLowerCase()} off`}
           className="absolute right-0 top-full z-20 mt-2 flex w-max max-w-[min(420px,90vw)] flex-wrap items-center gap-x-3 gap-y-2 border border-[var(--color-border-strong)] bg-[var(--color-ui-surface)] p-3 text-[var(--color-text-primary)]"
         >
           <span>
-            {target
-              ? 'Turn on? It sends the mail at the set time from this machine only.'
-              : 'Turn off? Nothing is sent automatically. A run that is working now will finish.'}
+            {target ? askOn : askOff}
           </span>
           <ErpButton variant="primary" size="sm" loading={saving} onClick={() => void confirm()}>{target ? 'Turn On' : 'Turn Off'}</ErpButton>
           <ErpButton variant="ghost" size="sm" disabled={saving} onClick={cancel}>Cancel</ErpButton>
