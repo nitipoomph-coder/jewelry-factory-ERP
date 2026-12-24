@@ -3,16 +3,17 @@
  *
  * Lists the orders Sales has approved that the mail has not carried yet (no time window: see jobs/approveLedger.js and
  * services/approveOrdersService.js), with a Total row and one row per customer (orders, pieces, USD, EUR, silver weight; USD and EUR are never mixed or converted),
- * and emails it to jobs.approveDate (to / cc / bcc). Subject "SSA_Daily Order Approve <date>" (SUBJECT_PREFIX, no "FW:"); the body is short:
- * one table: title band, a Total row, then one row per customer (Order, Quantity, Amount $, Amount EUR, Silver Weight (g)). No order numbers in the mail.
+ * and emails it to jobs.approveDate (to / cc / bcc). Subject "SSA_Daily Order Approve <date> (<round> <time>)", e.g. "SSA_Daily Order Approve 24 December 2026 (รอบเช้า 12:30 PM)" (SUBJECT_PREFIX, no "FW:"; the owner put the round in the subject 2026-12-24, so Outlook keeps the two rounds apart); the body is short:
+ * one table: title band, a Total row, then one row per customer (Order, Quantity, Amount $, Amount EUR, Silver Weight (g)); under it the BBC order list (No, Order No, Customer, Total Amt ( $ ), added 2026-12-24 at a reader's request; other order numbers stay out of the mail), or one bold red line "No BBC orders" when the mail has orders but none of them is BBC.
  * Data boundary: database SELECT on OrdRecHD and OrdRecDT only + email. This job never writes to the database. The only thing it writes is
  * the ledger file data/approve-date-ledger.json (order numbers already mailed), after a real mail was accepted; a test mail writes nothing.
  * Customers appear by code only. Saturday and Sunday are skipped (Monday to Friday only).
  * A scheduled round with no new orders still sends a short notice (big red line "no new orders") so everybody knows the check ran; jobs.approveDate.sendWhenEmpty: false turns that off.
  * A test mail (test: true) is the same mail as the real one, sent only to the test address (jobConfig.recipientsFor), and writes no ledger.
  * Colours and fonts: jobs/mailTheme.js (REPORT).
- * Excel: the file (jobs/approveExcel.js, "Order_Approve_<date>_<12|18>.xlsx": one sheet "Order" with the BBC order numbers only) is attached to a mail with orders only when jobs.approveDate.attachExcel is true
- * (off by default, decided 2026-12-23: not yet). The Run now panel downloads the same file for the orders waiting now (excel()) whatever that switch says.
+ * Excel: the file (jobs/approveExcel.js, "Order_Approve_<date>_<12|18>.xlsx": columns Order, Cust, QTY, BBC orders only) is attached to a mail that has BBC orders only when the Excel switch on the
+ * Auto Jobs page is On (jobs/approveMailOptions.js, data/approve-date-options.json; off until someone turns it on, decided 2026-12-23). The switch is read on every run, no restart needed.
+ * The Run now panel downloads the same file for the orders waiting now (excel()) whatever that switch says.
  * If the file cannot be built the mail still goes out without it.
  * Run now (a manual send): manualRunEndsRound (bottom) lets the scheduler share its lock with the press and end the open round after a press that mailed orders,
  * so the round that follows does not send a "No orders received" notice for the same orders.
@@ -21,12 +22,13 @@ const { readSalesApprovedOrders, summarize, DEFAULT_EXCLUDE_FROM_TOTALS, DEFAULT
 const { readJobConfig: readConfigBlock, recipientsFor } = require('./jobConfig');
 const { thaiNow, formatDayLong, clock12 } = require('./thaiTime');
 const { money, whole, esc } = require('./mailFormat');
-const { REPORT, FOOTER_TEXT, reportMail, titleBand, previewPage } = require('./mailTheme');
+const { REPORT, FOOTER_TEXT, reportMail, previewPage } = require('./mailTheme');
 const { sendJobMail } = require('./sendJobMail');
 const { buildExcel, bbcOrders, fileNameFor } = require('./approveExcel');
 const { toAttachment } = require('./excelFormat');
 const { roundName, isWeekend } = require('./approveWindow');
 const { readLedger, writeLedger, ensureStarted, sinceDate, pickNew, markMailed } = require('./approveLedger');
+const { isExcelOn } = require('./approveMailOptions');
 
 const id = 'approveDate';
 const label = 'Approve Date Mail';
@@ -37,7 +39,7 @@ const steps = [
   { key: 'accepted', label: 'Mail server accepted' },
 ];
 
-// Start of the subject. The mail adds the date ("10 December 2026") after it.
+// Start of the subject. The mail adds the date and the round after it, e.g. "10 December 2026 (รอบเย็น 06:30 PM)": the same round text as the heading (the owner added the round 2026-12-24).
 const SUBJECT_PREFIX = 'SSA_Daily Order Approve';
 
 function isExcluded(orderNo, prefixes) {
@@ -84,45 +86,105 @@ function customerCells(g) {
   ];
 }
 
-// The table is a fixed 710px wide (not the whole window), left aligned (decided 2026-12-22). Column widths: customer, Order and Quantity (narrow, centered), then Amount $, Amount EUR, Silver
-const TABLE_WIDTH = 710;
-const COLS = [90, 70, 100, 150, 150, 150];
+// The table is a fixed 635px wide (not the whole window), left aligned (decided 2026-12-22). 2026-12-24: the readers said the top summary was too big; the owner first kept the old 710px and only squeezed the rows (a 580px table was tried and dropped), then narrowed it to 635px with 125px money and silver columns, type 13-18px: title band 18, heading 14, Total row 16, customer rows 13.
+// Column widths: customer, Order and Quantity (narrow, centered), then Amount $, Amount EUR, Silver
+const TABLE_WIDTH = 635;
+const COLS = [90, 70, 100, 125, 125, 125]; // add up to TABLE_WIDTH. A heading must fit its column on one line: classic Outlook ignores white-space:nowrap and breaks it in two (the 18px "Silver Weight (g)" did in a 120px column; at 14px it needs about 117 of 125)
+
+// The title band of this mail (own copy: the shared one in mailTheme.js is bigger and the other jobs use it)
+function bandRow(text, colspan) {
+  return `<tr><td colspan="${colspan}" bgcolor="${REPORT.HEADING}" style="padding:10px 12px;background:${REPORT.HEADING};font-size:18px;font-weight:bold;line-height:1.3;color:${REPORT.HEADING_TEXT};">${esc(text)}</td></tr>`;
+}
+
+// Row heights (2026-12-24, owner): heading row 4 + 15 + 4 = 23px (made lower the same day, after the readers asked for a smaller heading row), Total row 6 + 15 + 6 = 27px, customer row 1 + 14 + 1 = 16px, each plus its row line.
+// Those are the heights in a browser (measured in Edge 2026-12-24 with the current sizes). Classic Outlook (Windows) never makes a line lower than its font, because no mso-line-height-rule:exactly is set: measured there the same day on a test mail with the current sizes (row lines not counted): title band 46px, heading row 26px with "Silver Weight (g)" on one line, Total row 32px, customer row 21-22px, BBC list heading 23px, list row 19-20px. A customer row is about 2px taller than a list row of the same font size and top/bottom padding, most likely because of the empty cell of a customer with no EUR order (it has no font-size, so Outlook gives it its 16px default). That is not proven (every customer row also has the inner $ table, which list rows lack), and the cell is unchanged: the owner is happy with the mail as it looks in Outlook (2026-12-24).
+// So in classic Outlook only the padding (HEAD_PAD, TOTAL_PAD, CUSTOMER_PAD) and the font sizes change a row's height; a lower HEAD_LINE, TOTAL_LINE or CUSTOMER_LINE does not.
+const HEAD_FONT = 14; // heading row (Order, Quantity ...), 14px bold (owner, 2026-12-24: 18, then 16, then 14, so that "Silver Weight (g)" fits its 125px column on one line)
+const TOTAL_FONT = 16; // the Total row: label, numbers and currency signs, 16px (owner, 2026-12-24)
+const HEAD_PAD = 4; // heading row: 4px above and below the text (6 until 2026-12-24)
+const HEAD_LINE = 15;
+const TOTAL_PAD = 6;
+const TOTAL_LINE = 15;
+const CUSTOMER_PAD = 1;
+const CUSTOMER_LINE = 14;
+const FONT = REPORT.FONT; // Calibri, set on the page and on every table (Outlook does not always pass a font into a nested table). Microsoft Sans Serif was tried 2026-12-24 and dropped
+const ROW_FONT = 13; // font size of the customer rows: code, numbers and currency signs, all the same, black and not bold (readers asked 2026-12-24); the Total row stays bold
+
+// The BBC order list under the table (2026-12-24, asked by a reader: "Henry would still like the BBC list"): No, Order No, Customer, Total Amt ( $ ), black grid, light blue heading.
+// BBC orders only, by order number, numbered from 1. A EUR order shows its own amount with the euro sign (never converted).
+// No BBC order in a mail that has orders: one bold red line (No BBC orders) where the list would be (owner, 2026-12-24). The "No orders received" mail has neither.
+const LIST_COLS = [50, 140, 90, 130];
+const LIST_WIDTH = LIST_COLS.reduce((a, b) => a + b, 0);
+const sortedBbc = (orders) => [...bbcOrders(orders)].sort((a, b) => (a.orderNo < b.orderNo ? -1 : a.orderNo > b.orderNo ? 1 : 0));
+const listAmount = (o) => (o.currency === 'EUR' ? `€ ${money(o.amountOrder)}` : money(o.amountUsd));
+
+const LIST_GAP = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr><td height="14" style="height:14px;font-size:1px;line-height:14px;">&nbsp;</td></tr></table>'; // 14px between the table and the list (or the No BBC line)
+const NO_BBC_LINE = 'No BBC orders';
+
+function noBbcHtml() {
+  return [
+    LIST_GAP,
+    `<table role="presentation" width="${TABLE_WIDTH}" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;width:${TABLE_WIDTH}px;${FONT}"><tr><td align="left" style="padding:0;font-size:16px;line-height:20px;font-weight:bold;color:${REPORT.ALERT};text-align:left;">${NO_BBC_LINE}</td></tr></table>`,
+  ];
+}
+
+function bbcListHtml(orders) {
+  const list = sortedBbc(orders);
+  if (!list.length) return orders.length ? noBbcHtml() : [];
+  // heading row: 13px; list rows: the same font size and padding as the customer rows of the table above (13px, 14px line, 1px padding; changed 2026-12-24). The two are the same height in a browser (16px); classic Outlook draws a list row about 2px lower (19-20px against 21-22px, see "Row heights" above)
+  const cell = (align, extra = '', row = true) => `padding:${row ? CUSTOMER_PAD : 3}px 8px;border:1px solid ${REPORT.LIST_GRID};font-size:${row ? ROW_FONT : 13}px;line-height:${row ? CUSTOMER_LINE : 16}px;color:${REPORT.TEXT};text-align:${align};white-space:nowrap;${extra}`;
+  const head = ['No', 'Order No', 'Customer', 'Total Amt ( $ )'].map((t, i) => `<td width="${LIST_COLS[i]}" align="center" bgcolor="${REPORT.LIST_HEAD_BG}" style="${cell('center', `background:${REPORT.LIST_HEAD_BG};font-weight:bold;`, false)}">${t}</td>`).join('');
+  const rows = list.map((o, i) => `<tr><td align="center" style="${cell('center')}">${i + 1}</td><td align="center" style="${cell('center')}">${esc(o.orderNo)}</td><td align="center" style="${cell('center')}">${esc(o.customer)}</td><td align="right" style="${cell('right')}">${listAmount(o)}</td></tr>`);
+  return [
+    LIST_GAP,
+    `<table role="presentation" width="${LIST_WIDTH}" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;table-layout:fixed;width:${LIST_WIDTH}px;${FONT}">`,
+    `<colgroup>${LIST_COLS.map((w) => `<col width="${w}" />`).join('')}</colgroup>`,
+    `<tr>${head}</tr>`,
+    ...rows,
+    '</table>',
+  ];
+}
 
 function headerCell(text, align, col) {
   const first = col === 0;
-  return `<td width="${COLS[col]}" align="${align}" style="padding:10px 14px;background:${REPORT.HEADER_ROW_BG};border-bottom:1px solid ${REPORT.BORDER};${first ? '' : `border-left:1px solid ${REPORT.BORDER};`}font-size:14px;font-weight:bold;color:${REPORT.TEXT};text-align:${align};white-space:nowrap;">${text}</td>`;
+  return `<td width="${COLS[col]}" align="${align}" style="padding:${HEAD_PAD}px 10px;background:${REPORT.HEADER_ROW_BG};border-bottom:1px solid ${REPORT.BORDER};${first ? '' : `border-left:1px solid ${REPORT.BORDER};`}font-size:${HEAD_FONT}px;line-height:${HEAD_LINE}px;font-weight:bold;color:${REPORT.TEXT};text-align:${align};white-space:nowrap;">${text}</td>`;
 }
 
-// A value: number blue and bold. Order, Quantity and Silver show the number only (the column heading says what it is; the words Order and PCS were removed 2026-12-22).
+// A value: in the Total row the number is blue and bold, in a customer row black and not bold (readers asked 2026-12-24). Order, Quantity and Silver show the number only (the column heading says what it is; the words Order and PCS were removed 2026-12-22).
 // The currency sign ($, €) sits at the left edge of the cell and the number at the right edge, so the signs line up in a column (decided 2026-12-22):
 // a small inner table with two cells, which Outlook draws correctly. big = the Total row
 const shown = (c) => [c.prefix, c.value, c.unit].filter(Boolean).join(' ');
 function valueCell(c, big, align = 'right') {
-  const base = `padding:${big ? '14px' : '10px'} 14px;border-bottom:${big ? `2px solid ${REPORT.BORDER}` : `1px solid ${REPORT.ROW_RULE}`};${big ? `background:${REPORT.TOTAL_ROW_BG};` : ''}text-align:${align};white-space:nowrap;border-left:1px solid ${REPORT.BORDER};`;
+  const line = big ? TOTAL_LINE : CUSTOMER_LINE;
+  const base = `padding:${big ? TOTAL_PAD : CUSTOMER_PAD}px 10px;line-height:${line}px;border-bottom:${big ? `2px solid ${REPORT.BORDER}` : `1px solid ${REPORT.ROW_RULE}`};${big ? `background:${REPORT.TOTAL_ROW_BG};` : ''}text-align:${align};white-space:nowrap;border-left:1px solid ${REPORT.BORDER};`;
   if (!c) return `<td align="${align}" style="${base}">&nbsp;</td>`;
-  const num = `<span style="font-size:${big ? 20 : 15}px;font-weight:bold;color:${REPORT.NUMBER};">${c.value}</span>${c.unit ? ` ${c.unit}` : ''}`;
+  const size = big ? TOTAL_FONT : ROW_FONT;
+  const signSize = big ? TOTAL_FONT : ROW_FONT;
+  const signInk = big ? REPORT.TEXT : REPORT.ROW_TEXT;
+  const num = `<span style="font-size:${size}px;font-weight:${big ? 'bold' : 'normal'};color:${big ? REPORT.NUMBER : REPORT.ROW_TEXT};">${c.value}</span>${c.unit ? ` ${c.unit}` : ''}`;
   if (c.prefix) {
-    const sign = `font-size:${big ? 16 : 15}px;color:${REPORT.TEXT};white-space:nowrap;padding:0;`;
-    return `<td align="right" style="${base}font-size:${big ? 16 : 15}px;color:${REPORT.TEXT};"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr><td align="left" style="${sign}text-align:left;">${c.prefix}</td><td align="right" style="${sign}text-align:right;">${num}</td></tr></table></td>`;
+    const sign = `font-size:${signSize}px;line-height:${line}px;color:${signInk};white-space:nowrap;padding:0;`;
+    return `<td align="right" style="${base}font-size:${signSize}px;color:${signInk};"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;${FONT}"><tr><td align="left" style="${sign}text-align:left;">${c.prefix}</td><td align="right" style="${sign}text-align:right;">${num}</td></tr></table></td>`;
   }
-  return `<td align="${align}" style="${base}font-size:${big ? 16 : 15}px;color:${REPORT.TEXT};">${num}</td>`;
+  return `<td align="${align}" style="${base}font-size:${signSize}px;color:${signInk};">${num}</td>`;
 }
 
+// The first cell of a row: "Total" (bold, navy) or the customer code (black, not bold since 2026-12-24). big = the Total row
 function labelCell(text, big) {
-  const base = `padding:${big ? '14px' : '10px'} 14px;border-bottom:${big ? `2px solid ${REPORT.BORDER}` : `1px solid ${REPORT.ROW_RULE}`};${big ? `background:${REPORT.TOTAL_ROW_BG};` : ''}text-align:left;white-space:nowrap;`;
-  return `<td align="left" style="${base}font-size:${big ? 20 : 16}px;font-weight:bold;color:${REPORT.HEADING};">${esc(text)}</td>`;
+  const base = `padding:${big ? TOTAL_PAD : CUSTOMER_PAD}px 10px;line-height:${big ? TOTAL_LINE : CUSTOMER_LINE}px;border-bottom:${big ? `2px solid ${REPORT.BORDER}` : `1px solid ${REPORT.ROW_RULE}`};${big ? `background:${REPORT.TOTAL_ROW_BG};` : ''}text-align:left;white-space:nowrap;`;
+  return `<td align="left" style="${base}font-size:${big ? TOTAL_FONT : ROW_FONT}px;font-weight:${big ? 'bold' : 'normal'};color:${big ? REPORT.HEADING : REPORT.ROW_TEXT};">${esc(text)}</td>`;
 }
 
 /**
  * @param {{ dateThai: string, roundLabel: string, roundTime?: string, orders: object[], summary: object }} data
- *   roundTime ('HH:MM', Thai time) is shown after the round name in the heading, e.g. (รอบเช้า 12:00 PM)
+ *   roundTime ('HH:MM', Thai time) is shown after the round name in the subject and in the heading, e.g. (รอบเช้า 12:00 PM)
  * @returns {{ subject: string, html: string, text: string }}
- *   The mail is one table: a Total row, then one row per customer (Order, Quantity, Amount $, Amount EUR, Silver Weight). No order numbers.
+ *   The mail is one table: a Total row, then one row per customer (Order, Quantity, Amount $, Amount EUR, Silver Weight), then the BBC order list (No, Order No, Customer, Total Amt), or the red line No BBC orders when none of the orders is BBC. Only BBC orders have their numbers in the mail.
  */
 function buildEmail({ dateThai, roundLabel, roundTime, orders, summary }) {
   const day = formatDayLong(dateThai);
-  const subject = `${SUBJECT_PREFIX} ${day}`;
-  const heading = `ออเดอร์ Approve Date ${day} (${roundTime ? `${roundLabel} ${clock12(roundTime)}` : roundLabel})`;
+  const subject = `${SUBJECT_PREFIX} ${day} (${roundTime ? `${roundLabel} ${clock12(roundTime)}` : roundLabel})`;
+  const heading = `Order Approve Date ${day} (${roundTime ? `${roundLabel} ${clock12(roundTime)}` : roundLabel})`;
   const prefixes = summary.excludedPrefixes || [];
   const qtyPrefixes = summary.qtyExcludedPrefixes || [];
   const summaryRows = [
@@ -145,11 +207,12 @@ function buildEmail({ dateThai, roundLabel, roundTime, orders, summary }) {
     ];
 
   const html = reportMail([
-    `<table role="presentation" width="${TABLE_WIDTH}" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;table-layout:fixed;width:${TABLE_WIDTH}px;border:1px solid ${REPORT.BORDER};">`,
+    `<table role="presentation" width="${TABLE_WIDTH}" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;table-layout:fixed;width:${TABLE_WIDTH}px;border:1px solid ${REPORT.BORDER};${FONT}">`,
     `<colgroup>${COLS.map((w) => `<col width="${w}" />`).join('')}</colgroup>`,
-    titleBand(heading, 6),
+    bandRow(heading, 6),
     ...middle,
     '</table>',
+    ...bbcListHtml(orders),
   ]);
 
   const customerLines = groups.map((g) => `${g.code}  ${customerCells(g).filter(Boolean).map((c) => `${c.name} ${shown(c)}`).join(', ')}`);
@@ -160,6 +223,7 @@ function buildEmail({ dateThai, roundLabel, roundTime, orders, summary }) {
     '',
     'Customers',
     ...customerLines,
+    ...(sortedBbc(orders).length ? ['', 'BBC orders', ...sortedBbc(orders).map((o, i) => `${i + 1}  ${o.orderNo}  ${o.customer}  ${listAmount(o)}`)] : ['', NO_BBC_LINE]),
     '',
     FOOTER_TEXT,
   ]).join('\n');
@@ -203,14 +267,14 @@ async function readNewOrders({ dateThai, ledger, skipApprovers }) {
 /**
  * @param {{ jobConfig: object, allowedDomains: string[], dateThai: string, report?: Function, test?: boolean, dryRun?: boolean,
  *           overrides?: object, mode?: 'schedule'|'mail'|'save'|'both', round?: { time: string, index: number, count: number, times: string[] },
- *           ledgerPath?: string }} ctx
+ *           ledgerPath?: string, optionsPath?: string }} ctx
  *   round is given by the scheduler (one per slot). Without it (test route, manual button) the heading shows the time of the run.
  *   mode 'save' does nothing: this job has no database save. A real send (scheduled or manual, not a test mail or dry run) writes the ledger.
  *   test: the same mail, only to overrides.to (the test address).
  * @returns {Promise<{ status: 'ok'|'skipped'|'dry-run', message: string, email?: object, recipientLists: object, recipientResults?: object[], data?: object }>}
  *   Throws when the run failed and may be retried.
  */
-async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, test = false, dryRun = false, overrides = {}, mode = 'schedule', round, ledgerPath }) {
+async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, test = false, dryRun = false, overrides = {}, mode = 'schedule', round, ledgerPath, optionsPath }) {
   const recipientLists = recipientsFor({ jobConfig, overrides, test, allowedDomains });
   if (mode === 'save') return { status: 'skipped', message: 'This job has no database save', recipientLists };
   if (!round && mode === 'schedule' && !test && !dryRun) throw new Error('A scheduled run needs its round');
@@ -240,9 +304,9 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
     return { status: 'dry-run', message: `${summary.orders} order(s) (not sent)`, email, recipientLists, data };
   }
 
-  // The Excel file goes with a mail that has orders when attachExcel is on (off by default). A problem with the file must not stop the mail: it goes out without it and the message says so.
+  // The Excel file goes with a mail that has orders when the Excel switch is On (off until someone turns it on). A problem with the file must not stop the mail: it goes out without it and the message says so.
   let excelNote = '';
-  if (bbcOrders(orders).length && jobConfig && jobConfig.attachExcel === true) { // a mail with no BBC order has no file
+  if (bbcOrders(orders).length && isExcelOn(optionsPath)) { // a mail with no BBC order has no file
     try {
       email.attachments = [await excelFor({ orders, dateThai, roundTime: info.roundTime })];
     } catch (err) {

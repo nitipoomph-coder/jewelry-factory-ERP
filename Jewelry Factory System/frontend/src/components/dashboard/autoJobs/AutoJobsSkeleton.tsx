@@ -1,6 +1,6 @@
 /**
  * First-load skeleton: same footprint as the page now: the summary band, the Routines list on the left, and on the right the job header,
- * round line, facts, step row, recipient row, Run now panel and the history area.
+ * round line, facts, step row, recipient row, Run now panel, the Test Mail panel (address line, address field, one row per job) and the history area.
  */
 export function AutoJobsSkeleton() {
   return (
@@ -19,6 +19,7 @@ export function AutoJobsSkeleton() {
           <div className="app-skeleton" style={{ height: 20, width: 'min(420px, 80%)', borderRadius: 4 }} />
           <div className="app-skeleton" style={{ height: 32, width: 'min(320px, 70%)', borderRadius: 4 }} />
           <div className="app-skeleton" style={{ height: 292, borderRadius: 4 }} />
+          <div className="app-skeleton" style={{ height: 196, borderRadius: 4 }} />
           <div className="app-skeleton flex-1" style={{ minHeight: 160, borderRadius: 4 }} />
         </div>
       </div>

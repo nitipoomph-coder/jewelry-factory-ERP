@@ -14,6 +14,7 @@ const ledgerLib = require('../jobs/approveLedger');
 const { jobSlots } = require('../jobs/jobConfig');
 const { summarize, queueFromRows } = require('../services/approveOrdersService');
 const { buildEmail, clock12 } = require('../jobs/approveDateJob');
+const { readExcelSwitch, isExcelOn, writeExcelSwitch } = require('../jobs/approveMailOptions');
 const { senderWithName } = require('../services/mailService');
 const { createScheduler } = require('../jobs/scheduler');
 const { buildStatus } = require('../jobs/statusView');
@@ -56,15 +57,17 @@ async function main() {
     assert.strictEqual(s.leftOutOfQty, 1);
     assert.strictEqual(summarize(ORDERS, ['BBT'], []).qty, 360, 'without the BBP rule the 210 pieces count');
   });
-  await check('mail: subject, heading, Total row, one row per customer (largest $ first), customer codes only, no order numbers', () => {
+  await check('mail: subject with the round, heading, Total row (bold), one row per customer (largest $ first, not bold), customer codes only, only BBC order numbers', () => {
     const mail = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', orders: ORDERS, summary: summarize(ORDERS) });
-    assert.strictEqual(mail.subject, 'SSA_Daily Order Approve 10 December 2026');
-    assert(mail.html.includes('ออเดอร์ Approve Date 10 December 2026 (รอบเย็น)'));
+    assert.strictEqual(mail.subject, 'SSA_Daily Order Approve 10 December 2026 (รอบเย็น)', 'the round in brackets after the date, the same text as the heading (owner 2026-12-24)');
+    assert(mail.html.includes('Order Approve Date 10 December 2026 (รอบเย็น)'));
     assert(mail.html.includes('>Total<') && mail.html.includes('Silver Weight') && mail.html.includes('7,920.00'));
     assert(mail.html.includes('A003') && mail.html.includes('Quantity'), 'customer rows');
-    assert(!/BB[A-Z]\d{7}/.test(mail.html + mail.text), 'no order numbers in the mail (removed 2026-12-22)');
-    const codes = [...mail.html.matchAll(/font-size:16px;font-weight:bold;color:#1f3864;">([A-Z]\d{3})</g)].map((m) => m[1]);
+    assert(!/BB[ABD-Z]\d{7}/.test(mail.html + mail.text), 'only BBC order numbers are in the mail (the BBC list, 2026-12-24); BBQ, BBT and BBP never are');
+    const codes = [...mail.html.matchAll(/font-size:13px;font-weight:normal;color:#000000;">([A-Z]\d{3})</g)].map((m) => m[1]);
     assert.deepStrictEqual(codes, ['A003', 'N044', 'N080', 'Q037'], '$ customers first, then EUR-only, then nothing counted');
+    assert(!mail.html.includes('font-size:13px;font-weight:bold') && mail.html.includes('font-size:13px;font-weight:normal;color:#000000;">7,920.00<'), 'customer rows: code and numbers not bold (readers asked 2026-12-24)');
+    assert(mail.html.includes('font-size:16px;font-weight:bold;color:#1f3864;">Total<') && mail.html.includes('font-size:16px;font-weight:bold;color:#0b5cad;">7,920.00<'), 'the Total row stays bold: navy label, blue numbers');
     assert(!mail.html.includes('†') && !mail.html.includes('BBT2600002 *') && !/Left out|leave out|leaves out/.test(mail.html + mail.text), 'no marks after order numbers, no note about the left-out prefixes (removed 2026-12-22)');
     assert(mail.text.includes('A003  Total Order 1, Total Quantity 100, Total Amount $ 7,920.00, Total Silver Weight (g) 811.90'), 'customer line: currency sign before the number, silver (g) in the label, per customer');
     assert(!mail.text.includes('1,100.50'), 'a EUR amount is never converted');
@@ -74,14 +77,44 @@ async function main() {
     assert(!/<script|<style|<img/i.test(mail.html), 'table layout and inline styles only');
     const timed = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', roundTime: '18:00', orders: ORDERS, summary: summarize(ORDERS) });
     assert(timed.html.includes('(รอบเย็น 06:00 PM)'), 'round time in the heading, 12-hour clock');
+    assert.strictEqual(timed.subject, 'SSA_Daily Order Approve 10 December 2026 (รอบเย็น 06:00 PM)', 'round and time in the subject too (owner 2026-12-24), so Outlook keeps the two rounds apart');
     assert.strictEqual(clock12('12:00'), '12:00 PM', 'noon is PM');
     assert.strictEqual(clock12('00:30'), '12:30 AM');
     assert.strictEqual(clock12('13:10'), '01:10 PM');
     assert(!buildEmail({ dateThai: '2026-12-10', roundLabel: 'x', orders: [], summary: summarize([]) }).subject.includes('[TEST]'), 'no [TEST] mark (a test mail looks like the real one)');
   });
+  await check('mail: BBC order list under the table (No, Order No, Customer, Total Amt), BBC only, by order number, EUR with its own sign, none without a BBC order', () => {
+    const bbc = (no, customer, amountUsd, currency = 'USD', amountOrder = amountUsd) => ({ orderNo: no, customer, currency, qty: 1, amountOrder, amountUsd, silverG: 0 });
+    const orders = [bbc('BBC2619955', 'N055', 193.5), bbc('BBC2619953', 'N055', 5682.6), bbc('BBC2619954', 'N080', 1100.5, 'EUR', 1000), bbc('BBQ2600001', 'N080', 50), bbc('BBT2600002', 'Q037', 9)];
+    const mail = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', orders, summary: summarize(orders) });
+    const nos = [...mail.html.matchAll(/>(BB[A-Z]\d{7})</g)].map((m) => m[1]);
+    assert.deepStrictEqual(nos, ['BBC2619953', 'BBC2619954', 'BBC2619955'], 'BBC only, by order number');
+    assert(['No', 'Order No', 'Customer', 'Total Amt ( $ )'].every((t) => mail.html.includes(`>${t}</td>`)), 'the four headings');
+    assert(mail.html.includes('>5,682.60</td>') && mail.html.includes('>€ 1,000.00</td>') && !mail.html.includes('1,100.50'), 'USD amount; a EUR order keeps its euro amount, never converted');
+    assert(/>1<\/td><td[^>]*>BBC2619953</.test(mail.html) && /> 3<\/td>|>3<\/td><td[^>]*>BBC2619955</.test(mail.html), 'numbered from 1');
+    assert(mail.text.split('\n').includes('BBC orders') && mail.text.includes('1  BBC2619953  N055  5,682.60'), 'the plain text has the list too');
+    assert(mail.html.includes('border:1px solid #000000'), 'black grid');
+    assert(!(mail.html + mail.text).includes('No BBC orders'), 'a mail with BBC orders has no red No BBC line');
+    const none = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', orders: [bbc('BBQ2600001', 'N080', 50)], summary: summarize([bbc('BBQ2600001', 'N080', 50)]) });
+    assert(!none.html.includes('Order No') && !none.text.split('\n').includes('BBC orders'), 'no BBC order, no list (the red line instead: next check)');
+    const empty = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', orders: [], summary: summarize([]) });
+    assert(!empty.html.includes('Order No') && !(empty.html + empty.text).includes('No BBC orders'), 'the notice mail has no list and no red line');
+  });
+  await check('mail: orders but no BBC order = one bold red line "No BBC orders" under the table instead of the list (owner 2026-12-24); the table keeps every order', () => {
+    const o = (no, customer) => ({ orderNo: no, customer, currency: 'USD', qty: 9, amountOrder: 10, amountUsd: 10, silverG: 0 });
+    const orders = [o('BBQ2600001', 'N047'), o('BBT2600002', 'Q037')];
+    const mail = buildEmail({ dateThai: '2026-12-24', roundLabel: 'รอบเช้า', roundTime: '12:30', orders, summary: summarize(orders) });
+    assert(mail.html.includes('font-weight:bold;color:#c00000;text-align:left;">No BBC orders</td>'), 'bold, red (REPORT.ALERT), left aligned');
+    assert.strictEqual(mail.html.split('No BBC orders').length, 2, 'one line');
+    assert(mail.html.indexOf('No BBC orders') > Math.max(mail.html.indexOf('>N047<'), mail.html.indexOf('>Q037<')), 'under the customer rows');
+    assert(mail.html.includes('>Total<') && mail.html.includes('>N047<') && mail.html.includes('>Q037<'), 'the table still holds every order (BBQ, BBT)');
+    assert(!mail.html.includes('Order No') && !mail.html.includes('Total Amt'), 'no list table');
+    const lines = mail.text.split('\n');
+    assert(lines.includes('No BBC orders') && !lines.includes('BBC orders'), 'the plain text has the line instead of the list');
+  });
   await check('mail: no orders = heading + one big red line, no zero strip, Outlook-safe table', () => {
     const e = buildEmail({ dateThai: '2026-12-22', roundLabel: 'รอบเช้า', roundTime: '12:20', orders: [], summary: summarize([]) });
-    assert(e.html.includes('ออเดอร์ Approve Date 22 December 2026 (รอบเช้า 12:20 PM)'));
+    assert(e.html.includes('Order Approve Date 22 December 2026 (รอบเช้า 12:20 PM)'));
     assert(e.html.includes('font-size:32px;font-weight:bold') && e.html.includes('No orders received'));
     assert(e.html.includes('ไม่มีออเดอร์เข้า') && !e.html.includes('ตรวจรอบ'), 'Thai line under the English one, no grey explanation');
     assert(!e.html.includes('Silver Weight') && !e.html.includes('>Total<') && !/<script|<style|<img/i.test(e.html));
@@ -110,7 +143,7 @@ async function main() {
       o('BBC2600007', 'C001', 'USD', 0), o('BBC2600008', 'B001', 'USD', 4000),
     ];
     const mail = buildEmail({ dateThai: '2026-12-10', roundLabel: 'รอบเย็น', orders: list, summary: summarize(list) });
-    const codes = [...mail.html.matchAll(/font-size:16px;font-weight:bold;color:#1f3864;">([A-Z]\d{3})</g)].map((m) => m[1]);
+    const codes = [...mail.html.matchAll(/font-size:13px;font-weight:normal;color:#000000;">([A-Z]\d{3})</g)].map((m) => m[1]);
     assert.deepStrictEqual(codes, ['Z001', 'B001', 'M001', 'C001', 'E002', 'E003', 'A009'], codes.join(','));
   });
   await check('selection: Sales Assistant and ADMINISTRATOR orders are left out, one row per order number, sorted', () => {
@@ -173,7 +206,8 @@ async function main() {
     delete require.cache[jobPath];
     try {
       const job = require('../jobs/approveDateJob');
-      const ctx = { jobConfig: { to: ['a@clljewelry.com'] }, allowedDomains: ['@clljewelry.com'], dateThai: '2026-12-18', ledgerPath };
+      const optionsPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'approve-options-')), 'options.json'); // no file: the Excel switch is off
+      const ctx = { jobConfig: { to: ['a@clljewelry.com'] }, allowedDomains: ['@clljewelry.com'], dateThai: '2026-12-18', ledgerPath, optionsPath };
       const round1 = { time: '12:10', index: 0, count: 2, times: ['12:10', '18:10'] };
       const round2 = { time: '18:10', index: 1, count: 2, times: ['12:10', '18:10'] };
 
@@ -183,7 +217,7 @@ async function main() {
       assert.deepStrictEqual(tested.recipientLists, { to: ['tester@clljewelry.com'], cc: [], bcc: [] }, 'a test mail goes only to the test address');
       assert.strictEqual(sent.length, 1, 'the test mail went out');
       assert(!fs.existsSync(ledgerPath), 'a test mail writes no ledger');
-      assert.strictEqual(attached[0].length, 0, 'attachExcel is off by default: no file on the mail');
+      assert.strictEqual(attached[0].length, 0, 'the Excel switch is off by default: no file on the mail');
 
       const noon = await job.run({ ...ctx, round: round1 });
       assert.strictEqual(noon.status, 'ok');
@@ -279,10 +313,15 @@ async function main() {
       await assert.rejects(() => job.excel(), (err) => err.noOrders === true, 'nothing waiting: no file (the route answers 404)');
       visible = [{ orderNo: 'BBC1', customer: 'A003', currency: 'USD', qty: 10, amountOrder: 100, amountUsd: 100, silverG: 1 }];
       const file = await job.excel();
-      // attachExcel on: a mail with orders carries the file (a test mail writes no ledger); off (the default) it does not
-      const onCfg = { jobConfig: { to: ['a@clljewelry.com'], attachExcel: true }, allowedDomains: ['@clljewelry.com'], dateThai: '2026-12-18', test: true, overrides: { to: 'tester@clljewelry.com' } };
+      // Excel switch On: a mail with orders carries the file (a test mail writes no ledger); Off (the default) it does not
+      const optionsPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'approve-options-xl-')), 'options.json');
+      const onCfg = { jobConfig: { to: ['a@clljewelry.com'] }, allowedDomains: ['@clljewelry.com'], dateThai: '2026-12-18', test: true, overrides: { to: 'tester@clljewelry.com' }, optionsPath };
       await job.run(onCfg);
-      assert.strictEqual(sent[0].attachments.length, 1, 'attachExcel true: the file is on the mail');
+      assert(!sent[0].attachments, 'switch Off (no file saved): no file on the mail');
+      sent.length = 0;
+      writeExcelSwitch(true, 'tester', optionsPath);
+      await job.run(onCfg);
+      assert.strictEqual(sent[0].attachments.length, 1, 'switch On: the file is on the mail, no restart needed');
       assert(/^Order_Approve_2026-12-18_(12|18)\.xlsx$/.test(sent[0].attachments[0].filename), sent[0].attachments[0].filename); // a test mail has no round: the time of the run decides
       assert(Buffer.isBuffer(sent[0].attachments[0].content) && sent[0].attachments[0].content.length > 1000);
       sent.length = 0;
@@ -301,7 +340,7 @@ async function main() {
       require.cache[excelPath].exports = { ...require.cache[excelPath].exports, buildExcel: async () => { throw new Error('boom'); } };
       delete require.cache[jobPath];
       job = require('../jobs/approveDateJob');
-      const ctx = { jobConfig: { to: ['a@clljewelry.com'], attachExcel: true }, allowedDomains: ['@clljewelry.com'], dateThai: '2026-12-18', ledgerPath, round: { time: '12:30', index: 0, count: 2, times: ['12:30', '18:30'] } };
+      const ctx = { jobConfig: { to: ['a@clljewelry.com'] }, allowedDomains: ['@clljewelry.com'], dateThai: '2026-12-18', ledgerPath, optionsPath, round: { time: '12:30', index: 0, count: 2, times: ['12:30', '18:30'] } };
       const result = await job.run(ctx);
       assert.strictEqual(result.status, 'ok');
       assert(result.message.includes('Excel file not attached'));
@@ -314,6 +353,19 @@ async function main() {
       delete require.cache[excelPath];
       delete require.cache[jobPath];
     }
+  });
+  await check('excel switch: off when nothing is saved or the file is damaged, saved choice is kept, written without a database', () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'approve-switch-')), 'options.json');
+    assert.deepStrictEqual(readExcelSwitch(file), { enabled: false, changedAt: null, changedBy: null }, 'no file: off');
+    fs.writeFileSync(file, '{ not json');
+    assert.strictEqual(isExcelOn(file), false, 'damaged file: off, never an error');
+    fs.writeFileSync(file, JSON.stringify({ attachExcel: 'yes' }));
+    assert.strictEqual(isExcelOn(file), false, 'not a true/false value: off');
+    const saved = writeExcelSwitch(true, 'admin', file, new Date('2026-12-24T03:00:00Z'));
+    assert.deepStrictEqual(saved, { enabled: true, changedAt: '2026-12-24T03:00:00.000Z', changedBy: 'admin' });
+    assert.deepStrictEqual(readExcelSwitch(file), saved, 'the saved choice is read back');
+    assert.strictEqual(writeExcelSwitch(false, 'admin', file).enabled, false);
+    assert.strictEqual(isExcelOn(file), false);
   });
   await check('sender name: a job can show its own name, the address stays MAIL_FROM', () => {
     const from = 'CLL Silver Rate <hello@clljewelry.com>';

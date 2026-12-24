@@ -3,6 +3,7 @@ import { Mail } from 'lucide-react';
 import { ErpSegmentedControl } from '../../ui/ErpButtons';
 import type { ApprovePeek, AutoJobRoundView, AutoJobRunAction, AutoJobView, MailPreview } from '../../../types/autoJobs';
 import { TODAY_STATUS_META, fmtCountdown, fmtMoney, fmtStamp, fmtThaiDateTime, fmtWhole, roundName } from './autoJobFormat';
+import { ApproveDateExcelSwitch } from './ApproveDateExcelSwitch';
 import { ApproveDateManualRun } from './ApproveDateManualRun';
 import { JobRecipients } from './JobRecipients';
 import { PipelineSteps } from './PipelineSteps';
@@ -77,7 +78,7 @@ function focusRound(rounds: AutoJobRoundView[]): AutoJobRoundView {
     ?? rounds[rounds.length - 1];
 }
 
-/** Approve Date job: the status of one round at a time (the one that matters now, the other is one click away), the recipients, and the Run now panel. */
+/** Approve Date job: the status of one round at a time (the one that matters now, the other is one click away), the recipients, the Excel file switch and the Run now panel. */
 export function ApproveDateCard({ job, now, manual }: ApproveDateCardProps) {
   // Show the mail server answers of the latest round that sent; before any round sent, the round that matters now
   const sent = [...job.rounds].reverse().find(r => r.recipients.some(rc => rc.result !== 'not_sent'));
@@ -110,6 +111,9 @@ export function ApproveDateCard({ job, now, manual }: ApproveDateCardProps) {
       </div>
 
       <JobRecipients recipients={recipients} />
+
+      {/* Live page only (the sample preview has no backend to save to) */}
+      {manual && <ApproveDateExcelSwitch />}
 
       {manual && (
         <div className="border-t border-[var(--color-border-light)] pt-3 mt-1">

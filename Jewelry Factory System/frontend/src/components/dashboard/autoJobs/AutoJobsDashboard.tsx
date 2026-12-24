@@ -16,6 +16,7 @@ import { AutoJobsMascotBand } from './AutoJobsMascotBand';
 import { AutoJobsSkeleton } from './AutoJobsSkeleton';
 import { OldPendingCard } from './OldPendingCard';
 import { SalesTargetCard } from './SalesTargetCard';
+import { TestMailPanel } from './TestMailPanel';
 
 type Source = 'live' | 'preview';
 const SOURCE_OPTIONS: { value: Source; label: string }[] = [
@@ -200,6 +201,7 @@ export function AutoJobsDashboard() {
                           ? <AutoJobCard key={selectedJob.id} job={selectedJob} now={now} manual={source === 'live' && selectedJob.id === 'silverRate' ? manual.silver : undefined} />
                           : <p className="m-0 text-[var(--color-text-tertiary)]">No jobs are set up. Add them in backend/config/autoJobs.json.</p>}
                 </div>
+                {source === 'live' && <TestMailPanel jobs={status.jobs} />}
                 <AutoJobHistoryTable rows={status.history} jobLabels={jobLabels} />
               </div>
             </div>

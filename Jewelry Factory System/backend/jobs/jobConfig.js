@@ -3,8 +3,9 @@
  *
  * File: backend/config/autoJobs.json (real recipients, not in git) - copy from autoJobs.example.json.
  * Data boundary: no database access. Only company addresses (allowedDomains) are accepted.
- * Test mails: go ONLY to the test address (top-level "testTo" in the config, or --to= of a test script), never to the
- * job's real to / cc / bcc, and look exactly like the real mail (no "[TEST]" in the subject; decided 2026-12-22). See recipientsFor.
+ * Test mails: go ONLY to the test address (a test script's --to=, else the address set on the Auto Jobs page, else top-level "testTo"
+ * in the config; see testOverrides), never to the job's real to / cc / bcc, and look exactly like the real mail (no "[TEST]" in the
+ * subject; decided 2026-12-22). See recipientsFor.
  */
 const fs = require('fs');
 const path = require('path');
@@ -103,16 +104,25 @@ function recipientsFor({ jobConfig, overrides, test = false, allowedDomains }) {
   if (test) {
     const to = overrides && overrides.to;
     if (!toAddressList(to).length) {
-      throw new Error('A test mail needs a test address: set "testTo" in config/autoJobs.json or pass --to=name@clljewelry.com (a test never goes to the real recipients)');
+      throw new Error('A test mail needs a test address: set it on the Auto Jobs page, or "testTo" in config/autoJobs.json, or pass --to=name@clljewelry.com (a test never goes to the real recipients)');
     }
     return resolveRecipients({ to }, allowedDomains);
   }
   return resolveRecipients({ ...(jobConfig || {}), ...(overrides || {}) }, allowedDomains);
 }
 
-/** Overrides for a test mail: the address given (script --to=) or else the config's "testTo". */
-function testOverrides(config, to) {
-  return { to: to !== undefined && to !== '' ? to : config && config.testTo };
+/**
+ * Overrides for a test mail. The test address, the first one found wins: the address given (a script's --to=), then the one set on the
+ * Auto Jobs page (data/auto-jobs-test-to.json, jobs/testMailOptions.js), then the config's "testTo".
+ * @param {object|null} config  the loaded config (may be null when it cannot be read)
+ * @param {string} [to]  a script's --to=
+ * @param {string} [testToPath]  the page setting's file (checks only; default data/auto-jobs-test-to.json)
+ */
+function testOverrides(config, to, testToPath) {
+  if (to !== undefined && to !== null && to !== '') return { to };
+  const { readTestAddress } = require('./testMailOptions'); // required here, not at the top: testMailOptions requires this file
+  const page = readTestAddress(testToPath).address;
+  return { to: page || (config && config.testTo) };
 }
 
 /**
@@ -131,4 +141,4 @@ function jobSlots(id, jobCfg) {
   return [{ key: id, time: jobCfg.time, index: 0, count: 1, times: [jobCfg.time], multi: false }];
 }
 
-module.exports = { loadConfig, readJobConfig, noRecipients, retrySettings, resolveRecipients, recipientsFor, testOverrides, readPriceTime, jobSlots, CONFIG_PATH };
+module.exports = { loadConfig, readJobConfig, noRecipients, retrySettings, resolveRecipients, recipientsFor, testOverrides, readPriceTime, jobSlots, CONFIG_PATH, ADDRESS_PATTERN };

@@ -23,6 +23,9 @@ const REPORT = {
   HEADER_ROW_BG: '#eef1f6', // column heading row, lighter than the Total row
   TOTAL_ROW_BG: '#d3e0f2', // the Total row
   NUMBER: '#0b5cad', // numbers: a clear blue that stands out from the dark grey labels
+  ROW_TEXT: '#000000', // customer rows of the Approve Date table (code, numbers, currency signs): black, small (reader asked 2026-12-24)
+  LIST_GRID: '#000000', // frame and lines of the BBC order list under the Approve Date table: black, like the table the reader sent
+  LIST_HEAD_BG: '#ddebf7', // heading row of that list: light blue
   ALERT: '#c00000', // "no new orders" line and negative balances: red like the legacy mails
   // Old Pending status cell (legacy form: green from 85 %, orange from 50 %, otherwise red), dark enough for white text
   STATUS_GOOD: '#4d7c0f',

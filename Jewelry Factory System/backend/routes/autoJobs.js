@@ -8,11 +8,16 @@
  *               GET  /api/admin/auto-jobs/:id/excel
  *               GET  /api/admin/auto-jobs/silverRate/baht-table
  *               POST /api/admin/auto-jobs/silverRate/baht-table  body { enabled: true | false }
+ *               GET  /api/admin/auto-jobs/approveDate/excel-switch
+ *               POST /api/admin/auto-jobs/approveDate/excel-switch  body { enabled: true | false }
+ *               GET  /api/admin/auto-jobs/test-address
+ *               POST /api/admin/auto-jobs/test-address  body { address: 'name@clljewelry.com' | '' }
  * Page/Menu:    Security & Audit > Auto Jobs (menu id `admin-auto-jobs`) — admin only
  * Description:  Status of the Auto Jobs (silver rate mail, approve date mail, sales target mail, old pending orders mail): today's state per round, step progress, mail server
  *               answers per address and the run history, read from data/auto-jobs-state.json and
- *               config/autoJobs.json. The test endpoint sends ONE test mail of a job: the same mail as the real one, ONLY to the
- *               test address ("testTo" in config/autoJobs.json), never to the job's recipients (at most once a minute per job).
+ *               config/autoJobs.json. The test endpoint sends ONE test mail of a job (Old Pending: one per sales group with orders): the same
+ *               mail as the real one, ONLY to the test address, never to the job's recipients (at most once a minute per job). The test address
+ *               is the one set on the page (test-address endpoints), else "testTo" in config/autoJobs.json (jobs/jobConfig.js, testOverrides).
  *               The run endpoint is the manual button: it really sends and/or saves now (silver rate: the latest Kitco price, see
  *               jobs/silverRateJob.js, mode), at most once every 20 seconds per job; the save needs jobs.<id>.dbWrite.enabled and an allowed DB_HOST.
  *               For the silver rate job the press shares one lock with the scheduled round (409 while the round is working) and, when it really
@@ -29,6 +34,12 @@
  *               The baht-table endpoints are the On/Off switch of the THB per kilo table in the silver mail: the choice is saved in
  *               data/silver-mail-options.json (this machine only, see jobs/silverMailOptions.js; no file = on). Every silver mail from then on
  *               follows it (08:00, Run now, test mail, Preview); the database save does not read it.
+ *               The excel-switch endpoints are the On/Off switch of the Excel file on the Approve Date mail: the choice is saved in
+ *               data/approve-date-options.json (this machine only, see jobs/approveMailOptions.js; no file = off). Every Approve Date mail from then on
+ *               follows it (scheduled rounds, Run now, test mail); the Download Excel button and the ledger do not read it.
+ *               The test-address endpoints read and set the test address: exactly one company address (allowedDomains), saved in
+ *               data/auto-jobs-test-to.json (this machine only, see jobs/testMailOptions.js); an empty address clears it (the config's "testTo"
+ *               is used again). GET also returns the config's "testTo" and the address a test uses now (effective) and where it comes from.
  * Data boundary: the approve date job only SELECTs (OrdRecHD / OrdRecDT), the sales target job only SELECTs one view (VW_Web_SalesAllOrdersHD)
  *               and the old pending job only SELECTs OrdHD / OrdDT. The only database write is the controlled silver rate save (CLAUDE.md exception 4, ITSP and CLLDBS only), reached only
  *               through the run endpoint (admin) or the scheduler. Nothing secret is returned (no SMTP settings).
@@ -40,6 +51,8 @@ const jobs = require('../jobs/registry');
 const { readState, isStarted, runManual } = require('../jobs/scheduler');
 const { isSchedulerEnabled, writeSwitch } = require('../jobs/schedulerSwitch');
 const { readBahtTableSwitch, writeBahtTableSwitch } = require('../jobs/silverMailOptions');
+const { readExcelSwitch, writeExcelSwitch } = require('../jobs/approveMailOptions');
+const { readTestAddress, writeTestAddress } = require('../jobs/testMailOptions');
 const { buildStatus } = require('../jobs/statusView');
 const { todayThai } = require('../jobs/thaiTime');
 const { XLSX_TYPE } = require('../jobs/excelFormat');
@@ -115,7 +128,77 @@ router.post('/silverRate/baht-table', (req, res) => {
   }
 });
 
-// Test mail: the same mail as the real run, only to the test address ("testTo" in the config); no state, history, ledger or database row is written
+// Excel file On/Off switch of the Approve Date mail (saved on this machine, no database); the next Approve Date mail follows it
+router.get('/approveDate/excel-switch', (req, res) => {
+  try {
+    res.json({ ok: true, data: readExcelSwitch() });
+  } catch (err) {
+    console.error('❌ [AUTO JOBS] excel switch read:', err.message);
+    res.status(500).json({ ok: false, error: 'Failed to read the Excel switch' });
+  }
+});
+
+router.post('/approveDate/excel-switch', (req, res) => {
+  try {
+    const enabled = req.body && req.body.enabled;
+    if (typeof enabled !== 'boolean') return res.status(400).json({ ok: false, error: 'enabled must be true or false' });
+    const by = req.user && req.user.username ? req.user.username : 'admin';
+    const saved = writeExcelSwitch(enabled, by);
+    console.log(`⏰ [AUTO JOBS] approve date mail Excel file switched ${enabled ? 'on' : 'off'} by ${by}`);
+    res.json({ ok: true, data: saved });
+  } catch (err) {
+    console.error('❌ [AUTO JOBS] excel switch:', err.message);
+    res.status(500).json({ ok: false, error: 'Failed to save the Excel switch' });
+  }
+});
+
+// Test address (saved on this machine, no database): the page setting, the config's "testTo", and the one a test uses now
+function testAddressView(config) {
+  const page = readTestAddress();
+  const configTo = config && typeof config.testTo === 'string' && config.testTo.trim() ? config.testTo.trim() : null;
+  const effective = testOverrides(config).to || null;
+  return { ...page, configTo, effective, source: page.address ? 'page' : effective ? 'config' : null };
+}
+
+const readConfigOrNull = () => {
+  try {
+    return loadConfig();
+  } catch {
+    return null; // a config problem is shown by the status; the page setting still works
+  }
+};
+
+router.get('/test-address', (req, res) => {
+  try {
+    res.json({ ok: true, data: testAddressView(readConfigOrNull()) });
+  } catch (err) {
+    console.error('❌ [AUTO JOBS] test address read:', err.message);
+    res.status(500).json({ ok: false, error: 'Failed to read the test address' });
+  }
+});
+
+router.post('/test-address', (req, res) => {
+  try {
+    const address = req.body ? req.body.address : undefined;
+    if (address !== null && typeof address !== 'string') return res.status(400).json({ ok: false, error: 'address must be text (empty to clear it)' });
+    let config;
+    try {
+      config = loadConfig();
+    } catch (err) {
+      return res.status(400).json({ ok: false, error: `Fix config/autoJobs.json first: ${err.message}` });
+    }
+    const by = req.user && req.user.username ? req.user.username : 'admin';
+    const saved = writeTestAddress(address, by, config.allowedDomains);
+    console.log(`📨 [AUTO JOBS] test address ${saved.address ? `set to ${saved.address}` : 'cleared (config testTo is used)'} by ${by}`);
+    res.json({ ok: true, data: testAddressView(config) });
+  } catch (err) {
+    if (err.badAddress === true) return res.status(400).json({ ok: false, error: err.message });
+    console.error('❌ [AUTO JOBS] test address:', err.message);
+    res.status(500).json({ ok: false, error: 'Failed to save the test address' });
+  }
+});
+
+// Test mail: the same mail as the real run, only to the test address (page setting, else "testTo" in the config); no state, history, ledger or database row is written
 router.post('/:id/test', async (req, res) => {
   const { id } = req.params;
   try {
@@ -131,7 +214,7 @@ router.post('/:id/test', async (req, res) => {
     const jobConfig = config.jobs[id];
     if (!jobConfig) return res.status(404).json({ ok: false, error: 'This job is not in config/autoJobs.json' });
     const overrides = testOverrides(config);
-    if (!overrides.to) return res.status(400).json({ ok: false, error: 'Set "testTo" in config/autoJobs.json first: a test mail goes only to that address' });
+    if (!overrides.to) return res.status(400).json({ ok: false, error: 'Set the test address on this page (or "testTo" in config/autoJobs.json) first: a test mail goes only to that address' });
 
     testing.add(id);
     lastTest.set(id, Date.now());
