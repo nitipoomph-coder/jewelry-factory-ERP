@@ -84,7 +84,7 @@ gemstone-lifecycle-management/
     │       │   │   │   └── ProductionDashboardSkeleton.tsx # Loading skeleton
     │       │   │   ├── materialReadiness/       # Material Readiness (Board, Timeline, Table, line drawer, standard packaging list, Parts tab with packaging stock, skeleton, photo, format helpers)
     │       │   │   ├── subcontractAging/        # Subcontract Aging Report (age cells, Lines and Vendors tables, skeleton, format helpers; config/agingBuckets.ts, types/subcontract.ts)
-    │       │   │   ├── autoJobs/                # Auto Jobs status page (live from the API; sample states only with ?preview=1): AutoJobsDashboard, AutoJobCard (silver), ApproveDateCard (one row per round + Run now), ApproveDateManualRun, SalesTargetCard (Friday sales-target job + Run now), SalesTargetManualRun, JobRecipients, AutoJobRoutineList, MailPreviewDialog (left list of routines), AutoJobsMascotBand (one flat row: Clawd + one-sentence status + Scheduler switch), SchedulerSwitch (On/Off switch with confirm: the Scheduler, also the silver Baht table switch), SilverBahtTableSwitch (Baht table On/Off of the silver mail, on the silver card; services/silverMailOptionsAPI.ts), ClawdMascot / clawdPoses (pixel mascot, 8 poses), mascotSpeech (status to pose and sentence), PipelineSteps (one-row animated step line), SilverRateManualRun (Run now buttons, locked unless a round has trouble (silverManualLock.ts) or Unlock is pressed, + Kitco/database check), AutoJobHistoryTable, AutoJobsSkeleton, autoJobFormat, autoJobs.css; config/autoJobPreview.ts, types/autoJobs.ts, services/autoJobsAPI.ts
+    │       │   │   ├── autoJobs/                # Auto Jobs status page (live from the API; sample states only with ?preview=1): AutoJobsDashboard, AutoJobCard (silver), ApproveDateCard (one row per round + Run now), ApproveDateManualRun, SalesTargetCard (Friday sales-target job + Run now), SalesTargetManualRun, OldPendingCard (Friday old pending orders job + Run now), OldPendingManualRun (one row per sales name: orders, group, Excel file, recipients), JobRecipients, AutoJobRoutineList, MailPreviewDialog (left list of routines), AutoJobsMascotBand (one flat row: Clawd + one-sentence status + Scheduler switch), SchedulerSwitch (On/Off switch with confirm: the Scheduler, also the silver Baht table switch), SilverBahtTableSwitch (Baht table On/Off of the silver mail, on the silver card; services/silverMailOptionsAPI.ts), ClawdMascot / clawdPoses (pixel mascot, 8 poses), mascotSpeech (status to pose and sentence), PipelineSteps (one-row animated step line), SilverRateManualRun (Run now buttons, locked unless a round has trouble (silverManualLock.ts) or Unlock is pressed, + Kitco/database check), AutoJobHistoryTable, AutoJobsSkeleton, autoJobFormat, autoJobs.css; config/autoJobPreview.ts, types/autoJobs.ts, services/autoJobsAPI.ts
     │       │   │   ├── productionForecast/
     │       │   │   │   ├── ProductionForecastChart.tsx  # ComposedChart for forecast
     │       │   │   │   ├── ProductionForecastDashboard.tsx # Dashboard wrapper
@@ -261,6 +261,7 @@ gemstone-lifecycle-management/
         │   ├── chartImage.js          # Line chart → SVG → PNG (@resvg/resvg-js) for mail images
         │   ├── approveOrdersService.js # SELECT-only read of the orders Sales approved (OrdRecHD, silver from OrdRecDT) + summary totals for the Approve Date mail
         │   ├── salesTargetService.js  # SELECT-only month-to-date sales from VW_Web_SalesAllOrdersHD + target lookup + the four figures for the Sales Target mail
+        │   ├── oldPendingService.js   # SELECT-only read of the open BBC/BBQ orders in the age window (OrdHD, OrdDT) + assignToGroups (a group with "sales": "*" takes every name no other group lists)
         │   ├── bankRateService.js     # Bangkok Bank USD Buying TT from the AllRatesToday API (silver rate Curr_Usd when dbWrite.ttFromBankApi is on, and the exchange rate row of the silver mail's baht table; ALLRATES_API_KEY)
         │   └── silverRateDbService.js # Silver rate save: INSERT Info_UpMatCurr + UPDATE Mat_CllRange in one transaction (ITSP and CLLDBS only, off by default, CLAUDE.md exception 4)
         │
@@ -283,6 +284,7 @@ gemstone-lifecycle-management/
         │   ├── excelFormat.js         # Helpers for jobs that attach an Excel file (exceljs colours, file name from the subject, attachment object)
         │   ├── approveLedger.js       # Ledger file of the orders the Approve Date mail already carried (data/approve-date-ledger.json) and the order picking
         │   ├── salesTargetJob.js      # Sales Target mail, Fridays 18:00 (jobs.salesTarget): Target, Achieved month to date, Amount to achieve, % to Target (USD, SELECT only), Preview and Run now
+        │   ├── oldPendingJob.js       # Old Pending Orders mail, Fridays 08:00 (jobs.oldPending, off by default): one mail per group, totals per customer code per sales name, one Excel file per sales name (Old_pending_<sales>_<d>_<Mon>_<yyyy>.xlsx, exceljs); data/old-pending-sent.json = groups already mailed today
         │   └── silverRateJob.js       # Silver rate mail 08:00 (Kitco → email; weekends skipped; declares its steps and reports progress; mail + baht table (THB/KG from the Bangkok Bank rate) + three London Fix charts (1 Week / this month / 1 Year, SELECT only), never writes to a DB)
         │
         ├── utils/
@@ -295,6 +297,7 @@ gemstone-lifecycle-management/
         │   ├── test-top-gallery.js    # Read-only check of the Top Item Gallery source: handler totals vs VW_Web_SalesAllOrders, and with all four excludes vs the old VW_Web_SalesDashboard; exit 1 on failure
         │   ├── test-run-days.js       # Checks of the shared run-days helper (weekday, next run day, label, bad values, status view); no DB, no mail
         │   ├── test-sales-target.js   # Checks of the Sales Target job with stubbed mail and database (no mail, no DB write); --db reads the real month to date (SELECT only)
+        │   ├── test-old-pending.js    # Checks of the Old Pending Orders job (settings, groups and "*", mail, Excel files, sent file, peek) with stubbed mail and database; no mail, no DB write
         │   ├── test-manual-run.js     # Checks of the Run now buttons with the scheduler: shared lock, a press that really worked ends the round, real steps and history (fake jobs, temp state file; no mail, no DB)
         │   ├── test-mail-colours.js   # Check: no hard-coded mail colour outside jobs/mailTheme.js
         │   ├── test-silver-rounds.js   # Checks of the silver 08:00 / 09:00 rounds: price hour per round, the 09:00 round adds one row and never a second on a retry (stubs, no network, no DB, no mail)
@@ -338,6 +341,7 @@ gemstone-lifecycle-management/
 | cors       | 2.x    | Cross-Origin Resource Sharing    |
 | nodemon    | 3.x    | Dev Auto-Restart (devDependency) |
 | nodemailer | 10.x   | Outgoing email (Auto Jobs)       |
+| exceljs    | 4.x    | Excel attachments of Auto Jobs mails |
 
 ### Database
 

@@ -9,7 +9,7 @@
  *               GET  /api/admin/auto-jobs/silverRate/baht-table
  *               POST /api/admin/auto-jobs/silverRate/baht-table  body { enabled: true | false }
  * Page/Menu:    Security & Audit > Auto Jobs (menu id `admin-auto-jobs`) — admin only
- * Description:  Status of the Auto Jobs (silver rate mail, approve date mail, sales target mail): today's state per round, step progress, mail server
+ * Description:  Status of the Auto Jobs (silver rate mail, approve date mail, sales target mail, old pending orders mail): today's state per round, step progress, mail server
  *               answers per address and the run history, read from data/auto-jobs-state.json and
  *               config/autoJobs.json. The test endpoint sends ONE test mail of a job: the same mail as the real one, ONLY to the
  *               test address ("testTo" in config/autoJobs.json), never to the job's recipients (at most once a minute per job).
@@ -19,7 +19,8 @@
  *               did its work after the round time, ends today's round so the schedule does not send or save again; every press that worked
  *               adds one line to the history (jobs/scheduler.js, runManual).
  *               The peek endpoint returns what the Run now panel shows, SELECT only: the current Kitco bar and today's database rows
- *               (silver rate), the orders the next mail would hold (approve date), or the month to date against the target (sales target).
+ *               (silver rate), the orders the next mail would hold (approve date), the month to date against the target (sales target), or
+ *               the sales names with old pending orders, their group and Excel file name and the mails a send would make (old pending).
  *               The preview endpoint returns the mail as it would be sent now (subject + HTML, silver charts embedded); it sends and saves nothing.
  *               The excel endpoint (approve date only) downloads the Excel file of the orders the next mail would hold, the same file the mail carries
  *               (jobs/approveExcel.js); 404 when nothing is waiting. Read only: nothing is sent or saved.
@@ -28,7 +29,8 @@
  *               The baht-table endpoints are the On/Off switch of the THB per kilo table in the silver mail: the choice is saved in
  *               data/silver-mail-options.json (this machine only, see jobs/silverMailOptions.js; no file = on). Every silver mail from then on
  *               follows it (08:00, Run now, test mail, Preview); the database save does not read it.
- * Data boundary: the approve date job only SELECTs (OrdRecHD / OrdRecDT) and the sales target job only SELECTs one view (VW_Web_SalesAllOrdersHD). The only database write is the controlled silver rate save (CLAUDE.md exception 4, ITSP and CLLDBS only), reached only
+ * Data boundary: the approve date job only SELECTs (OrdRecHD / OrdRecDT), the sales target job only SELECTs one view (VW_Web_SalesAllOrdersHD)
+ *               and the old pending job only SELECTs OrdHD / OrdDT. The only database write is the controlled silver rate save (CLAUDE.md exception 4, ITSP and CLLDBS only), reached only
  *               through the run endpoint (admin) or the scheduler. Nothing secret is returned (no SMTP settings).
  */
 const express = require('express');

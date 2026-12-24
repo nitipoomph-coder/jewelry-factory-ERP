@@ -9,6 +9,7 @@ Security & Audit > Auto Jobs (`/admin/auto-jobs`, admin only). Runs inside the b
 | `silverRate` | Live. 08:00 Thai time, Kitco Silver price mail with a THB/KG table and 3 charts; optional rate save to the database (off by default, ITSP and CLLDBS only) | [auto-jobs-silver-rate.md](auto-jobs-silver-rate.md) |
 | `approveDate` | Built, off until its block is added to `config/autoJobs.json`. Two rounds a day (about 12:30 / 18:30), every order Sales approved that no mail carried yet (ledger file), SELECT only | [auto-jobs-approve-date.md](auto-jobs-approve-date.md) |
 | `salesTarget` | Built, off until its block is added to `config/autoJobs.json`. Friday 18:00 mail: Target, Achieved (month to date), Amount to achieve, % to Target, USD only; SELECT only on `VW_Web_SalesAllOrdersHD` | [auto-jobs-sales-target.md](auto-jobs-sales-target.md) |
+| `oldPending` | Built and registered, off until `enabled` is `true` in its block (`runDays: [5]`). Friday 08:00 mail of the open BBC/BBQ orders 6 months old and older (no upper limit): one mail per group (`"sales": "*"` = every sales name in one mail), totals per customer code per sales name, one Excel file per sales name; SELECT only on `OrdHD` / `OrdDT` | [auto-jobs-old-pending.md](auto-jobs-old-pending.md) |
 
 Database use: SELECT only, except the silver rate save (INSERT + UPDATE), a controlled exception that is **off by default and allowed on the ITSP test server and the CLLDBS production server only** (see `CLAUDE.md` and the silver doc).
 
@@ -113,7 +114,7 @@ module.exports = { id, label, steps, runDays: [5], run };   // Fridays only
 - A job without `runDays` works every day. A bad `runDays` (not a list of numbers 0-6) stops the backend at start-up with a clear message, so a typo cannot make a silent job.
 - The job should still keep a guard inside `run()` for a scheduled call on a wrong day (as `salesTargetJob.js` does). Run now and the test mail work on any day.
 - Needs no frontend change: the page already knows the status `idle`.
-- Checks: `node scripts/test-run-days.js`. Only `salesTarget` uses it today (`runDays: [5]`). Silver Rate and Approve Date still skip weekends inside their own `run()` (shown as Skipped); they can move to `runDays: [1, 2, 3, 4, 5]` later, which would show Not today on Saturday and Sunday instead.
+- Checks: `node scripts/test-run-days.js`. `salesTarget` and `oldPending` use it today (`runDays: [5]`). Silver Rate and Approve Date still skip weekends inside their own `run()` (shown as Skipped); they can move to `runDays: [1, 2, 3, 4, 5]` later, which would show Not today on Saturday and Sunday instead.
 
 ## Files (shared)
 
