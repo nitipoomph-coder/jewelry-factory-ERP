@@ -175,14 +175,15 @@ async function main() {
     assert.strictEqual(teamFileName('2026-12-25', 'Sales B.-Sales B.-Helper'), 'Old_pending_Sales_B.-Sales_B.-Helper_25_Dec_2026.xlsx', 'team first, "_" for spaces');
     assert.strictEqual(teamFileName('2027-01-01', 'Sales <A>/B'), 'Old_pending_Sales_-A--B_1_Jan_2027.xlsx', 'no character Windows refuses');
   });
-  await check('mail: only the greeting above the tables (no other words, asked 2026-12-23)', () => {
+  await check('mail: nothing above the tables, no greeting (asked 2026-12-23 / 2026-12-24)', () => {
     const m = buildEmail({ ...MAIL, orders: STATUS_SAMPLE });
-    assert(m.html.includes('>Dear SalesA,</p>'));
+    assert(!/Dear /.test(m.html) && !/Dear /.test(m.text), 'no default greeting');
     assert(!/Please check|reply by|attached Excel/i.test(m.html) && !/Please check|reply by|attached Excel/i.test(m.text), 'no ask line');
-    assert(m.html.indexOf('>Dear SalesA,</p>') < m.html.indexOf('>Team: '), 'greeting, then the tables');
-    assert(m.text.startsWith('Dear SalesA,\n\nTeam: '));
+    assert(!m.html.slice(0, m.html.indexOf('>Team: ')).includes('<p '), 'no paragraph before the first team');
+    assert(m.text.startsWith('Team: '), m.text.slice(0, 40));
     const own = buildEmail({ ...MAIL, group: { ...GROUP_A, greeting: 'Dear K. A & team,' }, orders: STATUS_SAMPLE });
     assert(own.html.includes('>Dear K. A &amp; team,</p>'), 'own greeting, escaped');
+    assert(own.html.indexOf('>Dear K. A &amp; team,</p>') < own.html.indexOf('>Team: ') && own.text.startsWith('Dear K. A & team,\n\nTeam: '), 'own greeting first');
   });
   // Two sales names; C009 has two orders, C004 and C009 the same amount (0.30), 0.2 + 0.1 must not show as 0.30000000000000004
   const SUM_SAMPLE = [

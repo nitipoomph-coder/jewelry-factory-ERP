@@ -1,8 +1,8 @@
 /**
  * Job: Old Pending Orders mail, every Friday at the time in config/autoJobs.json -> jobs.oldPending.time (08:00 Thai).
  *
- * Replaces the legacy mail "SSA_PO_04_Old pending orders BBC/BBQ (<Sales>)": a short greeting (no other words, asked 2026-12-23), then a
- * summary (the owner's sketch, 2026-12-23): one table per
+ * Replaces the legacy mail "SSA_PO_04_Old pending orders BBC/BBQ (<Sales>)": no greeting and no other words above the tables (asked 2026-12-23 / 2026-12-24;
+ * a group may still set its own "greeting"), then a summary (the owner's sketch, 2026-12-23): one table per
  * sales name ("Team: <OrdHD.SalesName>") with one row per customer code: Cust, Orders, Qty, Amount (USD), largest amount first, and a Total row.
  * Every mail carries the order list itself as Excel files, one per sales name (asked 2026-12-23: each reader opens the file of their own team;
  * teamFiles, buildExcel, library exceljs: Order, Cust, Sales, PO, Date, Due, Plan, Export, Qty, Balance, Status, oldest order first), so the
@@ -148,7 +148,8 @@ function teamFiles(dateThai, prefixes, orders) {
  */
 function buildEmail({ dateThai, group, orders, prefixes }) {
   const subject = subjectOf(dateThai, group.name, prefixes);
-  const greeting = group.greeting || `Dear ${group.name},`;
+  // No greeting by default (the owner asked 2026-12-24 to remove "Dear All,"); a group's own "greeting" in the config is shown first
+  const greeting = group.greeting || '';
   const teams = summarize(orders);
   const files = teamFiles(dateThai, prefixes, orders);
   const fileOf = new Map(files.map((f) => [f.sales, f.filename]));
@@ -179,13 +180,12 @@ function buildEmail({ dateThai, group, orders, prefixes }) {
   const gap = '<p style="margin:0;height:16px;line-height:16px;font-size:1px;">&nbsp;</p>';
 
   const html = reportMail([
-    `<p style="margin:0 0 14px 0;font-size:15px;color:${REPORT.TEXT};">${esc(greeting)}</p>`,
+    greeting ? `<p style="margin:0 0 14px 0;font-size:15px;color:${REPORT.TEXT};">${esc(greeting)}</p>` : '',
     teams.map(teamTable).join(gap),
   ]);
 
   const text = [
-    greeting,
-    '',
+    ...(greeting ? [greeting, ''] : []),
     ...teams.flatMap((t) => [
       `Team: ${t.sales}`,
       `Excel file: ${fileOf.get(t.sales)}`,

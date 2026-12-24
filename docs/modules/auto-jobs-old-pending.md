@@ -8,7 +8,7 @@ Built and registered, **off until `enabled` is `true`** in the `jobs.oldPending`
 
 Each mail holds:
 
-- a greeting (`Dear <group name>,`, or the group's own `greeting`);
+- no greeting by default (`Dear All,` was removed 2026-12-24 at the owner's request; a group may set its own `greeting`, shown above the tables);
 - a summary (the owner's sketch, 2026-12-23): one table per sales name, titled `Team: <sales name>`, with one row per customer code: Cust, Orders, Qty, Amount (USD), and a Total row;
 - the order list itself as attached Excel files, one per sales name (Order, Cust, Sales, PO, Date, Due, Plan, Export, Qty, Balance, Status), so each reader opens the file of their own team and can sort and filter. Under each team bar the mail names its file (`Excel file: <name>`).
 
@@ -22,7 +22,7 @@ A group with no old pending order that Friday gets no mail. An order whose sales
 | One mail with every sales name | one group with `"sales": "*"` | No |
 | Change the age window | `jobs.oldPending.minMonths` (6) and `maxMonths` (`null` = no upper limit, the default) | No |
 | Change the order prefixes | `jobs.oldPending.prefixes` (`["BBC", "BBQ"]`) | No |
-| Change the greeting of one mail | `groups[].greeting` (default `Dear <name>,`) | No |
+| Add a greeting line to one mail | `groups[].greeting` (default: none) | No |
 | Turn the job on or off, change the send time | `jobs.oldPending.enabled`, `jobs.oldPending.time` (`"08:00"`, Thai time) | No |
 | Change the sender name | Leave unset: the mail goes out as CLL Jewelry (`MAIL_FROM` in `.env`). `jobs.oldPending.fromName` overrides it for this job only. | No |
 | Change retry / give-up time | `jobs.oldPending.retryEveryMinutes / giveUpAfterMinutes` | No |
@@ -50,7 +50,7 @@ The template is the `oldPending` block of `backend/config/autoJobs.example.json`
 }
 ```
 
-- `name`: the group's name in the subject (`(All)`), the greeting and the page; unique, case ignored. Left out, the first sales name is used (`All` for `"*"`).
+- `name`: the group's name in the subject (`(All)`) and the page; unique, case ignored. Left out, the first sales name is used (`All` for `"*"`).
 - `sales`: the exact `OrdHD.SalesName` values of the group (case ignored, a part of a name is no match). The database keeps combined names (the sales person and assistants, such as `SalesA-Assistant1`), and one person can have several: put all of them in one group. A sales name may be in one group only. `"*"` (alone in the list, at most one group) = every sales name that no other group lists, also a new one, so one group with `"*"` gives one mail with every team; a group with named people beside it keeps its own names. To see the names that have orders now, press **Check orders** on the page or run `node scripts/test-old-pending.js --db`.
 - `to`, `cc`, `bcc`: `@clljewelry.com` addresses only. Every group needs at least one `to`, also a group that has no orders this week: **one group with a wrong or empty `to` stops the whole run before anything is read or sent** (the page lists it in red and keeps the send button off).
 - A mistake in the block (no groups, a name used twice, a sales name in two groups, `"*"` with other names or in two groups, a number out of range) is refused with a clear message. The Run now panel shows the mistake at once; the scheduled run fails on the next Friday (on other days the scheduler does not wake the job).
@@ -81,7 +81,7 @@ Job id `oldPending`, label "Old Pending Orders Mail", one run a day (`time`), st
 ## Mail layout
 
 - **Subject:** `SSA_PO_04_Old pending orders BBC/BBQ (SalesA) 25 December 2026` (the legacy start, the constant `SUBJECT_PREFIX`; Gregorian year; never `FW:`). A test mail has the same subject.
-- **Body:** the greeting only (the line asking to check the orders and reply by a date was removed 2026-12-23, the owner asked for no words above the tables), then one fixed 480px table per sales name, left aligned, 16px apart: a navy title bar `Team: <sales name>`, a row `Excel file: <file name>` (14px), the heading row (Cust, Orders, Qty, Amount (USD)), one row per customer code and a Total row (orders, Qty, Amount). Sizes and colours are those of the Approve Date mail (asked 2026-12-23): title bar 20px, headings 14px, customer code 16px bold navy, numbers 15px bold blue, the Total row 20px on the light blue total background, a line between columns.
+- **Body:** nothing above the tables (the line asking to check the orders and reply by a date was removed 2026-12-23, the greeting `Dear <name>,` on 2026-12-24; a group's own `greeting` still shows when set), then one fixed 480px table per sales name, left aligned, 16px apart: a navy title bar `Team: <sales name>`, a row `Excel file: <file name>` (14px), the heading row (Cust, Orders, Qty, Amount (USD)), one row per customer code and a Total row (orders, Qty, Amount). Sizes and colours are those of the Approve Date mail (asked 2026-12-23): title bar 20px, headings 14px, customer code 16px bold navy, numbers 15px bold blue, the Total row 20px on the light blue total background, a line between columns.
 - Orders and Qty as whole numbers, Amount with two decimals, all with thousands separators. A customer whose lines have no price shows 0.00. No order number, PO, date, Balance or Status in the mail: those are in the Excel file.
 - Table layout and inline styles only, no images (Outlook desktop), plus a plain-text version. Colours and fonts come from `backend/jobs/mailTheme.js` (`REPORT`).
 
