@@ -262,7 +262,7 @@ gemstone-lifecycle-management/
         │   ├── approveOrdersService.js # SELECT-only read of the orders Sales approved (OrdRecHD, silver from OrdRecDT) + summary totals for the Approve Date mail
         │   ├── salesTargetService.js  # SELECT-only month-to-date sales from VW_Web_SalesAllOrdersHD + target lookup + the four figures for the Sales Target mail
         │   ├── oldPendingService.js   # SELECT-only read of the open BBC/BBQ orders in the age window (OrdHD, OrdDT) + assignToGroups (a group with "sales": "*" takes every name no other group lists)
-        │   ├── bankRateService.js     # Bangkok Bank USD Buying TT from the AllRatesToday API (silver rate Curr_Usd when dbWrite.ttFromBankApi is on, and the exchange rate row of the silver mail's baht table; ALLRATES_API_KEY)
+        │   ├── bankRateService.js     # Bangkok Bank USD Buying TT from the bank's own API (BBL_API_KEY), else the AllRatesToday API (ALLRATES_API_KEY) (silver rate Curr_Usd when dbWrite.ttFromBankApi is on, and the exchange rate row of the silver mail's baht table)
         │   └── silverRateDbService.js # Silver rate save: INSERT Info_UpMatCurr + UPDATE Mat_CllRange in one transaction (ITSP and CLLDBS only, off by default, CLAUDE.md exception 4)
         │
         ├── jobs/                      # ⏰ Auto Jobs (Scheduler switch on the page, default from AUTO_JOBS_ENABLED; one machine only)

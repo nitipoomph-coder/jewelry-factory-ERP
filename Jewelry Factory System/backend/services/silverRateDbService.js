@@ -107,7 +107,7 @@ async function planSilverRateRow({ dateThai, londonFix, cfg, currUsd, bankRate, 
 
     if (bank) {
       usd = bank.rate;
-      usdNote = `TT ${fixed(usd)} Bangkok Bank ${bank.bankUpdatedAt}`;
+      usdNote = `TT ${fixed(usd)} Bangkok Bank ${bank.bankUpdatedAt}${bank.viaNote || ''}`;
     } else if (lastUsd !== null) {
       usd = lastUsd;
       if (bankRate) usdNote = `TT ${fixed(usd)} from the last row (bank rate not used: ${bankProblem})`;

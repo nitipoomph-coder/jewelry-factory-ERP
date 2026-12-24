@@ -32,6 +32,15 @@ function bahtTableOf(html) {
   return html.slice(html.lastIndexOf('<table', label), html.indexOf('</table>', label) + '</table>'.length);
 }
 const count = (text, part) => text.split(part).length - 1;
+
+/** Takes both rate keys out of the environment (no rate source at all); returns a function that puts them back */
+function withoutRateKeys() {
+  const saved = { BBL_API_KEY: process.env.BBL_API_KEY, ALLRATES_API_KEY: process.env.ALLRATES_API_KEY };
+  delete process.env.BBL_API_KEY;
+  delete process.env.ALLRATES_API_KEY;
+  return () => { for (const [k, v] of Object.entries(saved)) if (v !== undefined) process.env[k] = v; };
+}
+const NO_KEY_NOTE = /^ \| baht table left out: Bangkok Bank API: BBL_API_KEY is not set in \.env; AllRatesToday: ALLRATES_API_KEY is not set/;
 // WCAG contrast ratio of two #rrggbb colours
 function luminance(hex) {
   const [r, g, b] = [1, 3, 5]
@@ -162,18 +171,17 @@ async function main() {
     assert(hostile.html.includes('&lt;img src=x onerror=1&gt; &amp; &quot;q&quot;'));
   });
 
-  await check('rate problem (no key): bank is null, the note says why, nothing is thrown', async () => {
-    const saved = process.env.ALLRATES_API_KEY;
-    delete process.env.ALLRATES_API_KEY;
+  await check('rate problem (no key for either source): bank is null, the note says why, nothing is thrown', async () => {
+    const restore = withoutRateKeys();
     const warn = console.warn;
     console.warn = () => {};
     try {
       const result = await readBahtRate();
       assert.strictEqual(result.bank, null);
-      assert(/^ \| baht table left out: ALLRATES_API_KEY is not set/.test(result.note), result.note);
+      assert(NO_KEY_NOTE.test(result.note), result.note);
     } finally {
       console.warn = warn;
-      if (saved !== undefined) process.env.ALLRATES_API_KEY = saved;
+      restore();
     }
   });
 
@@ -200,29 +208,27 @@ async function main() {
     });
 
     await check('switch off: no rate is read, no table, and the run message says "off" (not "left out")', async () => {
-      const saved = process.env.ALLRATES_API_KEY;
-      delete process.env.ALLRATES_API_KEY; // if the rate were read, the note would say "left out: ... not set"
+      const restore = withoutRateKeys(); // if the rate were read, the note would say "left out: ... not set"
       try {
         const off = await mailBahtRate(() => false);
         assert.deepStrictEqual(off, { bank: null, note: ' | baht table off' });
         assert.strictEqual(buildEmail(PRICE, { bank: off.bank }).html, without.html);
       } finally {
-        if (saved !== undefined) process.env.ALLRATES_API_KEY = saved;
+        restore();
       }
     });
 
     await check('switch on: the rate is read as before (here no key, so "left out" with the reason)', async () => {
-      const saved = process.env.ALLRATES_API_KEY;
-      delete process.env.ALLRATES_API_KEY;
+      const restore = withoutRateKeys();
       const warn = console.warn;
       console.warn = () => {};
       try {
         const on = await mailBahtRate(() => true);
         assert.strictEqual(on.bank, null);
-        assert(/^ \| baht table left out: ALLRATES_API_KEY is not set/.test(on.note), on.note);
+        assert(NO_KEY_NOTE.test(on.note), on.note);
       } finally {
         console.warn = warn;
-        if (saved !== undefined) process.env.ALLRATES_API_KEY = saved;
+        restore();
       }
     });
   } finally {
