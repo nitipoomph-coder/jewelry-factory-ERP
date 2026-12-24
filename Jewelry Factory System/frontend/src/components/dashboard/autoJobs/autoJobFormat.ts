@@ -1,4 +1,4 @@
-import type { AutoJobTodayStatus, HistoryStatus, RecipientField, RecipientResult } from '../../../types/autoJobs';
+import type { AutoJobRoundView, AutoJobTodayStatus, HistoryStatus, RecipientField, RecipientResult } from '../../../types/autoJobs';
 
 const TIME_FORMAT = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 const DATE_TIME_FORMAT = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -65,6 +65,14 @@ export const RESULT_META: Record<RecipientResult, StatusMeta> = {
 
 /** "Morning" or "Evening" for a round time (before 16:00 = morning) */
 export const roundName = (time: string): string => (Number(time.slice(0, 2)) < 16 ? 'Morning' : 'Evening');
+
+/** The round that matters now (same rule as the backend): one that is working, else retrying, else the next waiting one, else the last of the day */
+export function focusRound(rounds: AutoJobRoundView[]): AutoJobRoundView | undefined {
+  return rounds.find(r => r.status === 'running')
+    ?? rounds.find(r => r.status === 'retrying')
+    ?? rounds.find(r => r.status === 'waiting')
+    ?? rounds[rounds.length - 1];
+}
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
