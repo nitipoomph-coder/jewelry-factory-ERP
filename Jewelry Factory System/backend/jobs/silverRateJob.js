@@ -11,13 +11,14 @@
  * Data boundary: Kitco read + bank rate read + database SELECT + email. The ONLY database write is the optional "Save rate to database" step
  * (services/silverRateDbService.js): off unless jobs.silverRate.dbWrite.enabled is true, ITSP and CLLDBS only (CLAUDE.md exception 4), real runs only (08:00 scheduler or the manual buttons, never test mail or dry-run).
  * If the chart data cannot be read, the mail is still sent without the charts. If the database save fails, the mail is still sent.
- * Weekends (Thai date) are skipped because the market is closed.
+ * Weekends (Thai date) are skipped because the market is closed. On a market holiday a later round (09:00) sends the price the
+ * market stopped at, with a note in the mail (closedMarketPrice).
  * A manual button press that really did its work after the round time ends today's round (manualRunEndsRound below, used by jobs/scheduler.js runManual),
  * so the schedule does not send or save the same thing again. The press and the schedule share one lock.
  * A test mail (test: true) is the same mail as the real one, sent only to the test address (jobConfig.recipientsFor), with no database save.
  * Colours and fonts: jobs/mailTheme.js (SILVER).
  */
-const { getSilverAtThai, getSilverLatest } = require('../services/silverPriceService');
+const { getSilverAtThai, getSilverLatest, fetchHourlyBars } = require('../services/silverPriceService');
 const { getLondonFixHistory } = require('../services/silverHistoryService');
 const { recordSilverRate, readDbWriteConfig, readDayRows } = require('../services/silverRateDbService');
 const { getBblTtBuying, RATE_LABEL } = require('../services/bankRateService');
@@ -42,6 +43,10 @@ const steps = [
 
 // Start of the subject. The mail adds "<date> <time> (TH) - <price> USD/Oz" after it.
 const SUBJECT_PREFIX = 'Silver Rate :';
+
+// Shown at the top of the mail when the market is closed and the price is the one it stopped at
+const CLOSED_NOTE = 'Market closed. Latest price shown.';
+const CLOSED_FLAT_BARS = 3; // this many hourly bars in a row without any movement = no trading
 
 // "2026-12-11" -> "Dec 11, 2026 08:00 Thailand Time" (the scheduled run reads the priceTime bar, 08:00 by default; a manual run passes the current time)
 function formatThaiStamp(dateThai, time = '08:00') {
@@ -248,7 +253,7 @@ function buildEmail(price, { charts = [], bank = null } = {}) {
   const attachments = charts.map((c) => ({ filename: c.file, content: c.png, cid: c.cid, contentType: 'image/png', contentDisposition: 'inline' }));
 
   // Hidden first line: what the inbox list shows next to the subject
-  const preheader = `${fixed2(price.open)} USD/oz${change ? `, ${change.text}` : ''}${'&nbsp;&zwnj;'.repeat(40)}`;
+  const preheader = `${price.closed ? `${CLOSED_NOTE} ` : ''}${fixed2(price.open)} USD/oz${change ? `, ${change.text}` : ''}${'&nbsp;&zwnj;'.repeat(40)}`;
 
   const leftWidth = wide ? LEFT_WIDTH : SINGLE_WIDTH;
   const columnsWidth = wide ? LEFT_WIDTH + RIGHT_WIDTH : SINGLE_WIDTH;
@@ -292,6 +297,7 @@ function buildEmail(price, { charts = [], bank = null } = {}) {
     `<div style="max-width:${cardWidth}px;">`,
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;${FONT}color:${INK};">`,
     `<tr><td style="padding:0 0 12px 0;font-size:30px;line-height:36px;font-weight:bold;">${heading}</td></tr>`,
+    price.closed ? `<tr><td style="padding:0 0 12px 0;font-size:16px;line-height:22px;font-weight:bold;">${CLOSED_NOTE}</td></tr>` : '',
     // The baht table sits right under the headline, above the card, with the rate source in small print under it
     bahtHtml ? `<tr><td style="padding:0 0 6px 0;">${bahtHtml}</td></tr>` : '',
     baht ? `<tr><td style="padding:0 0 12px 0;${SILVER.GRID_FONT}font-size:13px;line-height:18px;${MUTED}">${esc(baht.note)}</td></tr>` : '',
@@ -316,6 +322,7 @@ function buildEmail(price, { charts = [], bank = null } = {}) {
   const valueWidth = Math.max(...units.map(([, value]) => value.length));
   const text = [
     heading,
+    ...(price.closed ? [CLOSED_NOTE] : []),
     ...(baht ? ['', ...baht.rows.map(([label, value]) => `${label}: ${value}`), baht.note, ''] : []),
     'Live Silver Price',
     stamp,
@@ -352,6 +359,28 @@ function savedSince(rows, time) {
 }
 
 /**
+ * The price for a later round (09:00) on a day the market is closed (a holiday, e.g. 25 Dec): the round's hour has no price and
+ * Kitco's last hourly bars do not move at all. Then the round sends the price the market stopped at, and the mail says so.
+ * null = the market does not look closed (a late or broken Kitco answer), so the normal error stands and the round retries.
+ */
+async function closedMarketPrice(dateThai, timeThai) {
+  try {
+    const roundMs = Date.parse(`${dateThai}T${timeThai}:00+07:00`);
+    const recent = (await fetchHourlyBars(addDays(dateThai, -7), dateThai))
+      .filter((b) => b && Date.parse(b.stamp) <= roundMs)
+      .sort((a, b) => Date.parse(b.stamp) - Date.parse(a.stamp))
+      .slice(0, CLOSED_FLAT_BARS);
+    if (recent.length < CLOSED_FLAT_BARS || Date.parse(recent[0].stamp) === roundMs) return null;
+    const last = recent[0].close;
+    if (!recent.every((b) => b.open === last && b.high === last && b.low === last && b.close === last)) return null;
+    const price = await getSilverLatest(new Date(Date.parse(recent[0].stamp)));
+    return { ...price, dateThai, timeThai, closed: true };
+  } catch {
+    return null; // the error of the normal read is the one to report
+  }
+}
+
+/**
  * @param {{ jobConfig: object, allowedDomains: string[], dateThai: string, report?: (stepKey: string, state: 'active'|'done'|'failed') => void,
  *           test?: boolean, dryRun?: boolean, overrides?: { to?: any, cc?: any, bcc?: any },
  *   test: the same mail, only to overrides.to (the test address), no database save.
@@ -380,7 +409,14 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   }
 
   report('price', 'active');
-  const price = manual ? await getSilverLatest() : await getSilverAtThai(dateThai, plan.priceTime); // a throw here leaves "price" as the failed step
+  let price;
+  try {
+    price = manual ? await getSilverLatest() : await getSilverAtThai(dateThai, plan.priceTime); // a throw here leaves "price" as the failed step
+  } catch (err) {
+    // A later round on a market holiday sends the price the market stopped at; anything else keeps failing and retries
+    price = !manual && plan.later ? await closedMarketPrice(dateThai, plan.priceTime) : null;
+    if (!price) throw err;
+  }
   if (manual) dateThai = price.dateThai;
   report('price', 'done');
 
@@ -444,7 +480,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   const { recipientResults, warning } = sent;
   return {
     status: 'ok',
-    message: `Silver ${fixed2(price.open)} USD/Oz sent to ${sent.acceptedCount} address(es)${warning}${saveNote}${chartNote}${bahtNote}`,
+    message: `Silver ${fixed2(price.open)} USD/Oz sent to ${sent.acceptedCount} address(es)${warning}${price.closed ? ' | market closed: latest price sent' : ''}${saveNote}${chartNote}${bahtNote}`,
     price,
     recipientLists,
     recipientResults,
@@ -517,4 +553,4 @@ async function preview() {
   return { subject: email.subject, html: previewPage(email.subject, body), nowThai: price.timeThai, chartCount: charts.length };
 }
 
-module.exports = { id, label, steps, run, roundPlan, savedSince, manualRunEndsRound, buildEmail, bahtPerKilo, bahtTable, readBahtRate, mailBahtRate, peek, preview, SUBJECT_PREFIX };
+module.exports = { id, label, steps, run, roundPlan, savedSince, closedMarketPrice, manualRunEndsRound, buildEmail, bahtPerKilo, bahtTable, readBahtRate, mailBahtRate, peek, preview, SUBJECT_PREFIX };
