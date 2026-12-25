@@ -4,7 +4,7 @@
  *   node scripts/test-run-days.js
  */
 const assert = require('assert');
-const { weekdayOf, hasRunDays, isRunDay, nextRunDay, runDaysLabel } = require('../jobs/runDays');
+const { weekdayOf, dayOfMonth, hasRunDays, isRunDay, nextRunDay, runDaysLabel } = require('../jobs/runDays');
 const { createScheduler } = require('../jobs/scheduler');
 const { buildStatus } = require('../jobs/statusView');
 const registry = require('../jobs/registry');
@@ -54,6 +54,47 @@ async function main() {
   await check('a bad runDays is refused (a typo must not make a silent job)', () => {
     for (const bad of [[], [7], [-1], ['5'], [1.5], 5, null]) assert.throws(() => hasRunDays({ id: 'bad', runDays: bad }), /runDays must be a list of day numbers 0-6/, JSON.stringify(bad));
     assert.throws(() => createScheduler({ jobs: { bad: { id: 'bad', runDays: [9] } }, readConfig: () => ({ jobs: {} }), statePath: 'unused.json', log: { log() {}, error() {} } }), /job "bad"/);
+  });
+  await check('runDates: a day of the month, fixed or read from the config by a function', () => {
+    const first = { id: 'd', runDates: [1] };
+    assert.strictEqual(hasRunDays(first), true);
+    assert.strictEqual(dayOfMonth('2027-01-01'), 1);
+    assert.strictEqual(isRunDay(first, '2027-01-01'), true);
+    assert.strictEqual(isRunDay(first, '2026-12-31'), false);
+    assert.strictEqual(nextRunDay(first, '2026-12-25'), '2027-01-01', 'across a year');
+    assert.strictEqual(nextRunDay(first, '2027-01-01'), '2027-02-01', 'on a run day: the next month, not today');
+    assert.strictEqual(nextRunDay({ id: 'd', runDates: [28] }, '2027-02-28'), '2027-03-28');
+    assert.strictEqual(runDaysLabel(first), 'the 1st of each month');
+    assert.strictEqual(runDaysLabel({ id: 'd', runDates: [15, 2, 3, 11, 22] }), 'the 2nd, 3rd, 11th, 15th and 22nd of each month');
+    let day = 5;
+    const fromConfig = { id: 'c', runDates: () => [day] };
+    assert.strictEqual(isRunDay(fromConfig, '2027-01-05'), true);
+    day = 6; // the owner changed the config: no restart needed
+    assert.strictEqual(isRunDay(fromConfig, '2027-01-05'), false);
+    assert.strictEqual(nextRunDay(fromConfig, '2027-01-05'), '2027-01-06');
+  });
+  await check('runDates: a bad fixed list stops the start-up, a bad config value only stops that job', () => {
+    for (const bad of [[], [0], [29], [31], ['1'], [1.5], 1, null]) assert.throws(() => hasRunDays({ id: 'bad', runDates: bad }), /runDates must be a list of days of the month 1-28/, JSON.stringify(bad));
+    assert.throws(() => hasRunDays({ id: 'both', runDays: [5], runDates: [1] }), /not both/);
+    for (const bad of [undefined, 0, 31, '1', () => { throw new Error('x'); }]) {
+      const job = { id: 'c', runDates: typeof bad === 'function' ? bad : () => [bad] };
+      assert.strictEqual(hasRunDays(job), true);
+      assert.strictEqual(isRunDay(job, '2027-01-01'), false, `never runs with ${String(bad)}`);
+      assert.strictEqual(nextRunDay(job, '2027-01-01'), null);
+      assert.match(runDaysLabel(job), /not set/);
+    }
+  });
+  await check('status view: after the run day, the next run is the next run day, not tomorrow', () => {
+    const cfg = { allowedDomains: ['@clljewelry.com'], jobs: { m: { enabled: true, time: '09:00', to: ['a@clljewelry.com'] } } };
+    const run = () => ({ status: 'ok' });
+    const view = (nowIso, state) => buildStatus({ config: cfg, configError: null, state, jobs: { m: { id: 'm', runDates: [1], label: 'X', steps: [], run } }, schedulerEnabled: true, nowMs: Date.parse(nowIso) }).jobs[0];
+    const idle = view('2026-12-25T03:00:00Z', { jobs: {}, history: [] });
+    assert.strictEqual(idle.status, 'idle');
+    assert.strictEqual(idle.message, 'Runs on the 1st of each month only');
+    assert.strictEqual(idle.nextAt, '2027-01-01T02:00:00.000Z', '09:00 Thai on 1 Jan 2027');
+    const done = view('2027-01-01T05:00:00Z', { jobs: { m: { date: '2027-01-01', status: 'ok', steps: {} } }, history: [] });
+    assert.strictEqual(done.status, 'ok');
+    assert.strictEqual(done.nextAt, '2027-02-01T02:00:00.000Z', 'next month, not 2 Jan');
   });
   await check('every job in the registry has a valid runDays or none', () => {
     for (const [id, job] of Object.entries(registry)) hasRunDays(job, id);

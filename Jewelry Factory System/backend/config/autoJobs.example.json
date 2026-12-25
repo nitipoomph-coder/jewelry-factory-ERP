@@ -66,6 +66,17 @@
           "bcc": []
         }
       ]
+    },
+    "exchangeRate": {
+      "_help": "Once a month: dayOfMonth = the day (1-28; anything else and the job never runs, the page says so), time = Thai time. Reads the month's rates of the Item Cost program (CostDB.dbo.ExchangeRate, SELECT only, never writes) and mails a rate table, a USD - THB chart (this year against last year) and small EUR / RMB / HKD / TWD charts. Pick a day after the month's rate is keyed: a month not keyed yet makes the run retry every retryEveryMinutes until giveUpAfterMinutes, then it stops for that day.",
+      "enabled": false,
+      "dayOfMonth": 1,
+      "time": "09:00",
+      "retryEveryMinutes": 5,
+      "giveUpAfterMinutes": 120,
+      "to": ["name@clljewelry.com"],
+      "cc": [],
+      "bcc": []
     }
   }
 }

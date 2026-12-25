@@ -10,6 +10,7 @@ Security & Audit > Auto Jobs (`/admin/auto-jobs`, admin only). Runs inside the b
 | `approveDate` | Built, off until its block is added to `config/autoJobs.json`. Two rounds a day (about 12:30 / 18:30), every order Sales approved that no mail carried yet (ledger file), SELECT only | [auto-jobs-approve-date.md](auto-jobs-approve-date.md) |
 | `salesTarget` | Built, off until its block is added to `config/autoJobs.json`. Friday 18:00 mail: Target, Achieved (month to date), Amount to achieve, % to Target, USD only; SELECT only on `VW_Web_SalesAllOrdersHD` | [auto-jobs-sales-target.md](auto-jobs-sales-target.md) |
 | `oldPending` | Built and registered, off until `enabled` is `true` in its block (`runDays: [5]`). Friday 08:00 mail of the open BBC/BBQ orders 6 months old and older (no upper limit): one mail per group (`"sales": "*"` = every sales name in one mail), totals per customer code per sales name (one Excel file per sales name only with `attachExcel`, off by default); SELECT only on `OrdHD` / `OrdDT` | [auto-jobs-old-pending.md](auto-jobs-old-pending.md) |
+| `exchangeRate` | Built and registered, off until its block is added to `config/autoJobs.json` (`runDates`: `dayOfMonth` from the config). Monthly mail of the Item Cost program's rates (USD, EUR, RMB, HKD, TWD to THB): a one-row table, a USD - THB chart this year against last year, four small charts; SELECT only on `CostDB.dbo.ExchangeRate`; no Run now card yet | [auto-jobs-exchange-rate.md](auto-jobs-exchange-rate.md) |
 
 Database use: SELECT only, except the silver rate save (INSERT + UPDATE), a controlled exception that is **off by default and allowed on the ITSP test server and the CLLDBS production server only** (see `CLAUDE.md` and the silver doc).
 
@@ -93,7 +94,7 @@ The top band of the page has a Scheduler On/Off switch (admin only). A click ask
 2. List it in `backend/jobs/registry.js`.
 3. Add its block (`enabled`, `time` or `times` for several runs a day, `to`, `cc`, `bcc`, retry settings) to `backend/config/autoJobs.json` and to the example file.
 4. Declare its steps in the job module: the page reads them from the status API and gives the job the tabs Today, Mail and History by itself. Optional, by job id: its days and notes in `frontend/src/config/autoJobFacts.ts`; a switch (`SWITCHES`) and a Run by Hand tab (`HAND_TABS`), both in `AutoJobsDashboard.tsx`. A Run by Hand tab is made of `useHandRun` and `HandRunParts`; `SalesHandRun.tsx` is the shortest example.
-5. If the job works on some days of the week only, add `runDays` to the job module (see "Run days" below). Without it the job works every day.
+5. If the job works on some days of the week only, add `runDays` to the job module; for some days of the month, `runDates` (see "Run days" below). Without them the job works every day.
 6. If a manual press may stand in for the scheduled round (the silver rate job does), add `manualRunEndsRound` to the job module (see "Run now buttons and the scheduler") and `pressEndsRound: true` to its entry in `autoJobFacts.ts`, so the question before a press says the right thing. Without it a press stays outside the scheduler.
 7. The job shows up on the Test Mail page by itself, with a general text. If its test has a rule that surprises people, add an entry to `frontend/src/config/testMailNotes.ts`.
 8. Write `docs/modules/auto-jobs-<name>.md` for the job, add a row to the Jobs table above, and update `docs/api/endpoints.md`.
@@ -117,7 +118,9 @@ module.exports = { id, label, steps, runDays: [5], run };   // Fridays only
 - A job without `runDays` works every day. A bad `runDays` (not a list of numbers 0-6) stops the backend at start-up with a clear message, so a typo cannot make a silent job.
 - The job should still keep a guard inside `run()` for a scheduled call on a wrong day (as `salesTargetJob.js` does). Run now and the test mail work on any day.
 - Needs no frontend change: the page already knows the status `idle`. The words before the time in the Routines list ("Fridays, 18:00") come from `days` in `frontend/src/config/autoJobFacts.ts`.
-- Checks: `node scripts/test-run-days.js`. `salesTarget` and `oldPending` use it today (`runDays: [5]`). Silver Rate and Approve Date still skip weekends inside their own `run()`; the page shows them as Not today on Saturday and Sunday because of `weekdaysOnly` in `autoJobFacts.ts`. They can move to `runDays: [1, 2, 3, 4, 5]` later.
+- **Days of the month** (added 2026-12-25 for `exchangeRate`): `runDates: [1]` (fixed) or `runDates: () => [cfg.dayOfMonth]` (a function, so the day comes from `config/autoJobs.json` and changes with no restart). Days 1-28 only (not every month has 29-31). A job has `runDays` or `runDates`, never both. A bad fixed list stops the start-up like a bad `runDays`; a bad value from the function only makes that job never run, and the page says "Runs on a day of the month that is not set ...". Label: "the 1st of each month", "the 1st and 15th of each month".
+- **Next run after a run:** for a job with `runDays` / `runDates` the page shows its next run day after today's run (the next Friday, the 1st of next month), not tomorrow (changed 2026-12-25; jobs without them still show tomorrow).
+- Checks: `node scripts/test-run-days.js`. `salesTarget` and `oldPending` use it today (`runDays: [5]`), `exchangeRate` uses `runDates`. Silver Rate and Approve Date still skip weekends inside their own `run()`; the page shows them as Not today on Saturday and Sunday because of `weekdaysOnly` in `autoJobFacts.ts`. They can move to `runDays: [1, 2, 3, 4, 5]` later.
 
 ## Files (shared)
 
@@ -146,11 +149,11 @@ Files of one job are in that job's doc.
 | `backend/scripts/test-test-address.js` | Check: which test address wins, one company address only, a damaged file falls back to `testTo` (temporary folder, no mail) |
 | `backend/jobs/thaiTime.js` | Thai time and date helpers: `thaiNow`, `todayThai`, `addDays`, `monthStart`, month names, `formatDayLong` ("10 December 2026"), `formatDayShort` ("Dec 10, 2026"), `clock12` |
 | `backend/jobs/mailFormat.js` | Number and text formats of the mails: `money` (1,234.56), `fixed2` (silver, no commas), `whole`, `esc` |
-| `backend/jobs/mailTheme.js` | Every mail colour and font by role (`REPORT`, `SILVER`), the footer text, `reportMail`, `titleBand`, `previewPage` |
+| `backend/jobs/mailTheme.js` | Every mail colour and font by role (`REPORT`, `SILVER`, `FX_CHART` for the Exchange Rate charts), the footer text, `reportMail`, `titleBand`, `previewPage` |
 | `backend/jobs/sendJobMail.js` | Sends one mail, reports the Send / Accepted steps, throws when no address was accepted, returns the per-address answers |
 | `backend/jobs/jsonFile.js` | Reads and writes the small data files (temporary file, then rename) |
 | `backend/scripts/test-mail-colours.js` | Check: no hard-coded colour outside `mailTheme.js` |
-| `backend/jobs/runDays.js` | Run days of a job (`runDays: [5]`): which days it works, next run day, label (used by `scheduler.js` and `statusView.js`); also `isWeekend`, `isFriday` |
+| `backend/jobs/runDays.js` | Run days of a job (`runDays: [5]` days of the week, or `runDates` days of the month): which days it works, next run day, label (used by `scheduler.js` and `statusView.js`); also `isWeekend`, `isFriday`, `dayOfMonth` |
 | `backend/jobs/statusView.js` | Builds the status for the page |
 | `backend/services/mailService.js` | SMTP sending (legacy TLS opt-in, certificate pin) |
 | `backend/routes/autoJobs.js` | `GET /api/admin/auto-jobs/status`, `POST /api/admin/auto-jobs/scheduler`, `POST /api/admin/auto-jobs/:id/test`, `GET` / `POST /api/admin/auto-jobs/test-address`, `POST /api/admin/auto-jobs/:id/run`, `GET /api/admin/auto-jobs/:id/peek`, `GET /api/admin/auto-jobs/:id/preview` (admin only) |

@@ -4,7 +4,7 @@
  */
 const { thaiClock, parseTime, thaiToEpoch, addDays } = require('./thaiTime');
 const { resolveRecipients, jobSlots, retrySettings } = require('./jobConfig');
-const { isRunDay, nextRunDay, runDaysLabel } = require('./runDays');
+const { hasRunDays, isRunDay, nextRunDay, runDaysLabel } = require('./runDays');
 
 const ISO = (ms) => new Date(ms).toISOString();
 
@@ -35,12 +35,14 @@ function buildRoundView({ id, job, jobCfg, slot, allowedDomains, state, schedule
   else status = schedulerEnabled && now.minutes - scheduled <= giveUpAfter ? 'waiting' : 'missed';
 
   const todayRun = thaiToEpoch(now.date, scheduled);
-  const tomorrowRun = thaiToEpoch(addDays(now.date, 1), scheduled);
+  // The next day the job works: tomorrow, or for a job with runDays / runDates (Fridays, the 1st of each month) its next run day
+  const nextDay = hasRunDays(job) ? nextRunDay(job, now.date) : addDays(now.date, 1);
+  const nextDayRun = nextDay ? thaiToEpoch(nextDay, scheduled) : null;
   let nextAt = null;
-  if (status === 'idle') nextAt = thaiToEpoch(nextRunDay(job, now.date), scheduled);
+  if (status === 'idle') nextAt = nextDayRun;
   else if (status === 'waiting') nextAt = todayRun;
   else if (status === 'retrying') nextAt = Math.max(nowMs, Date.parse(st.lastAttemptAt) + retryEvery * 60 * 1000);
-  else if (status !== 'disabled' && status !== 'running') nextAt = tomorrowRun;
+  else if (status !== 'disabled' && status !== 'running') nextAt = nextDayRun;
   if (!schedulerEnabled && status !== 'waiting') nextAt = null; // nothing will run while the scheduler is off
 
   const stepState = (key) => (st && st.steps && st.steps[key]) || { state: 'pending', at: null };

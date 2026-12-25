@@ -5,6 +5,7 @@
  * Two looks, on purpose (decided 2026-12-22, keep both):
  *   REPORT  the table mails in Calibri (Approve Date, Sales Target, Old Pending): navy title band, blue numbers.
  *   SILVER  the silver rate card in Segoe UI with its own greys, and its chart images.
+ * The Exchange Rate mail is a REPORT mail; its chart images take FX_CHART.
  * Mails are written for Outlook desktop: tables and inline styles only.
  */
 const { esc } = require('./mailFormat');
@@ -54,6 +55,20 @@ const SILVER = {
   PREHEADER: WHITE, // hidden inbox line
 };
 
+// Chart images of the Exchange Rate mail (services/exchangeRateChart.js). The mail around them uses REPORT.
+const FX_CHART = {
+  FONT: 'Calibri, Tahoma, Arial, sans-serif', // SVG font-family attribute, same face as the REPORT mails
+  BG: WHITE,
+  TEXT: REPORT.TEXT,
+  TEXT_MUTED: REPORT.TEXT_MUTED,
+  GRID: '#e6ebf2',
+  FRAME: '#8a8f98',
+  THIS_YEAR: '#0b5cad', // this year's line: the REPORT number blue
+  LAST_YEAR: '#9aa3ae', // last year's line: grey, so this year stands out
+  VALUE: '#c2410c', // the latest value written next to the line: dark orange, about 5:1 on white
+  HALO: WHITE, // outline behind dots and the value
+};
+
 const FOOTER_TEXT = 'Sent automatically, please do not reply';
 
 /**
@@ -79,4 +94,4 @@ function previewPage(subject, body) {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(subject)}</title><style>body{margin:0;padding:16px;background:${WHITE};}</style></head><body>${body}</body></html>`;
 }
 
-module.exports = { REPORT, SILVER, FOOTER_TEXT, reportMail, titleBand, previewPage };
+module.exports = { REPORT, SILVER, FX_CHART, FOOTER_TEXT, reportMail, titleBand, previewPage };

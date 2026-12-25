@@ -13,6 +13,7 @@ const HEX = /#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?\b/;
 const files = [
   ...fs.readdirSync(path.join(ROOT, 'jobs')).filter((f) => f.endsWith('.js')).map((f) => path.join('jobs', f)),
   path.join('services', 'chartImage.js'),
+  path.join('services', 'exchangeRateChart.js'),
 ].filter((f) => f !== THEME);
 
 const found = [];

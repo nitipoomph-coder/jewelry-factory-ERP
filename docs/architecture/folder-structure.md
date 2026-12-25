@@ -262,6 +262,8 @@ gemstone-lifecycle-management/
         │   ├── silverPriceService.js  # Silver USD/oz at 08:00 Thailand from Kitco hourly archive (01:00 UTC bar), read-only
         │   ├── silverHistoryService.js # SELECT-only London Fix history (CostDB.dbo.Info_UpMatCurr, last row of each day) for the mail charts
         │   ├── chartImage.js          # Line chart → SVG → PNG (@resvg/resvg-js) for mail images
+        │   ├── exchangeRateChart.js   # Year-on-year line chart (this year vs last year, Jan-Dec) → PNG for the Exchange Rate mail
+        │   ├── exchangeRateService.js # SELECT-only read of CostDB.dbo.ExchangeRate (Item Cost program rates): one row per month, 0 = not keyed
         │   ├── approveOrdersService.js # SELECT-only read of the orders Sales approved (OrdRecHD, silver from OrdRecDT) + summary totals for the Approve Date mail
         │   ├── salesTargetService.js  # SELECT-only month-to-date sales from VW_Web_SalesAllOrdersHD + target lookup + the four figures for the Sales Target mail
         │   ├── oldPendingService.js   # SELECT-only read of the open BBC/BBQ orders in the age window (OrdHD, OrdDT) + assignToGroups (a group with "sales": "*" takes every name no other group lists)
@@ -280,7 +282,7 @@ gemstone-lifecycle-management/
         │   ├── registry.js            # List of all jobs (add a job here + a block in config/autoJobs.json)
         │   ├── statusView.js          # Builds the Auto Jobs page payload from config + saved state
         │   ├── thaiTime.js            # Thailand time and date helpers (UTC+7): thaiNow, todayThai, addDays, month names, date formats, clock12
-        │   ├── runDays.js             # Shared run days of a job (`runDays: [5]` = Fridays only): scheduler does not wake it on other days, page shows Not today (see docs/modules/auto-jobs.md)
+        │   ├── runDays.js             # Shared run days of a job (`runDays: [5]` = Fridays only, `runDates` = days of the month): scheduler does not wake it on other days, page shows Not today (see docs/modules/auto-jobs.md)
         │   ├── approveDateJob.js      # Approve Date mail, two rounds a day (jobs.approveDate.times): orders approved since the previous round (SELECT only), summary + order table, Preview and Run now
         │   ├── approveWindow.js       # Calendar helpers of the rounds (weekend, previous working day, round names)
         │   ├── approveMailOptions.js  # Excel file On/Off of the Approve Date mail, saved in data/approve-date-options.json (no file = off)
@@ -288,6 +290,7 @@ gemstone-lifecycle-management/
         │   ├── approveExcel.js        # Excel file of the Approve Date mail (`Order_Approve_<yyyy-MM-dd>_<12|18>.xlsx`: one sheet "Order": Order, Cust, QTY of the BBC orders, exceljs); attached to the mail and downloaded from Run now
         │   ├── excelFormat.js         # Helpers for jobs that attach an Excel file (exceljs colours, file name from the subject, attachment object)
         │   ├── approveLedger.js       # Ledger file of the orders the Approve Date mail already carried (data/approve-date-ledger.json) and the order picking
+        │   ├── exchangeRateJob.js     # Exchange Rate mail, once a month (jobs.exchangeRate.dayOfMonth / time, off by default): rate table + USD - THB chart + four small charts (SELECT only)
         │   ├── salesTargetJob.js      # Sales Target mail, Fridays 18:00 (jobs.salesTarget): Target, Achieved month to date, Amount to achieve, % to Target (USD, SELECT only), Preview and Run now
         │   ├── oldPendingJob.js       # Old Pending Orders mail, Fridays 08:00 (jobs.oldPending, off by default): one mail per group, totals per customer code per sales name; widths, font sizes and headings in one block at the top; data/old-pending-sent.json = groups already mailed today
         │   ├── oldPendingExcel.js     # Excel files of the Old Pending mail, one per sales name (Old_pending_<sales>_<d>_<Mon>_<yyyy>.xlsx, exceljs); only with jobs.oldPending.attachExcel (off by default)
@@ -302,6 +305,7 @@ gemstone-lifecycle-management/
         │   ├── test-sales-view.js     # Read-only check of the Sales amount rule: VW_Web_SalesAllOrdersHD vs OrdHD header total, and the customer-summary handler vs the view; exit 1 on failure
         │   ├── test-top-gallery.js    # Read-only check of the Top Item Gallery source: handler totals vs VW_Web_SalesAllOrders, and with all four excludes vs the old VW_Web_SalesDashboard; exit 1 on failure
         │   ├── test-run-days.js       # Checks of the shared run-days helper (weekday, next run day, label, bad values, status view); no DB, no mail
+        │   ├── test-exchange-rate.js  # Checks of the Exchange Rate job with stubbed mail and database; --db reads the real rates (SELECT only) and writes tmp/exchange-rate-preview.html
         │   ├── test-sales-target.js   # Checks of the Sales Target job with stubbed mail and database (no mail, no DB write); --db reads the real month to date (SELECT only)
         │   ├── test-old-pending.js    # Checks of the Old Pending Orders job (settings, groups and "*", mail, Excel files, sent file, peek) with stubbed mail and database; no mail, no DB write
         │   ├── test-manual-run.js     # Checks of the Run now buttons with the scheduler: shared lock, a press that really worked ends the round, real steps and history (fake jobs, temp state file; no mail, no DB)
