@@ -153,7 +153,7 @@ export function TestMailAction({ jobLabel, run, now, askingTo, address, unsavedA
         </div>
         <div role="group" aria-label="Answer" aria-describedby={questionId} data-off={!asking || undefined} className="flex items-center gap-2">
           <span ref={sendRef} className="inline-flex">
-            <ErpButton variant="primary" icon={<Send size={14} aria-hidden="true" />} onClick={confirm} className="min-w-[96px]">Send</ErpButton>
+            <ErpButton variant="primary" icon={<Send size={14} aria-hidden="true" />} onClick={confirm} className="min-w-[96px]">Send Test</ErpButton>
           </span>
           <ErpButton variant="ghost" onClick={cancel} className="min-w-[116px]">Cancel</ErpButton>
         </div>
