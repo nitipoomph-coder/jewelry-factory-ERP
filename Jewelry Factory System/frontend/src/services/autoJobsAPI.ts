@@ -1,4 +1,5 @@
 import { saveAs } from 'file-saver';
+import { ApiError } from '../utils/errors';
 import { fetchWithAuth } from '../utils/fetchWithAuth';
 import type { ApprovePeek, AutoJobRunAction, AutoJobsStatus, MailPreview, OldPendingPeek, SalesTargetPeek, SilverPeek } from '../types/autoJobs';
 
@@ -50,11 +51,11 @@ export async function setSchedulerEnabled(enabled: boolean): Promise<boolean> {
   return json.data.schedulerEnabled;
 }
 
-/** The mail as it would be sent now, for the Preview button. Read only: nothing is sent or saved. */
+/** The mail as it would be sent now, for the Preview buttons. Read only: nothing is sent or saved. Throws an ApiError: 429 = it is being built already, 404 = the job has no preview. */
 export async function fetchMailPreview(jobId: string): Promise<MailPreview> {
   const res = await fetchWithAuth(`/api/admin/auto-jobs/${encodeURIComponent(jobId)}/preview`);
   const json = await readJson<MailPreview>(res);
-  if (!res.ok || !json.ok || !json.data) throw new Error(json.error || `Preview failed (${res.status})`);
+  if (!res.ok || !json.ok || !json.data) throw new ApiError(json.error || `Preview failed (${res.status})`, res.status);
   return json.data;
 }
 

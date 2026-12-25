@@ -24,21 +24,7 @@
   .autojob-line--flow {
     animation: none;
   }
-  .clawd--blink .clawd-f0, .clawd--blink .clawd-f1, .clawd--beat .clawd-f0, .clawd--beat .clawd-f1 { animation: none; }
 }
-
-/* Clawd (mascot). The second frame is swapped in by time: a short flash (blink) or a steady beat. Still when motion is reduced. */
-.clawd-f1 { visibility: hidden; }
-
-@keyframes clawdBlinkOff { 0%, 93% { visibility: visible; } 93.1%, 100% { visibility: hidden; } }
-@keyframes clawdBlinkOn { 0%, 93% { visibility: hidden; } 93.1%, 100% { visibility: visible; } }
-@keyframes clawdBeatOff { 0%, 49.9% { visibility: visible; } 50%, 100% { visibility: hidden; } }
-@keyframes clawdBeatOn { 0%, 49.9% { visibility: hidden; } 50%, 100% { visibility: visible; } }
-
-.clawd--blink .clawd-f0 { animation: clawdBlinkOff var(--clawd-period) steps(1, end) infinite; }
-.clawd--blink .clawd-f1 { animation: clawdBlinkOn var(--clawd-period) steps(1, end) infinite; }
-.clawd--beat .clawd-f0 { animation: clawdBeatOff var(--clawd-period) steps(1, end) infinite; }
-.clawd--beat .clawd-f1 { animation: clawdBeatOn var(--clawd-period) steps(1, end) infinite; }
 
 /* Page layout: Routines list on the left, the selected routine and its history on the right. The right side fills the screen height
    (the history takes what is left and scrolls inside itself). Under the 1120px container breakpoint the list becomes a row on top. */

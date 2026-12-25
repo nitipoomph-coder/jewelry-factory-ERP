@@ -1,58 +1,63 @@
-import type { CSSProperties, ReactElement } from 'react';
-import { CLAWD_COLS, CLAWD_FRAMES, CLAWD_MOTION, CLAWD_ROWS, type ClawdPose } from './clawdPoses';
-import './autoJobs.css';
+import { memo, useEffect, useId, useRef, useState, type CSSProperties, type ReactElement } from 'react';
+import { startClawd } from './clawdClock';
+import { CLAWD_COLS, CLAWD_ROWS, type ClawdPose } from './clawdPoses';
+import { CLAWD_RIG, type ClawdPart } from './clawdRig';
+import './clawd.css';
 
-const FILL: Record<string, string> = {
-  B: 'var(--color-mascot-body)',
-  S: 'var(--color-mascot-shade)',
-  E: 'var(--color-mascot-eye)',
-  A: 'currentColor',
-};
+function drawPart(part: ClawdPart): ReactElement {
+  return (
+    <g key={part.name} className={`clawd-${part.name}`}>
+      {part.blocks?.map(([x, y, width, height, tone], i) => <rect key={i} x={x} y={y} width={width} height={height} className={`clawd-tone-${tone}`} />)}
+      {part.parts?.map(drawPart)}
+    </g>
+  );
+}
 
-/** Horizontal runs of one color become one rect, so the SVG stays small */
-function FrameRects({ rows }: { rows: string[] }) {
-  const rects: ReactElement[] = [];
-  rows.forEach((row, y) => {
-    let x = 0;
-    while (x < row.length) {
-      const code = row[x];
-      if (code === '.') { x++; continue; }
-      let end = x + 1;
-      while (end < row.length && row[end] === code) end++;
-      rects.push(<rect key={`${y}:${x}`} x={x} y={y} width={end - x} height={1} fill={FILL[code]} />);
-      x = end;
-    }
-  });
-  return <>{rects}</>;
+// Drawn once for the whole app: the pages that show Clawd re-render every second, and the drawing of a pose never changes
+const DRAWN = Object.fromEntries(Object.entries(CLAWD_RIG).map(([pose, parts]) => [pose, parts.map(drawPart)])) as Record<ClawdPose, ReactElement[]>;
+
+/** Seconds (0 to 5.9) that belong to one mascot on the page, so several of them never blink or hop as one */
+function startOffset(id: string): number {
+  let sum = 0;
+  for (const ch of id) sum = (sum * 31 + ch.charCodeAt(0)) % 60;
+  return sum / 10;
 }
 
 interface ClawdMascotProps {
   pose: ClawdPose;
   /** Pixels per grid cell (the mascot is 16 x 11 cells) */
   size?: number;
-  /** Color of the accent marks (dots, sweat, alert, zzz): the status color */
+  /** Color of the marks (dots, sweat, alert, zzz, seal, sand): the status color */
   accent?: string;
   className?: string;
 }
 
 /** Decorative: the status is always written next to the mascot, so the SVG is hidden from screen readers. */
-export function ClawdMascot({ pose, size = 6, accent = 'var(--color-text-secondary)', className = '' }: ClawdMascotProps) {
-  const frames = CLAWD_FRAMES[pose];
-  const motion = CLAWD_MOTION[pose];
-  const style = { color: accent, ['--clawd-period' as string]: `${motion.period}s` } as CSSProperties;
+export const ClawdMascot = memo(function ClawdMascot({ pose, size = 6, accent = 'var(--color-text-secondary)', className = '' }: ClawdMascotProps) {
+  const ref = useRef<SVGSVGElement>(null);
+  const offset = startOffset(useId());
+  const [patted, setPatted] = useState(false); // the pointer is over it: a waiting Clawd cheers
+
+  // A new pose (or a pat) has its own moves, so they go on the clock again
+  useEffect(() => (ref.current ? startClawd(ref.current) : undefined), [pose, patted]);
+
+  const style = { color: accent, ['--clawd-start' as string]: `-${offset}s` } as CSSProperties;
   return (
     <svg
+      ref={ref}
       aria-hidden="true"
       focusable="false"
       viewBox={`0 0 ${CLAWD_COLS} ${CLAWD_ROWS}`}
       width={CLAWD_COLS * size}
       height={CLAWD_ROWS * size}
       shapeRendering="crispEdges"
-      className={`clawd clawd--${motion.mode} shrink-0 ${className}`}
+      className={`clawd clawd--${pose} ${patted ? 'clawd--patted' : ''} shrink-0 ${className}`}
       style={style}
+      onPointerEnter={e => { if (e.pointerType === 'mouse') setPatted(true); }}
+      onPointerLeave={() => setPatted(false)}
     >
-      <g className="clawd-f0"><FrameRects rows={frames[0]} /></g>
-      <g className="clawd-f1"><FrameRects rows={frames[1]} /></g>
+      {/* A new pose is a new group, so its moves start from the first step */}
+      <g key={pose}>{DRAWN[pose]}</g>
     </svg>
   );
-}
+});

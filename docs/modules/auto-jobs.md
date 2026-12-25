@@ -1,6 +1,6 @@
 # Auto Jobs (Scheduled Mail)
 
-Security & Audit > Auto Jobs (`/admin/auto-jobs`, admin only). Runs inside the backend process. This file holds what **every** job shares (scheduler, config, recipients, `.env`, the page). Each job has its own file, listed below.
+Security & Audit > Auto Jobs (`/admin/auto-jobs`, admin only). Runs inside the backend process. This file holds what **every** job shares (scheduler, config, recipients, `.env`, the page, the Test Mail page). Each job has its own file, listed below.
 
 ## Jobs
 
@@ -25,13 +25,14 @@ Settings and code that belong to one job are in that job's file.
 | Change retry / give-up time | `backend/config/autoJobs.json` → `retryEveryMinutes`, `giveUpAfterMinutes` | No |
 | Pause one job | `backend/config/autoJobs.json` → `"enabled": false` | No |
 | Allow another mail domain | `backend/config/autoJobs.json` → `allowedDomains` | No |
-| Change who gets the test mails | The **Test Mail** panel on the Auto Jobs page (admin, one company address, saved in `backend/data/auto-jobs-test-to.json`); while it has none, `backend/config/autoJobs.json` → `testTo` (top level, one company address) | No |
+| Change who gets the test mails | The **Test Mail** page (Security & Audit > Test Mail, admin, one company address, saved in `backend/data/auto-jobs-test-to.json`); while it has none, `backend/config/autoJobs.json` → `testTo` (top level, one company address) | No |
 | Change a mail colour or font | `backend/jobs/mailTheme.js` (the only place; `REPORT` = the table mails, `SILVER` = the silver card and its charts) | Restarts by itself (nodemon) |
 | Turn the whole scheduler on/off | The **Scheduler switch** on the Auto Jobs page (admin) | No |
 | Change the scheduler's default (used when no choice is saved) | `backend/.env` → `AUTO_JOBS_ENABLED=true/false` | **Yes** |
 | Show / hide the "data is being tested" banner for non-admin users | `backend/.env` → `SYSTEM_TEST_NOTICE=true/false` (text: `SYSTEM_TEST_NOTICE_TEXT`) | **Yes** |
 | Change the sender, mail server or password | `backend/.env` → `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_AUTH` | **Yes** |
 | Change the page layout | `frontend/src/pages/admin/AutoJobsPage.tsx` and `frontend/src/components/dashboard/autoJobs/` | No (Vite reloads) |
+| Change what the Test Mail page says about a mail (what it holds, the rules of its test) | `frontend/src/config/testMailNotes.ts` | No (Vite reloads) |
 | Change the Preview sample data (page opened with `?preview=1`) | `frontend/src/config/autoJobPreview.ts` (sample only, never sent) | No |
 
 `backend/config/autoJobs.json` is **not in git** (real addresses). A template is `backend/config/autoJobs.example.json`; copy it on a new machine.
@@ -43,7 +44,7 @@ Settings and code that belong to one job are in that job's file.
 - At least one `to` address is required. Addresses are lower-cased.
 - Mail sent by a script does not appear in the sender's **Sent Items**. Put a mailbox in `bcc` as proof of sending (now `itprogram3`) and look in its Inbox.
 - "Accepted" in the history table means the mail server took the mail. It does not mean delivered or read.
-- **Test mails** (the **Send Test** buttons of the Test Mail panel, which call `POST /api/admin/auto-jobs/:id/test`, and the test scripts) go **only** to the test address. Which address, the first one found wins: a script's `--to=`, then the address set on the Auto Jobs page (Test Mail panel, `GET` / `POST /api/admin/auto-jobs/test-address`, saved in `backend/data/auto-jobs-test-to.json` on this machine, read on every test), then `testTo` in the config (`testOverrides` in `backend/jobs/jobConfig.js`). The page takes exactly one company address (`allowedDomains`; a list, comma, semicolon or space is refused); saving an empty address clears it, so `testTo` is used again. Never to a job's `to` / `cc` / `bcc` (cc and bcc are always empty for a test); without a test address the test is refused. Each job has a Send Test button (asks first and names the address; at most once a minute per job); the Old Pending test sends one mail per sales group that has orders, all to the test address. A test mail is the same mail as the real one, the subject has no `[TEST]` (decided 2026-12-22). It writes no state, history, ledger, sent file or database row. One rule for every job: `recipientsFor` in `backend/jobs/jobConfig.js`.
+- **Test mails** (the **Send Test** button of the [Test Mail page](#test-mail-page), which calls `POST /api/admin/auto-jobs/:id/test`, and the test scripts) go **only** to the test address. Which address, the first one found wins: a script's `--to=`, then the address set on the Test Mail page (`GET` / `POST /api/admin/auto-jobs/test-address`, saved in `backend/data/auto-jobs-test-to.json` on this machine, read on every test), then `testTo` in the config (`testOverrides` in `backend/jobs/jobConfig.js`). The page takes exactly one company address (`allowedDomains`; a list, comma, semicolon or space is refused); saving an empty address clears it, so `testTo` is used again. Never to a job's `to` / `cc` / `bcc` (cc and bcc are always empty for a test); without a test address the test is refused. Send Test asks first and names the address (at most once a minute per job); the Old Pending test sends one mail per sales group that has orders, all to the test address. A test mail is the same mail as the real one, the subject has no `[TEST]` (decided 2026-12-22). It writes no state, history, ledger, sent file or database row. One rule for every job: `recipientsFor` in `backend/jobs/jobConfig.js`.
 
 ## `.env` keys
 
@@ -93,7 +94,8 @@ The top band of the page has a Scheduler On/Off switch (admin only). A click ask
 4. Show its steps in the page by declaring them in the job module (the page reads them from the status API).
 5. If the job works on some days of the week only, add `runDays` to the job module (see "Run days" below). Without it the job works every day.
 6. If a manual press may stand in for the scheduled round (the silver rate job does), add `manualRunEndsRound` to the job module (see "Run now buttons and the scheduler"). Without it a press stays outside the scheduler.
-7. Write `docs/modules/auto-jobs-<name>.md` for the job, add a row to the Jobs table above, and update `docs/api/endpoints.md`.
+7. The job shows up on the Test Mail page by itself, with a general text. If its test has a rule that surprises people, add an entry to `frontend/src/config/testMailNotes.ts`.
+8. Write `docs/modules/auto-jobs-<name>.md` for the job, add a row to the Jobs table above, and update `docs/api/endpoints.md`.
 
 ## Run days (a job that works on some days only)
 
@@ -129,7 +131,12 @@ Files of one job are in that job's doc.
 | `frontend/src/components/dashboard/autoJobs/JobRecipients.tsx` | Recipient summary and list shared by the job cards |
 | `backend/jobs/jobConfig.js` | Loads and checks `config/autoJobs.json` and recipients; `recipientsFor` (test mail only to the test address), `testOverrides` (which test address: `--to=`, then the page setting, then `testTo`), `readJobConfig`, `retrySettings` |
 | `backend/jobs/testMailOptions.js` | Reads / saves the test address set on the page (`data/auto-jobs-test-to.json`, one company address, empty = cleared) |
-| `frontend/src/components/dashboard/autoJobs/TestMailPanel.tsx`, `frontend/src/services/testMailAPI.ts` | The Test Mail panel: the test address in use and where it comes from, the address field (Save, Use Config Address), one Send Test button per job with a confirmation that names the address |
+| `frontend/src/pages/admin/TestMailPage.tsx`, `frontend/src/components/dashboard/autoJobs/TestMailDashboard.tsx` | The Test Mail page: reads the jobs and the test address, keeps the chosen mail and the typed address |
+| `TestMailAddress.tsx`, `TestMailJobList.tsx`, `TestMailAction.tsx`, `TestMailViewer.tsx`, `ClawdScene.tsx`, `TestMailSkeleton.tsx`, `testMail.css` (same folder) | Its parts: the address strip, the mails on the left, the strip with the question, Preview and Send Test, the mail area, the big Clawd of an empty area, the first load, the layout |
+| `useTestMailRuns.ts`, `testMailState.ts` (same folder) | The sends and previews of the visit, one record per job (so jobs never block each other), the 60-second wait, and the words and poses of each state |
+| `frontend/src/config/testMailNotes.ts` | What the page says about each mail (what it holds, the rules of its test), by job id; a job without an entry gets a general text |
+| `frontend/src/services/testMailAPI.ts` | Reads and saves the test address, sends a test |
+| `frontend/src/components/dashboard/autoJobs/MailPreviewDialog.tsx`, `MailPreviewFrame.tsx` | The previewed mail in a sandboxed frame with one footer that fits every job; the dialog is used by the job cards and by Open Larger |
 | `backend/scripts/test-test-address.js` | Check: which test address wins, one company address only, a damaged file falls back to `testTo` (temporary folder, no mail) |
 | `backend/jobs/thaiTime.js` | Thai time and date helpers: `thaiNow`, `todayThai`, `addDays`, `monthStart`, month names, `formatDayLong` ("10 December 2026"), `formatDayShort` ("Dec 10, 2026"), `clock12` |
 | `backend/jobs/mailFormat.js` | Number and text formats of the mails: `money` (1,234.56), `fixed2` (silver, no commas), `whole`, `esc` |
@@ -144,16 +151,36 @@ Files of one job are in that job's doc.
 | `backend/routes/systemNotice.js` | Test-banner flag for the frontend |
 | `frontend/src/components/dashboard/autoJobs/AutoJobsMascotBand.tsx` | Top of the page, one flat row: one Clawd per run of today (turned-on jobs only; each in the pose of its own status, with run time and job name), a bold sentence (a problem first, else "Today I send N mails and save N rates") with a second line (how many done, what is next), and the Scheduler switch, Thailand time and job count at the right |
 | `frontend/src/components/dashboard/autoJobs/AutoJobRoutineList.tsx` | "Routines" list on the left: one row per job in `config/autoJobs.json` (mini Clawd, name, daily time, status). A new job shows up by itself; the row picks which job the right side shows |
-| `frontend/src/components/dashboard/autoJobs/clawdPoses.ts`, `ClawdMascot.tsx` | Clawd as a 16 x 11 pixel grid, 8 poses with two frames each (blink or beat); accent marks take the status color; hidden from screen readers; still when reduced motion is on |
+| `frontend/src/components/dashboard/autoJobs/ClawdMascot.tsx`, `clawdPoses.ts`, `clawdRig.ts`, `clawd.css`, `clawdClock.ts` | Clawd on a 16 x 11 pixel grid, 12 poses: the component, the names, the drawing (a tree of parts per pose), the moves, and the one slow clock that drives them; hidden from screen readers; still when reduced motion is on |
 | `frontend/src/components/dashboard/autoJobs/mascotSpeech.ts` | Status to pose map, the list of today's runs (`dayRuns`), and Clawd's sentences |
 | `frontend/src/pages/admin/AutoJobsPage.tsx` | The page (live; the Preview sample states open only with `?preview=1`) |
 | `frontend/src/components/layout/SystemNoticeBanner.tsx` | "Data is being tested" banner |
 
 ## Page layout
 
-One screen at 1440x900 without scrolling the page: the summary band on top (one flat row, no speech bubble), then the Routines list on the left (260 px) and the selected routine on the right: header, one-row step line, price and attempts line, message line, a one-line recipient summary (the table opens with "Show list"), the Run now panel (Kitco price on two lines, the three latest rows of today's `Info_UpMatCurr`, newest first, the rest scroll inside the table), the Test Mail panel (live page only: the test address line, the address field, one row per job with its Send Test button and last answer), and the run history, which takes the height that is left and scrolls inside itself with a sticky header (at least 160 px). If the screen is too short the whole page scrolls instead. Under the 1120 px container breakpoint the list becomes a row on top and the history is capped at 360 px. The layout classes are in `autoJobs.css` (`.autojobs-layout`).
+One screen at 1440x900 without scrolling the page: the summary band on top (one flat row, no speech bubble), then the Routines list on the left (260 px) and the selected routine on the right: header, one-row step line, price and attempts line, message line, a one-line recipient summary (the table opens with "Show list"), the Run now panel (Kitco price on two lines, the three latest rows of today's `Info_UpMatCurr`, newest first, the rest scroll inside the table), the small **Open Test Mail** link (live page only, not shown to a user whose menu permissions leave out Test Mail; it opens the Test Mail page on the same mail), and the run history, which takes the height that is left and scrolls inside itself with a sticky header (at least 160 px). If the screen is too short the whole page scrolls instead. Under the 1120 px container breakpoint the list becomes a row on top and the history is capped at 360 px. The layout classes are in `autoJobs.css` (`.autojobs-layout`).
 
-A small Clawd also stands in each row of the Routines list (pose of that job) and beside the "Run now" heading (working while a manual run is going, happy or X eyes for 6 seconds after). Colors come from the `--color-mascot-*` tokens in `index.css` (body, shade, eyes; the light theme has its own body color); the accent marks take the status color. The animation is a two-frame swap in CSS and stops when the user asks for reduced motion. The SVG is hidden from screen readers because the status is always written next to it. To add or change a pose edit `clawdPoses.ts` (`buildFrame` draws a frame from eyes, arms, lift and accent cells) and `mascotSpeech.ts`. Preview mode has a state for every pose (including "Not run" and "Scheduler off").
+A small Clawd also stands in each row of the Routines list (pose of that job) and beside the "Run now" heading (working while a manual run is going, happy or X eyes for 6 seconds after). Preview mode has a state for every pose of this page (including "Not run" and "Scheduler off").
+
+## Test Mail page
+
+Security & Audit > Test Mail (`/admin/auto-jobs/test-mail`, admin only, menu id `admin-test-mail`). The admin checks here how an automatic mail looks before real readers get it: pick a mail, look at it, send it to the one test address, see whether it went out. A test mail is the real mail with real data; only the recipient changes and nothing is saved. The recipients in the status are the **real** readers, so this page never shows them. `?job=<id>` opens the page on that mail.
+
+**Layout.** One screen at 1440x900; the mail scrolls inside its frame. Under the 1120 px container breakpoint the mails go on top and the page scrolls.
+
+- **Top strip, always visible:** the address in use with who set it and when (or that it comes from `testTo`), the field with **Save** and **Clear**, and the line that says the data is real. A typed address that is not saved is marked "Not saved yet", and the question before a send says it again, because the server uses the saved one.
+- **Left:** one row per job of `GET /api/admin/auto-jobs/status`: schedule on or off, the last test of this visit with its time, the seconds until the next test.
+- **Right:** what the mail holds and the rules of its test (`testMailNotes.ts`), the strip with **Preview** and **Send Test**, and the mail.
+
+**Behaviour.**
+
+- **Send Test** reads the test address again, then asks and names it. Escape says no. The Enter that opened the question cannot also answer it.
+- Every job has its own state, so a mail on its way never blocks another one.
+- After a press the button counts down the 60 seconds of the server (from the press, also after a failed or skipped test). A 429 (tested in another window, or still working) becomes a countdown too, not an error.
+- Answers: **Sent**, **No mail went out** (the call worked but the job skipped, with the reason) or **Failed** with the reason. They live in the page only: leaving or reloading it clears them.
+- **Preview** is built only when pressed, because each one reads the database, Kitco or the bank. It stays while other mails are opened, and **Open Larger** shows it without a new read. Attached files are never shown.
+- **Refresh** (top bar) reads the jobs and the address again and keeps the typed address, the answers and the previews.
+- The question takes the place of the status line (both share one grid cell) and the skeleton has the same boxes, so nothing moves when an answer arrives.
 
 ## Mascot (Clawd)
 
@@ -161,14 +188,29 @@ The page is led by Clawd, a pixel mascot, so the state can be read at a glance. 
 
 | Status | Pose | Sentence (example) |
 |---|---|---|
-| Waiting | Sits, blinks | I am waiting for 08:00. Then I read the price and send the mail. |
-| Running | Types, dots move | Working on it now: reading the price and sending the mail… |
-| Retrying | Looks up, sweat | Not done yet. I try again at 16:53. |
+| Waiting | Breathes, blinks, looks around, waves a claw, sometimes takes a few crab steps | I am waiting for 08:00. Then I read the price and send the mail. |
+| Running | Types on a laptop, dots move | Working on it now: reading the price and sending the mail… |
+| Retrying | Looks up, sweat, shivers | Not done yet. I try again at 16:53. |
 | Sent | Arms up, hops, confetti | All done: silver 41.97 USD/oz. See you 17 Dec, 08:00. |
 | Failed | X eyes, alert mark | I could not send it today and stopped trying. |
 | Disabled or scheduler off | Asleep, Z marks | Zzz… The scheduler is off on this backend. |
 | Skipped (weekend) | Shrugs | Nothing to send today. |
-| Not run | Puzzled, alert mark | I did not run at 08:00. The backend may have been off then. |
+| Not run | Puzzled, question mark | I did not run at 08:00. The backend may have been off then. |
+
+On the Test Mail page Clawd also has four mail poses:
+
+| Moment | Pose |
+|---|---|
+| Asks before a send | Holds the envelope up |
+| A test is on its way | Runs with the envelope |
+| A preview is being built | Reads the page |
+| Waits for the next test | Holds an hourglass |
+
+A result shows the Sent, Skipped or Failed pose for 6 seconds. No test address = puzzled, no mail open = asleep.
+
+**How it is made.** `clawdRig.ts` draws each pose as a tree of parts (legs, shell, eyes, claws, what it holds), and the drawing alone must already say the state. `clawd.css` moves the parts in jumps, never in slides. `clawdClock.ts` moves the time of every Clawd on the page from one timer, 10 steps a second, instead of 60 frames a second (the idle Auto Jobs page went from about 8 % to 4 % of one CPU core), so no position may be shorter than 0.1 second. Each Clawd starts at its own moment, so a row of them never blinks as one, and a waiting Clawd cheers under the pointer. With reduced motion nothing moves. Colors come from the `--color-mascot-*` tokens in `index.css` (body, shade, eyes; the light theme has its own body color), and the marks take the status color. The SVG is hidden from screen readers because the status is always written next to it.
+
+To add or change a pose: the name in `clawdPoses.ts`, the drawing in `clawdRig.ts`, the moves in `clawd.css`, and which state shows it in `mascotSpeech.ts` (Auto Jobs page) or `testMailState.ts` (Test Mail page). A pose stays inside the 16 x 11 grid, otherwise a scrolling list cuts it.
 
 ## Rules that must stay
 

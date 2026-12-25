@@ -38,7 +38,7 @@ Job id `approveDate`, label "Approve Date Mail". Built to replace the legacy mai
 
 ## Test mail
 
-- **Test mail:** the same mail as the real one (same subject, no `[TEST]`), sent only to the test address (the one set in the **Test Mail** panel of the Auto Jobs page, else `testTo` in the config; see `auto-jobs.md`), never to the round's to / cc / bcc. It writes no ledger. It carries the orders waiting now (the same read as the next round: orders already mailed are left out), so right after a round has mailed everything it shows the "No orders received" layout.
+- **Test mail:** the same mail as the real one (same subject, no `[TEST]`), sent only to the test address (the one set on the **Test Mail** page, else `testTo` in the config; see `auto-jobs.md`), never to the round's to / cc / bcc. It writes no ledger. It carries the orders waiting now (the same read as the next round: orders already mailed are left out), so right after a round has mailed everything it shows the "No orders received" layout.
 - **Check without sending:** `node scripts/test-approve-date.js` (logic checks) and `node scripts/test-approve-date.js --db` (reads the orders the next mail would hold; `--since=YYYY-MM-DD` lists every order Sales approved since that day, ledger not used; SELECT only).
 
 ## Excel file (attached to the mail, downloaded from Run now)

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { ErpButton } from '../../ui/ErpButtons';
 import type { MailPreview } from '../../../types/autoJobs';
+import { MailPreviewFrame } from './MailPreviewFrame';
 import './autoJobs.css';
 
 interface MailPreviewDialogProps {
@@ -10,8 +11,7 @@ interface MailPreviewDialogProps {
 }
 
 /**
- * The mail as it would be sent now, in a modal dialog. The mail page sits in a sandboxed frame (no scripts), so nothing in it can touch the app.
- * It is a browser view: Outlook draws a few things differently (for example square corners).
+ * The mail as it would be sent now, in a modal dialog: opened by Preview mail in a Run now panel and by Open Larger on the Test Mail page.
  */
 export function MailPreviewDialog({ preview, onClose }: MailPreviewDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -38,10 +38,7 @@ export function MailPreviewDialog({ preview, onClose }: MailPreviewDialogProps) 
         </div>
         <ErpButton variant="ghost" size="sm" icon={<X size={14} aria-hidden="true" />} onClick={() => ref.current?.close()}>Close</ErpButton>
       </div>
-      <iframe title="Mail preview" sandbox="" srcDoc={preview.html} className="flex-1 min-h-0 w-full border-0" />
-      <p className="m-0 px-4 py-2 border-t border-[var(--color-border-light)] text-[length:var(--erp-text-dense)] text-[var(--color-text-tertiary)]">
-        Nothing was sent or saved. Price read at {preview.nowThai} Thai time; the charts show the database as it is now. This is a browser view, so Outlook may draw small details differently.
-      </p>
+      <MailPreviewFrame preview={preview} />
     </dialog>
   );
 }

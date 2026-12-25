@@ -1,0 +1,105 @@
+/* Test Mail page: the address on top, the mails on the left, the chosen mail on the right. The mail area takes the height that is left,
+   so the page fits one screen; the mail scrolls inside its frame. Under the 1120px container breakpoint the mails go on top and the page scrolls. */
+.testmail-address__line { min-height: 20px; }
+
+.testmail-layout {
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  column-gap: 24px;
+  flex: 1 1 auto;
+  min-height: 560px;
+}
+
+/* Many jobs: the list scrolls by itself, the chosen mail stays in view */
+.testmail-jobs {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.testmail-work {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+/* Only the mail area gives way when the room is small; the note and the strip with the buttons keep their height */
+.testmail-work > * { flex: none; }
+
+.testmail-rules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  column-gap: 32px;
+  align-content: start;
+  min-height: 36px; /* two lines, so the strip below stays in place from mail to mail */
+}
+
+/* Two things in one cell: the one that is off is hidden but keeps its room, so swapping them moves nothing */
+.testmail-stack {
+  display: grid;
+  align-items: center;
+}
+.testmail-stack > * { grid-area: 1 / 1; min-width: 0; }
+.testmail-stack > [data-off] { visibility: hidden; }
+/* With reduced motion the app gives every element a very short transition (index.css). Here it would show the question some frames late,
+   and the keyboard focus cannot go to a button that is still hidden */
+.testmail-stack :not(.erp-btn) { transition-property: none; }
+
+.testmail-action {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 16px;
+  row-gap: 8px;
+  min-height: 94px;
+  padding-block: 8px;
+  border-block: 1px solid var(--color-border-light);
+}
+/* A long reason scrolls here, the buttons stay where they are */
+.testmail-action__detail { min-height: 18px; max-height: 54px; overflow-y: auto; }
+
+.testmail-work > .testmail-viewer {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The bars of the first load, as tall as the text of the first mail */
+.testmail-skeleton__holds { width: min(520px, 90%); height: 20px; }
+.testmail-skeleton__rules { height: 36px; }
+.testmail-skeleton__buttons { width: 220px; height: 32px; }
+
+@container app-main (max-width: 1120px) {
+  .testmail-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    row-gap: 14px;
+    flex-shrink: 0;
+    min-height: 0;
+  }
+  .testmail-jobs { overflow-y: visible; }
+  .testmail-jobs__list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    column-gap: 12px;
+  }
+  .testmail-work > .testmail-viewer { min-height: 460px; }
+  .testmail-work > .testmail-viewer--mail { min-height: min(78dvh, 760px); } /* the page scrolls here, so the mail gets about one screen */
+}
+
+@container app-main (max-width: 620px) {
+  .testmail-address__line { min-height: 40px; } /* name, date and address need two lines here */
+  .testmail-rules { min-height: 0; }
+  .testmail-skeleton__holds { height: 40px; }
+  .testmail-skeleton__rules { height: 72px; }
+  .testmail-skeleton__say { min-height: 76px; }
+  .testmail-skeleton__buttons { width: auto; }
+  .testmail-action { grid-template-columns: auto minmax(0, 1fr); }
+  .testmail-action__clawd { width: 64px; height: 44px; align-self: start; }
+  .testmail-action__buttons { grid-column: 1 / -1; }
+  .testmail-action__buttons > div > * { flex: 1 1 0; }
+  .testmail-action__buttons .erp-btn { width: 100%; }
+}

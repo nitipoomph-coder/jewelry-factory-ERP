@@ -64,9 +64,10 @@ A reader asked for it on 2026-12-23 (they worked the price out by hand from the 
 
 ## Test mail
 
-The Auto Jobs page has no test-mail button any more (it was removed; use **Send mail** in the manual run panel, or the command line below).
-- `node scripts/test-silver-mail.js` sends the same mail as the real one (no `[TEST]` in the subject) **only to the test address** (`testTo` in the config, or `--to=`), never to the job's to / cc / bcc; no database save. `--dry-run` prints only.
-- The backend route `POST /api/admin/auto-jobs/:id/test` still exists (same rule: test address only, no history or state, once a minute per job) but no page calls it.
+Send it from the **Test Mail** page (Security & Audit > Test Mail, see [auto-jobs.md](auto-jobs.md#test-mail-page)) or from the command line below. A test has no round: it always uses the 08:00 price, so it fails before 08:00 and on a market holiday (no 08:00 price that day), and it is skipped on Saturday and Sunday. Preview uses the latest price, so its number can differ, and it fails while the market is closed.
+
+- `node scripts/test-silver-mail.js` sends the same mail as the real one (no `[TEST]` in the subject) **only to the test address** (`--to=`, else the one set on the Test Mail page, else `testTo` in the config), never to the job's to / cc / bcc; no database save. `--dry-run` prints only.
+- The Test Mail page calls `POST /api/admin/auto-jobs/silverRate/test` (same rule: test address only, no history or state, once a minute per job).
 
 ## Files
 
@@ -82,7 +83,7 @@ The Auto Jobs page has no test-mail button any more (it was removed; use **Send 
 | `frontend/src/components/dashboard/autoJobs/silverManualLock.ts` | Are the three Run now buttons locked: open only when a round of today is retrying, gave up, did not run, or has a failed step |
 | `frontend/src/components/dashboard/autoJobs/SilverRateManualRun.tsx` | The "Run now" panel: Kitco price now, today's database rows, and the three buttons (mini Clawd reacts while a run works and for 6 s after) |
 | `frontend/src/components/dashboard/autoJobs/SilverBahtTableSwitch.tsx` | The Baht table switch on the silver card (reads and saves through `services/silverMailOptionsAPI.ts`, uses `SchedulerSwitch` with its own label and questions) |
-| `frontend/src/components/dashboard/autoJobs/MailPreviewDialog.tsx` | Modal dialog of the Preview mail button: subject line and the mail in a sandboxed frame |
+| `frontend/src/components/dashboard/autoJobs/MailPreviewDialog.tsx` | Modal dialog of the Preview mail button (and of Open Larger on the Test Mail page): subject line and the mail in a sandboxed frame (`MailPreviewFrame.tsx`) |
 | `backend/scripts/test-silver-mail.js` | Command-line test of the silver mail |
 | `backend/scripts/test-silver-rounds.js` | Checks of the 08:00 / 09:00 rounds: price hour of each round, the 09:00 round adds one row (force) and never a second one on a retry, a day-rows read problem = no save but the mail goes (stubs, no network, no database, no mail) |
 | `backend/scripts/test-silver-baht-table.js` | Checks of the baht table and its On/Off switch (switch file in a temporary folder) (formula, rounding from the printed numbers, rows, source line, the reader's table look (size, black grid, same rows), no rate = no table); no network, no database, no mail |

@@ -98,6 +98,11 @@ export const BREADCRUMBS = {
     { label: 'Auto Jobs' },
   ],
 
+  TEST_MAIL: [
+    { label: 'Security & Audit' },
+    { label: 'Test Mail' },
+  ],
+
   AGING_REPORT: [
     { label: 'Subcontract Management' },
     { label: 'Aging Report' },

@@ -84,7 +84,7 @@ gemstone-lifecycle-management/
     │       │   │   │   └── ProductionDashboardSkeleton.tsx # Loading skeleton
     │       │   │   ├── materialReadiness/       # Material Readiness (Board, Timeline, Table, line drawer, standard packaging list, Parts tab with packaging stock, skeleton, photo, format helpers)
     │       │   │   ├── subcontractAging/        # Subcontract Aging Report (age cells, Lines and Vendors tables, skeleton, format helpers; config/agingBuckets.ts, types/subcontract.ts)
-    │       │   │   ├── autoJobs/                # Auto Jobs status page (live from the API; sample states only with ?preview=1): AutoJobsDashboard, AutoJobCard (silver, one round at a time with a 08:00 / 09:00 round picker), ApproveDateCard (one row per round + Run now), ApproveDateExcelSwitch (Excel file On/Off of the Approve Date mail; services/approveMailOptionsAPI.ts), ApproveDateManualRun, SalesTargetCard (Friday sales-target job + Run now), SalesTargetManualRun, OldPendingCard (Friday old pending orders job + Run now), OldPendingManualRun (one row per sales name: orders, group, Excel file, recipients), JobRecipients, AutoJobRoutineList, MailPreviewDialog (left list of routines), AutoJobsMascotBand (one flat row: Clawd + one-sentence status + Scheduler switch), SchedulerSwitch (On/Off switch with confirm: the Scheduler, also the silver Baht table switch), SilverBahtTableSwitch (Baht table On/Off of the silver mail, on the silver card; services/silverMailOptionsAPI.ts), ClawdMascot / clawdPoses (pixel mascot, 8 poses), mascotSpeech (status to pose and sentence), PipelineSteps (one-row animated step line), SilverRateManualRun (Run now buttons, locked unless a round has trouble (silverManualLock.ts) or Unlock is pressed, + Kitco/database check), TestMailPanel (live page only: the one test address of every job, set here or `testTo` in the config, and a Send Test button per job with a confirmation; services/testMailAPI.ts), AutoJobHistoryTable, AutoJobsSkeleton, autoJobFormat, autoJobs.css; config/autoJobPreview.ts, types/autoJobs.ts, services/autoJobsAPI.ts
+    │       │   │   ├── autoJobs/                # Auto Jobs status page (live from the API; sample states only with ?preview=1): AutoJobsDashboard, AutoJobCard (silver, one round at a time with a 08:00 / 09:00 round picker), ApproveDateCard (one row per round + Run now), ApproveDateExcelSwitch (Excel file On/Off of the Approve Date mail; services/approveMailOptionsAPI.ts), ApproveDateManualRun, SalesTargetCard (Friday sales-target job + Run now), SalesTargetManualRun, OldPendingCard (Friday old pending orders job + Run now), OldPendingManualRun (one row per sales name: orders, group, Excel file, recipients), JobRecipients, AutoJobRoutineList (left list of routines), MailPreviewDialog / MailPreviewFrame (the previewed mail in a sandboxed frame), AutoJobsMascotBand (one flat row: Clawd + one-sentence status + Scheduler switch), SchedulerSwitch (On/Off switch with confirm: the Scheduler, also the silver Baht table switch), SilverBahtTableSwitch (Baht table On/Off of the silver mail, on the silver card; services/silverMailOptionsAPI.ts), ClawdMascot / clawdPoses / clawdRig / clawd.css / clawdClock (pixel mascot, 12 poses: component, names, drawing, moves, one slow clock), mascotSpeech (status to pose and sentence), PipelineSteps (one-row animated step line), SilverRateManualRun (Run now buttons, locked unless a round has trouble (silverManualLock.ts) or Unlock is pressed, + Kitco/database check), AutoJobHistoryTable, AutoJobsSkeleton, autoJobFormat, autoJobs.css; config/autoJobPreview.ts, types/autoJobs.ts, services/autoJobsAPI.ts. Same folder, the Test Mail page: TestMailDashboard, TestMailAddress (the one test address of every job, set here or `testTo` in the config), TestMailJobList, TestMailAction (question, Preview, Send Test, countdown), TestMailViewer (the mail), ClawdScene (big Clawd with a sentence), TestMailSkeleton, useTestMailRuns + testMailState (sends and previews, one record per job), testMail.css; config/testMailNotes.ts, services/testMailAPI.ts
     │       │   │   ├── productionForecast/
     │       │   │   │   ├── ProductionForecastChart.tsx  # ComposedChart for forecast
     │       │   │   │   ├── ProductionForecastDashboard.tsx # Dashboard wrapper
@@ -117,7 +117,8 @@ gemstone-lifecycle-management/
     │       │
     │       ├── pages/
     │       │   ├── admin/
-    │       │   │   └── AutoJobsPage.tsx       # Auto Jobs status (/admin/auto-jobs, admin only; sample states with ?preview=1)
+    │       │   │   ├── AutoJobsPage.tsx       # Auto Jobs status (/admin/auto-jobs, admin only; sample states with ?preview=1)
+    │       │   │   └── TestMailPage.tsx       # Test Mail (/admin/auto-jobs/test-mail, admin only): look at an automatic mail and send it to the one test address
     │       │   ├── audit/
     │       │   │   └── CCTVAuditPage.tsx      # 🛡️ CCTV IT Audit Report (/audit/cctv-report)
     │       │   ├── login/                     # Authentication page feature folder
@@ -187,6 +188,7 @@ gemstone-lifecycle-management/
     │       │   ├── menuConfig.ts           # Sidebar menu structure definition (role-based)
     │       │   ├── formConfigs.ts          # Document form field configurations (all doc types)
     │       │   ├── customerGroups.ts       # SSOT for customer group mapping (N008, MLT, etc.)
+    │       │   ├── testMailNotes.ts        # What the Test Mail page says about each mail (holds, rules of a test), by job id
     │       │   ├── poExclusions.ts         # Exclude-by-PO options (ids match PO_EXCLUSIONS in backend/utils/dateFilters.js)
     │       │   ├── orderDetailColumns.ts   # Order detail table column definitions
     │       │   └── productionSummaryConfig.ts # Production step/group/mode definitions
@@ -207,7 +209,7 @@ gemstone-lifecycle-management/
     │       │   ├── navigationUtils.ts        # Navigation utility helpers
     │       │   ├── photoUrl.ts               # Photo URL builder (psPhotoUrl, attachPhotoFallback)
     │       │   ├── printChart.ts             # Print chart utility
-    │       │   ├── errors.ts                 # Error utility types
+    │       │   ├── errors.ts                 # getErrorMessage, ApiError (an API error that keeps its HTTP status), getErrorStatus
     │       │   ├── exportPOTrackerExcel.ts   # 📊 Excel export for PO Tracker data
     │       │   ├── exportOrderDetailExcel.ts # 📊 Excel export for Order Detail data
     │       │
@@ -281,7 +283,7 @@ gemstone-lifecycle-management/
         │   ├── approveDateJob.js      # Approve Date mail, two rounds a day (jobs.approveDate.times): orders approved since the previous round (SELECT only), summary + order table, Preview and Run now
         │   ├── approveWindow.js       # Calendar helpers of the rounds (weekend, previous working day, round names)
         │   ├── approveMailOptions.js  # Excel file On/Off of the Approve Date mail, saved in data/approve-date-options.json (no file = off)
-        │   ├── testMailOptions.js     # Test address set on the Auto Jobs page (one company address), saved in data/auto-jobs-test-to.json; testOverrides in jobConfig.js: --to=, then this, then testTo
+        │   ├── testMailOptions.js     # Test address set on the Test Mail page (one company address), saved in data/auto-jobs-test-to.json; testOverrides in jobConfig.js: --to=, then this, then testTo
         │   ├── approveExcel.js        # Excel file of the Approve Date mail (`Order_Approve_<yyyy-MM-dd>_<12|18>.xlsx`: one sheet "Order": Order, Cust, QTY of the BBC orders, exceljs); attached to the mail and downloaded from Run now
         │   ├── excelFormat.js         # Helpers for jobs that attach an Excel file (exceljs colours, file name from the subject, attachment object)
         │   ├── approveLedger.js       # Ledger file of the orders the Approve Date mail already carried (data/approve-date-ledger.json) and the order picking

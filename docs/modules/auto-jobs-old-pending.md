@@ -64,7 +64,7 @@ Job id `oldPending`, label "Old Pending Orders Mail", one run a day (`time`), st
 - **Several mails in one run:** each mail the server accepts is written to `backend/data/old-pending-sent.json` (the date and the group names; not in git). The scheduler retries a whole run, so a retry after a failure sends only the groups still missing and nobody gets the same mail twice. A new Friday starts a new list. Only the scheduled run reads and writes this file.
 - **A group that fails:** the server rejects every address of its mail, the send throws, or one of its Excel files cannot be built (the mail never goes out without its files, because the text names them). The other groups still go; the run fails and is retried after `retryEveryMinutes` with only the missing groups.
 - **Send mail now (Run now panel):** works on any day, sends every group that has orders now, and neither reads nor writes the sent file. So a press on a Friday before 08:00 and the 08:00 run both send, and a press after the 08:00 run sends the same mails again. Use it for a missed Friday or a check, not on a normal Friday.
-- **Test mail** (the shared endpoint `POST /api/admin/auto-jobs/oldPending/test`; the page has no test button): the same mails (same subject, same Excel files), only to `testTo` in the config, with cc and bcc empty, on any day; it writes nothing.
+- **Test mail** (the Test Mail page, `POST /api/admin/auto-jobs/oldPending/test`): the same mails (same subject, same Excel files), only to the test address, with cc and bcc empty, on any day; it writes nothing.
 - **No database save:** a "save" action is refused (Skipped, "This job has no database save").
 
 ## Data rule
@@ -131,13 +131,12 @@ On the job's page (Auto Jobs > Old Pending Orders Mail):
 
 - The routine list on the Auto Jobs page says "Daily 08:00" for this Friday job (shared `AutoJobRoutineList.tsx`).
 - The job card shows no recipient list or per-address server answers: the shared status view reads only job-level `to` / `cc`, and this job keeps its recipients per group (the Run now panel shows them).
-- The Preview dialog's footer still has the silver wording ("Price read at ...; the charts show ...").
 - No button on the page downloads the Excel file (it is in every mail; a dry run in a script returns it).
 
 ## Rules that must stay
 
 - **Database:** SELECT only on `OrdHD` / `OrdDT` `WITH (NOLOCK)`, parameterized, one query. No write, no stored procedure, no new SQL object.
 - **Customers:** by code only. Never add the customer name (mail, Excel file, page, logs).
-- **Test mail:** only to `testTo`, the same subject as the real mail, nothing written.
+- **Test mail:** only to the test address, the same subject as the real mail, nothing written.
 - **Colours:** none in the job file; they come from `backend/jobs/mailTheme.js` (`node scripts/test-mail-colours.js`).
 - **Excel files:** a group's mail never goes out without them.

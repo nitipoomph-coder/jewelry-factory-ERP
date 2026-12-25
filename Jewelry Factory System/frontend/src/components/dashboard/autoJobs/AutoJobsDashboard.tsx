@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { AlertTriangle, MailCheck } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
 import PageHeader from '../../layout/PageHeader';
 import { ErpButton, ErpSegmentedControl } from '../../ui/ErpButtons';
 import { BREADCRUMBS } from '../../../config/breadcrumbs';
@@ -8,6 +8,7 @@ import { PREVIEW_SCENARIOS, RUNNING_ACTIVE_STEPS, buildPreviewStatus, type Previ
 import { useTopbarRefresh } from '../../../hooks/useTopbarRefresh';
 import { downloadApproveExcel, fetchApprovePeek, fetchAutoJobsStatus, fetchMailPreview, fetchOldPendingPeek, fetchSalesTargetPeek, fetchSilverPeek, runAutoJob, setSchedulerEnabled } from '../../../services/autoJobsAPI';
 import type { AutoJobRunAction, AutoJobsStatus } from '../../../types/autoJobs';
+import { getStoredAllowedMenus, isRouteAllowedForMenus } from '../../../utils/authRedirect';
 import { ApproveDateCard } from './ApproveDateCard';
 import { AutoJobCard } from './AutoJobCard';
 import { AutoJobHistoryTable } from './AutoJobHistoryTable';
@@ -16,7 +17,6 @@ import { AutoJobsMascotBand } from './AutoJobsMascotBand';
 import { AutoJobsSkeleton } from './AutoJobsSkeleton';
 import { OldPendingCard } from './OldPendingCard';
 import { SalesTargetCard } from './SalesTargetCard';
-import { TestMailPanel } from './TestMailPanel';
 
 type Source = 'live' | 'preview';
 const SOURCE_OPTIONS: { value: Source; label: string }[] = [
@@ -26,6 +26,8 @@ const SOURCE_OPTIONS: { value: Source; label: string }[] = [
 
 const POLL_BUSY_MS = 3000; // while a job is running
 const POLL_IDLE_MS = 15000;
+
+const TEST_MAIL_PATH = '/admin/auto-jobs/test-mail';
 
 /** Ticks once a second so countdowns and the Thai clock move. */
 function useNowTick(): number {
@@ -54,6 +56,8 @@ export function AutoJobsDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const now = useNowTick();
+  // An admin whose menu permissions have Auto Jobs but not Test Mail gets no link: the route guard would only send them away
+  const [canOpenTestMail] = useState(() => isRouteAllowedForMenus(TEST_MAIL_PATH, getStoredAllowedMenus()));
 
   // Live data: one load per refresh, then a quiet poll (faster while a job runs)
   const anyRunning = live?.jobs.some(j => j.status === 'running') ?? false;
@@ -201,7 +205,12 @@ export function AutoJobsDashboard() {
                           ? <AutoJobCard key={selectedJob.id} job={selectedJob} now={now} manual={source === 'live' && selectedJob.id === 'silverRate' ? manual.silver : undefined} />
                           : <p className="m-0 text-[var(--color-text-tertiary)]">No jobs are set up. Add them in backend/config/autoJobs.json.</p>}
                 </div>
-                {source === 'live' && <TestMailPanel jobs={status.jobs} />}
+                {source === 'live' && canOpenTestMail && (
+                  <Link to={`${TEST_MAIL_PATH}${selectedJob ? `?job=${encodeURIComponent(selectedJob.id)}` : ''}`} title="Preview this mail, or send it to the test address only" className="erp-btn erp-btn--ghost erp-btn--sm self-start -ml-2.5 no-print">
+                    <MailCheck size={14} aria-hidden="true" />
+                    <span className="erp-btn__label">Open Test Mail</span>
+                  </Link>
+                )}
                 <AutoJobHistoryTable rows={status.history} jobLabels={jobLabels} />
               </div>
             </div>

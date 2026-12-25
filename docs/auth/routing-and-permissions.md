@@ -68,7 +68,7 @@ A user may open a page when their `allowedMenus` is unrestricted (`null`), conta
 | `/api/subcontract` (`/aging`) | `sub-aging` / `subcontract` | also `requireRole('admin','vmd')` |
 | `/api/material-search` | `material-search` / `order-tracker` | also `requireRole('admin','vmd')` |
 | `/api/procurement`, `/api/requisition`, `/api/sample` | — | `requireRole('admin','vmd')` only |
-| `/api/admin/audit`, `/api/admin/users`, `/api/admin/auto-jobs` | — | `requireRole('admin')` only (Security & Audit; Auto Jobs menu id `admin-auto-jobs`) |
+| `/api/admin/audit`, `/api/admin/users`, `/api/admin/auto-jobs` | — | `requireRole('admin')` only (Security & Audit; Auto Jobs menu id `admin-auto-jobs`, Test Mail menu id `admin-test-mail`) |
 | `/api/dashboard/years` | any signed-in user | year list metadata |
 | `/api/dashboard` (`/`), `/detail/:cardType` | `home` | Factory Overview |
 | `/api/dashboard/customer-summary` | `dash-cust` / `dash-matrix` / `sales-dashboard` | Sales Summary + Customer Report Matrix |
