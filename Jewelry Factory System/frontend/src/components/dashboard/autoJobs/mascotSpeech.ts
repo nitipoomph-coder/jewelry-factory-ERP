@@ -1,19 +1,6 @@
-import type { AutoJobTodayStatus, AutoJobView } from '../../../types/autoJobs';
-import { fmtThaiTime } from './autoJobFormat';
+import type { AutoJobTodayStatus, AutoJobView, AutoJobsStatus } from '../../../types/autoJobs';
 import type { ClawdPose } from './clawdPoses';
-
-/** Which pose says each job status */
-export const POSE_BY_STATUS: Record<AutoJobTodayStatus, ClawdPose> = {
-  waiting: 'waiting',
-  running: 'working',
-  retrying: 'worried',
-  ok: 'happy',
-  skipped: 'shrug',
-  gave_up: 'failed',
-  disabled: 'sleeping',
-  missed: 'confused',
-  idle: 'sleeping',
-};
+import { POSE_BY_STATUS, hhmm, restsToday, roundStatus } from './jobStory';
 
 /** A run that needs attention comes first in the sentence (most urgent first) */
 const PROBLEM_PRIORITY: AutoJobTodayStatus[] = ['running', 'gave_up', 'retrying', 'missed'];
@@ -42,15 +29,15 @@ export interface MascotLine {
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** Every run that will happen today, earliest first. Jobs that are turned off, or that do not work today (idle), have no run. */
-export function dayRuns(jobs: AutoJobView[]): DayRun[] {
+/** Every run that will happen today, earliest first. Jobs that are turned off, or that do not work today, have no run. */
+function dayRuns(jobs: AutoJobView[], now: number): DayRun[] {
   return jobs
-    .filter(job => job.enabled)
+    .filter(job => job.enabled && !restsToday(job, now))
     .flatMap(job => job.rounds.map(round => ({
       key: `${job.id}#${round.time}`,
       name: job.label.replace(/ Mail$/, ''),
       time: round.time,
-      status: round.status,
+      status: roundStatus(round),
       saves: job.savesToDb,
       nextAt: round.nextAt,
     })))
@@ -58,26 +45,27 @@ export function dayRuns(jobs: AutoJobView[]): DayRun[] {
     .sort((a, b) => a.time.localeCompare(b.time) || a.name.localeCompare(b.name));
 }
 
-/** Sentence for a run that needs attention */
+/** Sentence for a run that needs attention. Short, so it stays on one line and the page does not move. */
 function problemText(run: DayRun): string {
   const who = `${run.name} ${run.time}`;
   switch (run.status) {
-    case 'running': return `${who}: working on it now, reading the data and sending the mail…`;
-    case 'gave_up': return `${who}: I could not send it and stopped trying. The reason is on its card.`;
-    case 'retrying': return run.nextAt ? `${who}: not done yet. I try again at ${fmtThaiTime(run.nextAt).slice(0, 5)}.` : `${who}: not done yet. I will try again soon.`;
-    default: return `${who}: I did not run. The backend may have been off then.`;
+    case 'running': return `${who}: working on it now…`;
+    case 'gave_up': return `${who}: I gave up. Open it to see why.`;
+    case 'retrying': return run.nextAt ? `${who}: not done yet. I try again at ${hhmm(run.nextAt)}.` : `${who}: not done yet. I will try again soon.`;
+    default: return `${who}: I did not run. Open it to see why.`;
   }
 }
 
 /** Clawd's words for the page: what is sent or saved today and how far it is. One crab per run. */
-export function mascotLine(jobs: AutoJobView[], schedulerEnabled: boolean): MascotLine {
-  const runs = dayRuns(jobs);
+export function mascotLine({ jobs, schedulerEnabled, configError }: AutoJobsStatus, now: number): MascotLine {
+  const runs = dayRuns(jobs, now);
   if (!schedulerEnabled) {
-    return { pose: 'sleeping', headline: 'Zzz… The scheduler is off on this backend, so nothing is sent automatically.', detail: '', runs };
+    return { pose: 'sleeping', headline: 'Zzz… The scheduler is off, so nothing is sent by itself.', detail: 'Run by Hand still works.', runs };
   }
+  if (jobs.length === 0 && configError) return { pose: 'confused', headline: 'I cannot read my list of jobs, so I send nothing.', detail: '', runs };
   if (runs.length === 0) {
     const none = jobs.length === 0;
-    const resting = jobs.some(job => job.enabled && job.status === 'idle');
+    const resting = jobs.some(job => job.enabled);
     return {
       pose: none ? 'shrug' : 'sleeping',
       headline: none ? 'I have no jobs to run. Add one in backend/config/autoJobs.json.' : resting ? 'I have nothing to send today. Each job works on its own days.' : 'No job is turned on, so I have nothing to send today.',
@@ -102,14 +90,4 @@ export function mascotLine(jobs: AutoJobView[], schedulerEnabled: boolean): Masc
   }
   const pose: ClawdPose = next ? 'waiting' : done ? 'happy' : 'shrug';
   return { pose, headline: plan, detail, runs };
-}
-
-/** Sentence for the Run now mini mascot while a manual run is in progress or just finished */
-export function runMoodLabel(mood: 'idle' | 'working' | 'ok' | 'fail'): string {
-  switch (mood) {
-    case 'working': return 'On it…';
-    case 'ok': return 'Done';
-    case 'fail': return 'That did not work';
-    default: return 'Ready when you are';
-  }
 }

@@ -28,7 +28,8 @@ function step(): void {
 /** Puts the moves of one drawing on the clock, from their first step. Call it again when the pose changes. Returns the function that takes it off. */
 export function startClawd(svg: SVGSVGElement): () => void {
   if (typeof svg.getAnimations !== 'function') return () => {};
-  const crab: Crab = { startedAt: performance.now(), moves: svg.getAnimations({ subtree: true }) };
+  // Only the moves of clawd.css. With reduced motion a change of colour is a (very short) transition too, and that one must run by itself.
+  const crab: Crab = { startedAt: performance.now(), moves: svg.getAnimations({ subtree: true }).filter(move => move instanceof CSSAnimation) };
   for (const move of crab.moves) move.pause();
   crabs.add(crab);
   timer ??= setInterval(step, STEP_MS);

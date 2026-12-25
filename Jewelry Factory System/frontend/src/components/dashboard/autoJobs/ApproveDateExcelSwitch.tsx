@@ -31,6 +31,7 @@ export function ApproveDateExcelSwitch() {
         <SchedulerSwitch
           enabled={state.enabled}
           onChange={change}
+          option
           label="Excel file"
           askOn="Turn on? Every Approve Date mail from now on, the scheduled ones too, carries the Excel file of the BBC orders."
           askOff="Turn off? Every Approve Date mail from now on, the scheduled ones too, goes without the Excel file."

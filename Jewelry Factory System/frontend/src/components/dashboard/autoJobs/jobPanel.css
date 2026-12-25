@@ -1,0 +1,185 @@
+/* Auto Jobs, right side: one shell for every mail. No boxes: groups are held together by space, and the line under the tabs is the only long one. */
+.job-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  font-size: var(--erp-text-body);
+  line-height: 20px;
+  color: var(--color-text-primary);
+}
+.job-panel[hidden] { display: none; }
+/* The status is being read again: only what comes from the status dims, never a question that is open */
+.job-panel[aria-busy='true'] > .job-head > :not(.erp-btn), .job-panel[aria-busy='true'] .round-sheet__scroll { opacity: 0.5; pointer-events: none; }
+
+/* The answer */
+.job-head {
+  display: grid;
+  flex: none; /* never shrinks under its two lines on a phone */
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 20px;
+  min-height: 80px; /* a sentence of two lines moves nothing below it */
+  padding-bottom: 12px;
+}
+.job-head__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  margin: 0;
+  font-size: var(--erp-text-page);
+  font-weight: 700;
+  line-height: 28px;
+}
+.job-head__state { display: inline-flex; align-items: center; gap: 6px; font-size: var(--erp-text-section); }
+.job-head__text { margin: 0; font-size: var(--erp-text-panel); color: var(--color-text-secondary); }
+
+/* Tabs */
+.job-tabs { display: flex; flex: none; gap: 26px; overflow-x: auto; border-bottom: 1px solid var(--color-border-light); }
+.job-tab {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 1px 11px;
+  border: 0;
+  background: none;
+  color: var(--color-text-secondary);
+  font: 700 var(--erp-text-body) / 20px var(--font-body);
+  cursor: pointer;
+}
+.job-tab:hover, .job-tab[aria-selected='true'] { color: var(--color-text-primary); }
+.job-tab[aria-selected='true'] svg { color: var(--color-ui-interactive); }
+.job-tab::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--color-ui-interactive);
+  transform: scaleX(0);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.job-tab[aria-selected='true']::after { transform: scaleX(1); }
+.job-tab:focus-visible { outline: 2px solid var(--color-ui-interactive); outline-offset: -2px; border-radius: 4px; }
+.job-tab__alert { width: 7px; height: 7px; border-radius: 50%; background: var(--color-danger-600); }
+.job-tabpanel { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; padding-top: 22px; }
+.job-tabpanel[hidden] { display: none; }
+.job-tabpanel > * { min-height: 0; }
+
+/* Today: steps down the side, the rounds side by side */
+.round-sheet__scroll { overflow: auto; }
+/* Fixed widths: a round that goes from waiting to sent must not move the round next to it */
+.round-sheet { width: calc(172px + var(--rounds) * 290px); table-layout: fixed; border-collapse: collapse; text-align: left; }
+.round-sheet[data-rounds='1'] { width: 622px; } /* one round has the room for longer lines */
+.round-sheet thead td { width: 172px; }
+.round-sheet thead th { padding: 0 32px 12px 0; font-weight: 700; }
+.round-sheet__time { margin-right: 10px; font-size: var(--erp-text-section); font-variant-numeric: tabular-nums; }
+.round-sheet__state { font-size: var(--erp-text-body); }
+.round-sheet tbody th { padding: 9px 16px 9px 0; vertical-align: top; font-weight: 400; color: var(--color-text-secondary); }
+.round-sheet td { padding: 9px 32px 9px 0; vertical-align: top; }
+.round-sheet__meta th, .round-sheet__meta td { color: var(--color-text-secondary); }
+.round-cell { display: flex; gap: 8px; }
+.round-cell__mark { display: inline-flex; width: 15px; height: 20px; flex: none; align-items: center; }
+.round-cell__main { display: block; font-weight: 600; font-variant-numeric: tabular-nums; }
+.round-cell__sub { display: block; font-size: var(--erp-text-control); line-height: 17px; color: var(--color-text-secondary); }
+.round-sheet thead th > :first-child { margin-left: 23px; } /* over the text of the cells, not over the marks */
+
+/* Blocks of the other tabs. A block with a list (job-fill) takes the height that is left, and the list scrolls inside it. */
+.job-blocks { display: flex; flex: 1 1 auto; flex-direction: column; gap: 26px; }
+.job-blocks > * { flex: none; }
+.job-blocks > .job-fill { display: flex; flex: 1 1 0; min-height: 132px; flex-direction: column; }
+.job-blocks > [aria-busy='true'] > :not(.job-block__title) { opacity: 0.5; }
+.job-block__title { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 0 10px; min-height: 28px; margin: 0 0 4px; font-size: var(--erp-text-panel); font-weight: 700; }
+.job-block__count { font-size: var(--erp-text-body); font-weight: 400; color: var(--color-text-secondary); }
+.job-note { flex: none; margin: 2px 0 0; font-size: var(--erp-text-control); line-height: 18px; color: var(--color-text-secondary); }
+
+/* Run by Hand: what a press would send. The height stays while the numbers are read. */
+.job-now { min-height: 46px; }
+.job-price { margin: 0; font-size: var(--erp-text-kpi); font-weight: 700; line-height: 26px; font-variant-numeric: tabular-nums; }
+.job-price span { margin-left: 12px; font-size: var(--erp-text-body); font-weight: 400; color: var(--color-text-secondary); }
+.job-facts { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
+.job-facts > div { min-width: 104px; } /* a number that arrives does not push the next one away */
+.job-facts dt { font-size: var(--erp-text-control); line-height: 18px; color: var(--color-text-secondary); }
+.job-facts dd { margin: 0; font-size: var(--erp-text-kpi); font-weight: 700; line-height: 26px; font-variant-numeric: tabular-nums; }
+
+.job-lock { display: grid; grid-template-columns: auto minmax(0, 60ch) auto; align-items: center; justify-content: start; gap: 6px 14px; min-height: 40px; color: var(--color-text-secondary); }
+/* 40px rows: a question of two lines fits where one line was, so nothing below it moves */
+.job-actions { display: grid; grid-template-columns: 180px minmax(0, 1fr); grid-auto-rows: minmax(40px, auto); align-items: center; gap: 4px 16px; }
+.job-actions__text { margin: 0; max-width: 88ch; color: var(--color-text-secondary); }
+.job-actions__text strong { color: var(--color-text-primary); }
+/* The switch of a mail, in the same two columns */
+.job-option { grid-column: 1 / -1; }
+.job-option > p { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 4px 16px; min-height: 40px; }
+.job-actions__answer { display: flex; gap: 7px; font-weight: 600; overflow-wrap: anywhere; }
+.job-actions__answer svg { flex: none; margin-top: 2px; }
+
+/* Lists: rows of today, orders by customer */
+.job-rows { min-height: 0; max-height: 170px; overflow: auto; }
+.job-fill > .job-rows { max-height: none; }
+.job-rows:focus-visible, .job-mails:focus-visible { outline: 2px solid var(--color-ui-interactive); outline-offset: 2px; }
+.job-rows table { border-collapse: collapse; }
+.job-rows thead th { position: sticky; top: 0; padding: 2px 0 4px 36px; background: var(--color-ui-canvas); font-size: var(--erp-text-control); font-weight: 400; color: var(--color-text-secondary); text-align: right; white-space: nowrap; }
+.job-rows tbody :is(th, td) { padding: 4px 0 4px 36px; font-variant-numeric: tabular-nums; text-align: right; }
+.job-rows tbody th { font-weight: 600; }
+.job-rows :is(th, td):first-child { padding-left: 0; text-align: left; }
+
+/* Old Pending Orders: a mail per sales group */
+.job-mails { min-height: 0; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.job-mails > li { display: grid; grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1.4fr); gap: 4px 30px; padding: 8px 0; }
+.job-mails > li + li { border-top: 1px solid var(--color-border-light); }
+.job-mails__sub { font-size: var(--erp-text-control); color: var(--color-text-secondary); }
+.job-mails__names { display: flex; flex-wrap: wrap; align-content: start; gap: 0 16px; }
+.job-mails__field { display: grid; grid-template-columns: 34px minmax(0, 1fr); }
+.job-mails__field > :first-child { color: var(--color-text-secondary); }
+
+/* Mail: the readers */
+.job-people { display: flex; flex-direction: column; gap: 12px; }
+.job-people__group { display: grid; grid-template-columns: 40px minmax(0, 1fr); }
+.job-people__field { font-weight: 600; color: var(--color-text-secondary); }
+.job-people__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 4px 24px; margin: 0; padding: 0; list-style: none; }
+.job-people__legend { margin-top: 14px; }
+.job-people__one { display: flex; min-width: 0; align-items: center; gap: 7px; }
+
+/* History */
+.job-history { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; }
+.job-history__all { display: inline-flex; min-height: 24px; align-items: center; gap: 8px; align-self: flex-start; color: var(--color-text-secondary); cursor: pointer; }
+.job-history__all input { width: 15px; height: 15px; margin: 0; accent-color: var(--color-ui-interactive); }
+.job-history__scroll { display: flex; flex: 1 1 0; min-height: 260px; flex-direction: column; gap: 18px; overflow: auto; }
+.job-history__scroll:focus-visible { outline: 2px solid var(--color-ui-interactive); outline-offset: 2px; }
+.job-history__row { display: grid; grid-template-columns: 72px 104px minmax(0, 1fr); gap: 0 16px; padding: 5px 0; }
+.job-history__row--lead { grid-template-columns: 132px 72px 104px minmax(0, 1fr); }
+.job-history__more { display: block; font-size: var(--erp-text-control); line-height: 18px; color: var(--color-text-secondary); }
+
+/* The page scrolls here, so a list has its own height up to a limit */
+@container app-main (max-width: 1120px) {
+  .job-blocks > .job-fill { flex: none; min-height: 0; }
+  .job-fill > .job-rows, .job-mails { max-height: 420px; }
+  .job-history__scroll { flex: none; max-height: 480px; }
+}
+
+@container app-main (max-width: 620px) {
+  .job-head { grid-template-columns: auto minmax(0, 1fr); column-gap: 14px; }
+  .job-head__clawd { width: 56px; height: 38.5px; }
+  .job-head > .erp-btn { grid-column: 1 / -1; margin-top: 12px; }
+  .job-tabs { gap: 20px; }
+  .round-sheet, .round-sheet[data-rounds='1'] { width: 100%; }
+  .round-sheet thead td { width: 78px; }
+  .round-sheet thead th { padding-right: 12px; }
+  .round-sheet thead th > :first-child { margin-left: 21px; }
+  .round-sheet__state { display: block; margin-left: 21px; }
+  .round-sheet tbody th { padding-right: 10px; }
+  .round-sheet td { padding-right: 12px; }
+  .round-cell { gap: 6px; }
+  .job-price span { display: block; margin-left: 0; line-height: 20px; }
+  .job-facts { gap: 8px 24px; }
+  .job-lock { grid-template-columns: auto minmax(0, 1fr); }
+  .job-lock > :last-child:not(p) { grid-column: 2; justify-self: start; }
+  .job-actions, .job-option > p { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; }
+  .job-actions__text { margin-bottom: 12px; }
+  .job-rows :is(thead th, tbody th, tbody td):not(:first-child) { padding-left: 22px; }
+  .job-mails > li { grid-template-columns: minmax(0, 1fr); }
+  .job-history__row, .job-history__row--lead { grid-template-columns: 72px minmax(0, 1fr); }
+  .job-history__row > :last-child { grid-column: 1 / -1; }
+}

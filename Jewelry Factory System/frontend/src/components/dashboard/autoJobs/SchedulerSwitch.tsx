@@ -11,6 +11,8 @@ interface SchedulerSwitchProps {
   /** The question before turning on / off (defaults: the scheduler's) */
   askOn?: string;
   askOff?: string;
+  /** An option of one mail (Mail tab of the Auto Jobs page): Off is a normal choice there, so it is not red, and the question opens to the right, where the page has room */
+  option?: boolean;
 }
 
 const SCHEDULER_ASK_ON = 'Turn on? It sends the mail at the set time from this machine only.';
@@ -21,7 +23,8 @@ const SCHEDULER_ASK_OFF = 'Turn off? Nothing is sent automatically. A run that i
  * A click does not change anything yet: it asks for a confirmation first.
  * While saving the switch is busy; a failure is written next to it and the old state stays.
  */
-export function SchedulerSwitch({ enabled, onChange, label = 'Scheduler', askOn = SCHEDULER_ASK_ON, askOff = SCHEDULER_ASK_OFF }: SchedulerSwitchProps) {
+export function SchedulerSwitch({ enabled, onChange, label = 'Scheduler', askOn = SCHEDULER_ASK_ON, askOff = SCHEDULER_ASK_OFF, option = false }: SchedulerSwitchProps) {
+  const edge = option ? 'left-0' : 'right-0';
   const [target, setTarget] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -92,7 +95,7 @@ export function SchedulerSwitch({ enabled, onChange, label = 'Scheduler', askOn 
             }}
           />
         </button>
-        <strong style={{ color: enabled ? 'var(--color-success-600)' : 'var(--color-danger-600)' }}>{enabled ? 'On' : 'Off'}</strong>
+        <strong style={{ color: enabled ? 'var(--color-success-600)' : option ? 'var(--color-text-secondary)' : 'var(--color-danger-600)' }}>{enabled ? 'On' : 'Off'}</strong>
       </span>
 
       {/* The question floats under the switch, so opening it never pushes the page down */}
@@ -101,7 +104,7 @@ export function SchedulerSwitch({ enabled, onChange, label = 'Scheduler', askOn 
           ref={askRef}
           role="group"
           aria-label={target ? `Turn the ${label.toLowerCase()} on` : `Turn the ${label.toLowerCase()} off`}
-          className="absolute right-0 top-full z-20 mt-2 flex w-max max-w-[min(420px,90vw)] flex-wrap items-center gap-x-3 gap-y-2 border border-[var(--color-border-strong)] bg-[var(--color-ui-surface)] p-3 text-[var(--color-text-primary)]"
+          className={`absolute ${edge} top-full z-20 mt-2 flex w-max max-w-[min(420px,90vw)] flex-wrap items-center gap-x-3 gap-y-2 border border-[var(--color-border-strong)] bg-[var(--color-ui-surface)] p-3 text-[var(--color-text-primary)]`}
         >
           <span>
             {target ? askOn : askOff}
@@ -110,7 +113,7 @@ export function SchedulerSwitch({ enabled, onChange, label = 'Scheduler', askOn 
           <ErpButton variant="ghost" size="sm" disabled={saving} onClick={cancel}>Cancel</ErpButton>
         </span>
       )}
-      {error && <span role="alert" className="absolute right-0 top-full z-20 mt-2 w-max max-w-[min(420px,90vw)] border border-[var(--color-border-strong)] bg-[var(--color-ui-surface)] p-3 font-semibold" style={{ color: 'var(--color-danger-600)' }}>{error}</span>}
+      {error && <span role="alert" className={`absolute ${edge} top-full z-20 mt-2 w-max max-w-[min(420px,90vw)] border border-[var(--color-border-strong)] bg-[var(--color-ui-surface)] p-3 font-semibold`} style={{ color: 'var(--color-danger-600)' }}>{error}</span>}
     </span>
   );
 }

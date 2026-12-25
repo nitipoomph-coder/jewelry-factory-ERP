@@ -2,7 +2,8 @@ import type { AutoJobsStatus } from '../../../types/autoJobs';
 import { TODAY_STATUS_META, fmtThaiTime } from './autoJobFormat';
 import { ClawdMascot } from './ClawdMascot';
 import { SchedulerSwitch } from './SchedulerSwitch';
-import { POSE_BY_STATUS, mascotLine } from './mascotSpeech';
+import { POSE_BY_STATUS } from './jobStory';
+import { mascotLine } from './mascotSpeech';
 import './autoJobs.css';
 
 interface AutoJobsMascotBandProps {
@@ -15,10 +16,10 @@ interface AutoJobsMascotBandProps {
 
 /** Top of the page, one flat row: one Clawd per run of today (each in the pose of its own status, with its time and job name), one sentence on what is sent or saved today, and the facts at the right. */
 export function AutoJobsMascotBand({ status, now, onSchedulerChange }: AutoJobsMascotBandProps) {
-  const line = mascotLine(status.jobs, status.schedulerEnabled);
+  const line = mascotLine(status, now);
 
   return (
-    <section aria-label="Auto Jobs summary" className="autojobs-band flex flex-wrap items-center gap-x-4 gap-y-2 pb-2 border-b border-[var(--color-border-light)]">
+    <section aria-label="Auto Jobs summary" className="autojobs-band">
       {line.runs.length === 0 ? (
         <ClawdMascot pose={line.pose} size={5} accent="var(--color-text-tertiary)" />
       ) : (
@@ -38,7 +39,7 @@ export function AutoJobsMascotBand({ status, now, onSchedulerChange }: AutoJobsM
           ))}
         </ul>
       )}
-      <div className="flex-1 min-w-0 flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
+      <div className="autojobs-band__words">
         <div className="min-w-0 flex-[1_1_320px]">
           <p role="status" className="m-0 text-[length:var(--erp-text-section)] font-bold text-[var(--color-text-primary)] leading-snug">
             {line.headline}

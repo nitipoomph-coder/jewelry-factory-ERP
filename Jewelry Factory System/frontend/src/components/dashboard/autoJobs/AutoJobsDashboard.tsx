@@ -1,22 +1,30 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, MailCheck } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState, type ComponentType } from 'react';
+import { AlertTriangle } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import PageHeader from '../../layout/PageHeader';
 import { ErpButton, ErpSegmentedControl } from '../../ui/ErpButtons';
 import { BREADCRUMBS } from '../../../config/breadcrumbs';
 import { PREVIEW_SCENARIOS, RUNNING_ACTIVE_STEPS, buildPreviewStatus, type PreviewScenario } from '../../../config/autoJobPreview';
 import { useTopbarRefresh } from '../../../hooks/useTopbarRefresh';
-import { downloadApproveExcel, fetchApprovePeek, fetchAutoJobsStatus, fetchMailPreview, fetchOldPendingPeek, fetchSalesTargetPeek, fetchSilverPeek, runAutoJob, setSchedulerEnabled } from '../../../services/autoJobsAPI';
+import { fetchAutoJobsStatus, fetchMailPreview, runAutoJob, setSchedulerEnabled } from '../../../services/autoJobsAPI';
 import type { AutoJobRunAction, AutoJobsStatus } from '../../../types/autoJobs';
 import { getStoredAllowedMenus, isRouteAllowedForMenus } from '../../../utils/authRedirect';
-import { ApproveDateCard } from './ApproveDateCard';
-import { AutoJobCard } from './AutoJobCard';
-import { AutoJobHistoryTable } from './AutoJobHistoryTable';
+import { ApproveDateExcelSwitch } from './ApproveDateExcelSwitch';
+import { ApproveHandRun } from './ApproveHandRun';
 import { AutoJobRoutineList } from './AutoJobRoutineList';
 import { AutoJobsMascotBand } from './AutoJobsMascotBand';
 import { AutoJobsSkeleton } from './AutoJobsSkeleton';
-import { OldPendingCard } from './OldPendingCard';
-import { SalesTargetCard } from './SalesTargetCard';
+import { JobPanel } from './JobPanel';
+import type { JobDay } from './jobStory';
+import { PendingHandRun } from './PendingHandRun';
+import { SalesHandRun } from './SalesHandRun';
+import { SilverBahtTableSwitch } from './SilverBahtTableSwitch';
+import { SilverHandRun } from './SilverHandRun';
+import type { HandTabProps } from './useHandRun';
+
+// What only some mails have, keyed by job id. A new mail works without an entry: it has the tabs Today, Mail and History.
+const HAND_TABS: Record<string, ComponentType<HandTabProps>> = { silverRate: SilverHandRun, approveDate: ApproveHandRun, salesTarget: SalesHandRun, oldPending: PendingHandRun };
+const SWITCHES: Record<string, ComponentType> = { silverRate: SilverBahtTableSwitch, approveDate: ApproveDateExcelSwitch };
 
 type Source = 'live' | 'preview';
 const SOURCE_OPTIONS: { value: Source; label: string }[] = [
@@ -104,24 +112,24 @@ export function AutoJobsDashboard() {
 
   const status = source === 'live' ? live : preview;
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [openedIds, setOpenedIds] = useState<string[]>([]); // their panels stay on the page, so a run that works in one goes on when another mail is opened
   const selectedJob = status?.jobs.find(j => j.id === selectedId) ?? status?.jobs[0] ?? null;
   const jobLabels = useMemo(() => Object.fromEntries((status?.jobs ?? []).map(j => [j.id, j.label])), [status]);
+  const select = (jobId: string) => {
+    setOpenedIds(prev => [...new Set([...prev, selectedJob?.id ?? jobId, jobId])]);
+    setSelectedId(jobId);
+  };
 
-  // Manual run buttons (silver rate, approve date, sales target and old pending jobs); the status is reloaded after a run
-  const manual = useMemo(() => {
-    const run = async (jobId: string, action: AutoJobRunAction) => {
-      try {
-        return await runAutoJob(jobId, action);
-      } finally {
-        setReloadTick(t => t + 1);
-      }
-    };
-    return {
-      silver: { run, peek: fetchSilverPeek, preview: fetchMailPreview },
-      approve: { run, peek: fetchApprovePeek, preview: fetchMailPreview, excel: downloadApproveExcel },
-      sales: { run, peek: fetchSalesTargetPeek, preview: fetchMailPreview },
-      pending: { run, peek: fetchOldPendingPeek, preview: fetchMailPreview },
-    };
+  // Run by Hand: the status is read again after it. Some mails leave no trace of a press there, so the page remembers when it sent one.
+  const [sentAt, setSentAt] = useState<Record<string, number>>({});
+  const run = useCallback(async (jobId: string, action: AutoJobRunAction) => {
+    try {
+      const result = await runAutoJob(jobId, action);
+      if (result.status === 'ok' && action !== 'save') setSentAt(prev => ({ ...prev, [jobId]: Date.now() }));
+      return result;
+    } finally {
+      setReloadTick(t => t + 1);
+    }
   }, []);
 
   // Scheduler On/Off: saved on the backend machine; show the answer at once, then reload the status
@@ -148,7 +156,10 @@ export function AutoJobsDashboard() {
     </div>
   );
 
-  const showSkeleton = source === 'live' && !live && loading;
+  const isLive = source === 'live';
+  const showSkeleton = isLive && !live && loading;
+  const reloading = isLive && loading;
+  const dayOf = (jobId: string): JobDay => ({ now, schedulerEnabled: !!status?.schedulerEnabled, sentAt: isLive ? sentAt[jobId] : undefined });
 
   return (
     <div className="erp-page-container flex flex-col h-full bg-[var(--color-ui-canvas)]">
@@ -189,30 +200,30 @@ export function AutoJobsDashboard() {
               </p>
             )}
 
-            <AutoJobsMascotBand status={status} now={now} onSchedulerChange={source === 'live' ? changeScheduler : undefined} />
+            <AutoJobsMascotBand status={status} now={now} onSchedulerChange={isLive ? changeScheduler : undefined} />
 
             <div className="autojobs-layout">
-              <AutoJobRoutineList jobs={status.jobs} selectedId={selectedJob?.id ?? ''} onSelect={setSelectedId} />
-              <div className="flex flex-col gap-3 min-w-0 min-h-0">
-                <div className={source === 'live' && loading ? 'opacity-50 pointer-events-none' : ''} aria-busy={source === 'live' && loading}>
-                  {selectedJob && selectedJob.id === 'approveDate'
-                    ? <ApproveDateCard key={selectedJob.id} job={selectedJob} now={now} manual={source === 'live' ? manual.approve : undefined} />
-                    : selectedJob && selectedJob.id === 'salesTarget'
-                      ? <SalesTargetCard key={selectedJob.id} job={selectedJob} now={now} manual={source === 'live' ? manual.sales : undefined} />
-                      : selectedJob && selectedJob.id === 'oldPending'
-                        ? <OldPendingCard key={selectedJob.id} job={selectedJob} now={now} manual={source === 'live' ? manual.pending : undefined} />
-                        : selectedJob
-                          ? <AutoJobCard key={selectedJob.id} job={selectedJob} now={now} manual={source === 'live' && selectedJob.id === 'silverRate' ? manual.silver : undefined} />
-                          : <p className="m-0 text-[var(--color-text-tertiary)]">No jobs are set up. Add them in backend/config/autoJobs.json.</p>}
-                </div>
-                {source === 'live' && canOpenTestMail && (
-                  <Link to={`${TEST_MAIL_PATH}${selectedJob ? `?job=${encodeURIComponent(selectedJob.id)}` : ''}`} title="Preview this mail, or send it to the test address only" className="erp-btn erp-btn--ghost erp-btn--sm self-start -ml-2.5 no-print">
-                    <MailCheck size={14} aria-hidden="true" />
-                    <span className="erp-btn__label">Open Test Mail</span>
-                  </Link>
-                )}
-                <AutoJobHistoryTable rows={status.history} jobLabels={jobLabels} />
-              </div>
+              <AutoJobRoutineList jobs={status.jobs} dayOf={dayOf} selectedId={selectedJob?.id ?? ''} busy={reloading} onSelect={select} />
+              {!selectedJob && !status.configError && <p className="m-0 text-[var(--color-text-tertiary)]">No jobs are set up. Add them in backend/config/autoJobs.json.</p>}
+              {status.jobs.filter(job => job === selectedJob || openedIds.includes(job.id)).map(job => {
+                const Switch = SWITCHES[job.id];
+                return (
+                  <JobPanel
+                    key={`${source}:${job.id}`}
+                    job={job}
+                    day={dayOf(job.id)}
+                    hidden={job !== selectedJob}
+                    busy={reloading}
+                    history={status.history}
+                    jobLabels={jobLabels}
+                    testMailPath={isLive && canOpenTestMail ? `${TEST_MAIL_PATH}?job=${encodeURIComponent(job.id)}` : null}
+                    Hand={isLive ? HAND_TABS[job.id] : undefined}
+                    onRun={action => run(job.id, action)}
+                    onPreview={isLive ? () => fetchMailPreview(job.id) : undefined}
+                    options={isLive && Switch ? <Switch /> : undefined}
+                  />
+                );
+              })}
             </div>
           </>
         )}

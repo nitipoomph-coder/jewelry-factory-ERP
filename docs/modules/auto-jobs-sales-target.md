@@ -50,14 +50,14 @@ Job id `salesTarget`, label "Sales Target Mail", one run a day (`time`), state k
 
 - **Date:** the Thai date at run time. The month and the target use that Thai calendar day.
 - **Friday only:** the job declares `runDays: [5]` (shared helper `backend/jobs/runDays.js`, see [auto-jobs.md](auto-jobs.md)). The scheduler does not wake it on any other day: no run, no database read, no history row. The page shows **Not today** ("Runs on Fridays only") and the next Friday 18:00, with no countdown and no attempts. A Friday that is a holiday still sends. The guard inside `run()` stays (a scheduled call on another day answers Skipped, "Not a Friday", no mail); Run now and the test mail work on any day.
-- **No target:** when the month has no entry in `targets`, or it is not a positive number, the run is **Skipped** with the message `No sales target for 2027-01: add "2027-01" under jobs.salesTarget.targets ...` (no mail). The Auto Jobs page shows the message on the job card and in the history, and the Run now panel shows it with the send button off. A skipped day is not retried: add the target, then use **Send mail now**.
-- **Manual send and test mail:** the Friday rule applies to the scheduled run only. **Send mail now** (and the test mail) works on any day and sends the month to date of that day. This was chosen by the implementation, not by the owner: ask if it should be Friday only.
+- **No target:** when the month has no entry in `targets`, or it is not a positive number, the run is **Skipped** with the message `No sales target for 2027-01: add "2027-01" under jobs.salesTarget.targets ...` (no mail). The Auto Jobs page shows the message in the answer on top and under History, and the Run by Hand tab shows it in place of the figures, with **Send Mail** off. A skipped day is not retried: add the target, then press **Send Mail**.
+- **Manual send and test mail:** the Friday rule applies to the scheduled run only. **Send Mail** under Run by Hand (and the test mail) works on any day and sends the month to date of that day. This was chosen by the implementation, not by the owner: ask if it should be Friday only.
 - **Percent rounding:** whole percent by normal rounding, so 99.6 % shows 100 % while a small amount to achieve is still left. Ask the owner if it should round down.
 
 ## Mail layout
 
 - **Subject:** `SSA_Sales Amount Weekly 18 December 2026 $1,223,513.08` (Gregorian year; the amount in the subject = Achieved, with `$` before it and no space like the hand-written mail (decided 2026-12-23: the money sign always stands before the number); a test mail has the same subject and goes only to the test address). The pattern start is the constant `SUBJECT_PREFIX`.
-- **Page:** same style as the Approve mail: a navy heading bar `Sales Amount Weekly 01 – 18 December 2026` (the period shows the figure is cumulative, day numbers have two digits; on the 1st it shows one day, `01 December 2026`), then a strip of 4 cells (Target, Achieved, Amount to achieve Target, % to Target). The card keeps the full width of the mail with four equal cells (a fixed 710px card was tried on 2026-12-23 and dropped, a very long number could run over the cell line). The money sign stands before the number (`$ 1,223,513.08`), the percent sign after it (`82 %`); the subject and the run message put it before the number too, without a space (`Achieved $1,223,513.08 of $1,500,000.00 (82 %)`, decided 2026-12-23). On the Auto Jobs page the card shows `$1,223,513.08` (like the Approve Date card) and the Run now panel shows the same cells as the mail (`$ 1,223,513.08`, `82 %`). Numbers in blue. Table layout and inline styles only, no images (Outlook desktop). No greeting line.
+- **Page:** same style as the Approve mail: a navy heading bar `Sales Amount Weekly 01 – 18 December 2026` (the period shows the figure is cumulative, day numbers have two digits; on the 1st it shows one day, `01 December 2026`), then a strip of 4 cells (Target, Achieved, Amount to achieve Target, % to Target). The card keeps the full width of the mail with four equal cells (a fixed 710px card was tried on 2026-12-23 and dropped, a very long number could run over the cell line). The money sign stands before the number (`$ 1,223,513.08`), the percent sign after it (`82 %`); the subject and the run message put it before the number too, without a space (`Achieved $1,223,513.08 of $1,500,000.00 (82 %)`, decided 2026-12-23). The Auto Jobs page writes the same figures as `$1,223,513.08` and `82 %`. Numbers in blue. Table layout and inline styles only, no images (Outlook desktop). No greeting line.
 
 ## Data rule
 
@@ -66,9 +66,9 @@ Job id `salesTarget`, label "Sales Target Mail", one run a day (`time`), state k
 - **Checked:** 1-22 Dec 2026 gives 2,067,218.51 USD (1,030 orders), equal to the legacy report (checked on 2026-12-22, `node scripts/test-sales-target.js --db --day=2026-12-22`). Orders keyed late move the total of a past date: for 1-18 Dec the same view gave 817 orders and 1,638,007.77 USD when read early on 2026-12-18, and 996 orders and 2,003,272.01 USD when read again later, so a mail sent at 18:00 can be lower than a report made afterwards. The 1,223,513.08 in the subject example above is only a format sample.
 - One query, parameterized, `queryWithDeadlockRetry`; totals, rounding to cents, percentages and the target are calculated in Node. Money is rounded to cents.
 
-## Run now (manual panel)
+## Run by Hand
 
-On the job's page: Run now shows the same four cells as the mail (month so far up to today), **Preview mail**, **Check sales** and **Send mail now** (asks first). The send button uses the lowest severity colour (`erp-btn--risk-low`: it only sends a mail, nothing is written to the database). It is off while a run is working, when the job is disabled, and when there are no figures (no target for the month, or the database could not be read; the reason is written above the cells). Admin only, at most one run every 20 seconds per job, never saves anything.
+The Run by Hand tab shows the same four figures as the mail (the month so far, up to and including today) and **Send Mail** (asks first). The schedule keeps its round after a press, so the question says when the readers would get the mail twice. The button uses the lowest severity colour (`erp-btn--risk-low`: it only sends a mail, nothing is written to the database). It is off while a round is working, when the job is disabled, and when there are no figures (no target for the month, or the database could not be read; the reason stands in place of the figures). **Check Again** reads the sales again; **Preview Mail** is on the Mail tab. Admin only, at most one run every 20 seconds per job, never saves anything.
 
 ## Files
 
@@ -79,7 +79,7 @@ On the job's page: Run now shows the same four cells as the mail (month so far u
 | `backend/jobs/registry.js`, `backend/jobs/statusView.js` | Job list; `statusView` passes `sales` (the figures of the run) to the page |
 | `backend/config/autoJobs.example.json` | Config template (`salesTarget` block, disabled) |
 | `backend/scripts/test-sales-target.js` | Checks with stubbed mail and database; `--db` reads the real month to date |
-| `frontend/src/components/dashboard/autoJobs/SalesTargetCard.tsx`, `SalesTargetManualRun.tsx` | The job's page: status, steps, figures of the last run, recipients, Run now panel |
+| `frontend/src/components/dashboard/autoJobs/SalesHandRun.tsx` | The Run by Hand tab: the month so far and Send Mail. The parts every mail shares are in [auto-jobs.md](auto-jobs.md#files-shared) |
 | `frontend/src/config/autoJobPreview.ts` | Sample Sales Target job and history for `?preview=1` |
 
 ## Tests

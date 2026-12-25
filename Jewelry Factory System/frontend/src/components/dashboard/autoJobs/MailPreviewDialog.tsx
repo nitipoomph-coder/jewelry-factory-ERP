@@ -11,7 +11,7 @@ interface MailPreviewDialogProps {
 }
 
 /**
- * The mail as it would be sent now, in a modal dialog: opened by Preview mail in a Run now panel and by Open Larger on the Test Mail page.
+ * The mail as it would be sent now, in a modal dialog: opened by Preview Mail on the Mail tab and by Open Larger on the Test Mail page.
  */
 export function MailPreviewDialog({ preview, onClose }: MailPreviewDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);

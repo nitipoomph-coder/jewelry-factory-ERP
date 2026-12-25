@@ -1,55 +1,71 @@
-/* Auto Jobs pipeline motion. Only the step that is working moves; everything else is still. */
-@keyframes autoJobPulse {
-  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--autojob-accent) 45%, transparent); }
-  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--autojob-accent) 0%, transparent); }
+/* Auto Jobs page: the band on top, the Routines list on the left, the chosen mail on the right (jobPanel.css). The right side takes the height
+   that is left, so the page fits one screen. Under the 1120px container breakpoint the list goes on top and the page scrolls. */
+.autojobs-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border-light);
 }
 
-@keyframes autoJobFlow {
-  from { background-position: 0 0; }
-  to { background-position: 16px 0; }
-}
+/* Beside the runs of today when 340px are left there, else under them */
+.autojobs-band__words { display: flex; flex: 1 1 340px; flex-wrap: wrap; min-width: 0; align-items: center; justify-content: space-between; gap: 4px 24px; }
+.autojobs-band__loading { width: min(100%, 640px); height: 48px; border-radius: 4px; }
 
-.autojob-node--active {
-  animation: autoJobPulse 1.8s ease-out infinite;
-}
-
-/* The line that leads into the working step shows movement from the finished step toward it */
-.autojob-line--flow {
-  background-image: repeating-linear-gradient(90deg, var(--autojob-accent) 0 8px, transparent 8px 16px);
-  animation: autoJobFlow 0.8s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .autojob-node--active,
-  .autojob-line--flow {
-    animation: none;
-  }
-}
-
-/* Page layout: Routines list on the left, the selected routine and its history on the right. The right side fills the screen height
-   (the history takes what is left and scrolls inside itself). Under the 1120px container breakpoint the list becomes a row on top. */
 .autojobs-layout {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-columns: 290px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  column-gap: 16px;
+  column-gap: 32px;
   flex: 1 1 auto;
-  min-height: 660px;
+  min-height: 560px;
 }
 
-.autojobs-list__item:hover { transition: none; }
+/* Many mails: the list scrolls by itself, the chosen mail stays in view */
+.autojobs-routines { min-width: 0; min-height: 0; overflow-y: auto; }
+/* The states are being read again: only they dim. A mail can still be picked. */
+.autojobs-routines[aria-busy='true'] :is(.clawd, .autojobs-list__state) { opacity: 0.5; pointer-events: none; }
+.autojobs-routines__title { margin: 0; padding: 0 8px 6px; font-size: var(--erp-text-section); font-weight: 700; line-height: 24px; color: var(--color-text-primary); }
+.autojobs-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.autojobs-list__item {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border: 0;
+  background: none;
+  color: var(--color-text-primary);
+  font: 400 var(--erp-text-body) / 18px var(--font-body);
+  text-align: left;
+}
+button.autojobs-list__item { cursor: pointer; }
+button.autojobs-list__item:hover { background: var(--color-table-row-alt); }
+button.autojobs-list__item[aria-current='true'] { background: var(--color-ui-raised); }
+button.autojobs-list__item:focus-visible { outline: 2px solid var(--color-ui-interactive); outline-offset: -2px; }
+.autojobs-list__name, .autojobs-list__when { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.autojobs-list__name { font-weight: 600; }
+[aria-current='true'] .autojobs-list__name { font-weight: 700; }
+.autojobs-list__when { font-size: var(--erp-text-dense); line-height: 16px; color: var(--color-text-tertiary); }
+.autojobs-list__state { flex: none; font-size: var(--erp-text-control); font-weight: 700; }
 
 @container app-main (max-width: 1120px) {
   .autojobs-layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto;
-    row-gap: 12px;
+    align-content: start;
+    row-gap: 16px;
+    flex-shrink: 0;
     min-height: 0;
   }
-  .autojobs-list { flex-direction: row; overflow-x: auto; }
-  .autojobs-list > li { flex: 0 0 240px; }
-  .autojobs-history { flex: none; }
-  .autojobs-history-scroll { max-height: 360px; }
+  .autojobs-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); column-gap: 12px; }
+}
+
+/* On a phone the runs take two rows */
+@container app-main (max-width: 620px) {
+  .autojobs-band__loading { height: 104px; }
 }
 
 /* Mail preview: a native modal dialog (focus stays inside, Escape closes it) */

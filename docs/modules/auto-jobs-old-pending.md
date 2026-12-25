@@ -12,7 +12,7 @@ Each mail holds:
 - a summary (the owner's sketch, 2026-12-23, drawn again 2026-12-24): one table per sales name, titled `Team: <sales name>`, with the Total row right under the headings and then one row per customer code: code, Orders, Qty, `Amount $` (USD; `$` at the left edge of the cell, the number at the right, as in the Approve Date mail). The heading over the codes is the age of the orders (`> 6 Months`);
 - only when `attachExcel` is `true` (off since 2026-12-25 at the owner's request: the mail itself first, a download link later): the order list itself as attached Excel files, one per sales name (Order, Cust, Sales, PO, Date, Due, Plan, Export, Qty, Balance, Status), so each reader opens the file of their own team and can sort and filter. Under each team bar the mail names its file (`Excel file: <name>`).
 
-A group with no old pending order that Friday gets no mail. An order whose sales name no group owns (and no group has `"*"`) goes in no mail: the run message and the Run now panel list those names, so no order drops out unseen.
+A group with no old pending order that Friday gets no mail. An order whose sales name no group owns (and no group has `"*"`) goes in no mail: the run message and the Run by Hand tab list those names, so no order drops out unseen.
 
 ## Where to change things (Old Pending)
 
@@ -53,9 +53,9 @@ The template is the `oldPending` block of `backend/config/autoJobs.example.json`
 ```
 
 - `name`: the group's name in the subject (`(All)`) and the page; unique, case ignored. Left out, the first sales name is used (`All` for `"*"`).
-- `sales`: the exact `OrdHD.SalesName` values of the group (case ignored, a part of a name is no match). The database keeps combined names (the sales person and assistants, such as `SalesA-Assistant1`), and one person can have several: put all of them in one group. A sales name may be in one group only. `"*"` (alone in the list, at most one group) = every sales name that no other group lists, also a new one, so one group with `"*"` gives one mail with every team; a group with named people beside it keeps its own names. To see the names that have orders now, press **Check orders** on the page or run `node scripts/test-old-pending.js --db`.
+- `sales`: the exact `OrdHD.SalesName` values of the group (case ignored, a part of a name is no match). The database keeps combined names (the sales person and assistants, such as `SalesA-Assistant1`), and one person can have several: put all of them in one group. A sales name may be in one group only. `"*"` (alone in the list, at most one group) = every sales name that no other group lists, also a new one, so one group with `"*"` gives one mail with every team; a group with named people beside it keeps its own names. To see the names that have orders now, open the **Run by Hand** tab on the page or run `node scripts/test-old-pending.js --db`.
 - `to`, `cc`, `bcc`: `@clljewelry.com` addresses only. Every group needs at least one `to`, also a group that has no orders this week: **one group with a wrong or empty `to` stops the whole run before anything is read or sent** (the page lists it in red and keeps the send button off).
-- A mistake in the block (no groups, a name used twice, a sales name in two groups, `"*"` with other names or in two groups, a number out of range) is refused with a clear message. The Run now panel shows the mistake at once; the scheduled run fails on the next Friday (on other days the scheduler does not wake the job).
+- A mistake in the block (no groups, a name used twice, a sales name in two groups, `"*"` with other names or in two groups, a number out of range) is refused with a clear message. The Run by Hand tab shows the mistake at once; the scheduled run fails on the next Friday (on other days the scheduler does not wake the job).
 
 ## How a run works
 
@@ -65,7 +65,7 @@ Job id `oldPending`, label "Old Pending Orders Mail", one run a day (`time`), st
 - **Order of work:** check the block, check the recipients of every group, one SELECT, split the orders by group in Node, then for each group that has orders build its mail (and, with `attachExcel`, its Excel files, one per sales name) and send it.
 - **Several mails in one run:** each mail the server accepts is written to `backend/data/old-pending-sent.json` (the date and the group names; not in git). The scheduler retries a whole run, so a retry after a failure sends only the groups still missing and nobody gets the same mail twice. A new Friday starts a new list. Only the scheduled run reads and writes this file.
 - **A group that fails:** the server rejects every address of its mail, the send throws, or, with `attachExcel`, one of its Excel files cannot be built (the mail never goes out without its files, because the text names them). The other groups still go; the run fails and is retried after `retryEveryMinutes` with only the missing groups.
-- **Send mail now (Run now panel):** works on any day, sends every group that has orders now, and neither reads nor writes the sent file. So a press on a Friday before 08:00 and the 08:00 run both send, and a press after the 08:00 run sends the same mails again. Use it for a missed Friday or a check, not on a normal Friday.
+- **Send Mails (Run by Hand tab):** works on any day, sends every group that has orders now, and neither reads nor writes the sent file. So a press on a Friday before 08:00 and the 08:00 run both send, and a press after the 08:00 run sends the same mails again (the question before the press says so). Use it for a missed Friday or a check, not on a normal Friday.
 - **Test mail** (the Test Mail page, `POST /api/admin/auto-jobs/oldPending/test`): the same mails (same subject, same Excel files if attached), only to the test address, with cc and bcc empty, on any day; it writes nothing.
 - **No database save:** a "save" action is refused (Skipped, "This job has no database save").
 
@@ -96,13 +96,13 @@ Only with `attachExcel: true`; off by default.
 - Real dates (`dd/mm/yy`), real numbers (`#,##0`), Status as a percent (`0%`) coloured like the legacy form (green from 85 %, orange from 50 %, red below); a PO that starts with `=` stays text. Landscape, one page wide, the heading row repeats on every printed page.
 - Why an attachment and not a link: a link needs a public address and a login, and the app runs on the owner's machine (decided 2026-12-22).
 
-## Run now (manual panel)
+## Run by Hand
 
-On the job's page (Auto Jobs > Old Pending Orders Mail):
+On the Run by Hand tab (Auto Jobs > Old Pending Orders Mail):
 
-- **Check orders** reads the orders now (one SELECT, no Excel file, nothing sent). The table has one row per sales name that has old pending orders now (a name without orders is not shown): its orders and, with `attachExcel`, the name of its Excel file, the mail it goes in (group, orders, number of Excel files when attached) and that mail's recipients. A name no group owns shows "No group, no mail". The Total row counts sales names, orders, mails and addresses. The panel reads the config fresh, so a group added to the file shows on the next press without a page reload.
-- **Preview mail** shows the mail of the first group (config order) that has orders, as it would be sent (without the Excel file). Off when no mail would be sent.
-- **Send mail now** asks first (how many mails, how many addresses), then sends every group that has orders now (with one Excel file per sales name when `attachExcel` is on). It uses the lowest severity colour (`erp-btn--risk-low`: it only sends mail). Off while a run is working, when the job is disabled, when no mail would be sent, and when a group has wrong recipients ("Nothing can be sent until these recipients are fixed").
+- **Old orders now** says how many orders, mails and readers a send now would have. The orders are read when the tab opens, and again with **Check Again** (one SELECT, no Excel file, nothing sent). The list under it has one line per mail: the group and its orders (and, with `attachExcel`, how many Excel files), the sales names in it with their orders (a name without orders is not shown), and its readers. Names no group owns stand in one line "In no mail". The page reads the config fresh, so a group added to the file shows on the next read without a page reload.
+- **Send Mails** asks first (how many mails, how many people, and whether the readers get them twice today), then sends every group that has orders now (with one Excel file per sales name when `attachExcel` is on). It uses the lowest severity colour (`erp-btn--risk-low`: it only sends mail). Off while a round is working, when the job is disabled, when no mail would be sent, and when a group has wrong recipients ("Nothing can be sent until the addresses in red below are fixed").
+- **Preview Mail** is on the Mail tab. It shows the mail of the first group (config order) that has orders, as it would be sent (without the Excel file); when no group has orders the reason stands beside the button.
 - Admin only, at most one run every 20 seconds per job. Endpoints (shared Auto Jobs routes): `GET /api/admin/auto-jobs/oldPending/peek`, `GET /api/admin/auto-jobs/oldPending/preview`, `POST /api/admin/auto-jobs/oldPending/run` with `{ "action": "mail" }`.
 
 ## Files
@@ -116,7 +116,7 @@ On the job's page (Auto Jobs > Old Pending Orders Mail):
 | `backend/config/autoJobs.example.json` | Config template (`oldPending` block, disabled, one placeholder group) |
 | `backend/data/old-pending-sent.json` | Written by the scheduled run: the groups already mailed today (not in git) |
 | `backend/scripts/test-old-pending.js` | Checks with stubbed mail, database and config; `--db` reads the real orders |
-| `frontend/src/components/dashboard/autoJobs/OldPendingCard.tsx`, `OldPendingManualRun.tsx` | The job's page: status, steps, Run now panel |
+| `frontend/src/components/dashboard/autoJobs/PendingHandRun.tsx` | The Run by Hand tab: the orders now, one line per mail, Send Mails. The parts every mail shares are in [auto-jobs.md](auto-jobs.md#files-shared) |
 | `frontend/src/services/autoJobsAPI.ts` (`fetchOldPendingPeek`), `frontend/src/types/autoJobs.ts` (`OldPendingPeek`) | Run now data for the page |
 
 ## Tests
@@ -133,8 +133,7 @@ On the job's page (Auto Jobs > Old Pending Orders Mail):
 
 ## Known limits
 
-- The routine list on the Auto Jobs page says "Daily 08:00" for this Friday job (shared `AutoJobRoutineList.tsx`).
-- The job card shows no recipient list or per-address server answers: the shared status view reads only job-level `to` / `cc`, and this job keeps its recipients per group (the Run now panel shows them).
+- The Mail tab shows no reader list and no per-address server answers: the shared status view reads only job-level `to` / `cc`, and this job keeps its recipients per group (the Run by Hand tab shows them).
 - No button on the page downloads the Excel file (with `attachExcel` it is in every mail and a dry run in a script returns it).
 
 ## Rules that must stay

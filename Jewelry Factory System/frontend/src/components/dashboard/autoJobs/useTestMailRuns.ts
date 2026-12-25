@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchMailPreview } from '../../../services/autoJobsAPI';
 import { fetchTestAddress, sendTestMail, type TestAddress } from '../../../services/testMailAPI';
 import { getErrorMessage, getErrorStatus } from '../../../utils/errors';
+import { answerText } from './jobStory';
 import { EMPTY_RUN, MOOD_MS, type JobRun, type TestTone } from './testMailState';
 
 /** The server allows one test per minute per job, counted from the press; one second more covers the way there */
@@ -61,7 +62,7 @@ export function useTestMailRuns(onAddress: (info: TestAddress) => void) {
     const pressedAt = Date.now();
     cancel();
     patch(jobId, { phase: 'sending', notice: null });
-    const finish = (tone: TestTone, text: string, waitUntil: number) => patch(jobId, { phase: 'idle', result: { tone, text, at: Date.now(), to }, waitUntil });
+    const finish = (tone: TestTone, text: string, waitUntil: number) => patch(jobId, { phase: 'idle', result: { tone, text: answerText(text), at: Date.now(), to }, waitUntil });
     try {
       const answer = await sendTestMail(jobId);
       finish(answer.status === 'ok' ? 'sent' : 'skipped', answer.message, pressedAt + TEST_WAIT_MS);

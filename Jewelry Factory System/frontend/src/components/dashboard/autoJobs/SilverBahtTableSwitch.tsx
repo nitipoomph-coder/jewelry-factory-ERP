@@ -31,6 +31,7 @@ export function SilverBahtTableSwitch() {
         <SchedulerSwitch
           enabled={state.enabled}
           onChange={change}
+          option
           label="Baht table"
           askOn="Turn on? Every silver mail from now on, the scheduled ones too, has the THB/KG table."
           askOff="Turn off? Every silver mail from now on, the scheduled ones too, goes without the THB/KG table."

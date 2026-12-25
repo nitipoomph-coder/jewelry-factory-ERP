@@ -21,19 +21,25 @@ export async function fetchAutoJobsStatus(signal?: AbortSignal): Promise<AutoJob
   return json.data;
 }
 
+/** The answer to a press on a Run now button. 'skipped' = the call worked but nothing was sent or saved; message says why. */
+export interface AutoJobRunResult {
+  status: 'ok' | 'skipped';
+  message: string;
+}
+
 /**
- * Manual run (really sends and/or saves, now, with the latest Kitco price). Returns the job's result message.
+ * Manual run (really sends and/or saves, now, with the latest Kitco price). Returns what happened.
  * 'save' and 'both' write to the database (need dbWrite.enabled and DB_HOST in dbWrite.allowedHosts) and add a row even if today already has one.
  */
-export async function runAutoJob(jobId: string, action: AutoJobRunAction): Promise<string> {
+export async function runAutoJob(jobId: string, action: AutoJobRunAction): Promise<AutoJobRunResult> {
   const res = await fetchWithAuth(`/api/admin/auto-jobs/${encodeURIComponent(jobId)}/run`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action }),
   });
-  const json = await readJson<{ status: string; message: string }>(res);
+  const json = await readJson<AutoJobRunResult>(res);
   if (!res.ok || !json.ok || !json.data) throw new Error(json.error || `Run failed (${res.status})`);
-  return json.data.message;
+  return json.data;
 }
 
 /**
