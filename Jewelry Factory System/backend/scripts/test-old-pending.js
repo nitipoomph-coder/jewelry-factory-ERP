@@ -194,34 +194,39 @@ async function main() {
     order('BBC2608005', 'SalesA-Assistant1', { customer: 'C003', qty: 1000, amount: 1234.5 }),
     order('BBC2608006', 'SalesA-Assistant1', { customer: 'C004', qty: 1, amount: 0.3 }),
   ];
-  await check('mail: one table per sales name ("Team: ..."), Cust / Orders / Qty / Amount (USD), one row per customer code, largest amount first', () => {
+  await check('mail: one table per sales name ("Team: ..."), "> 6 Months" / Orders / Qty / Amount (USD), one row per customer code, largest amount first', () => {
     const m = buildEmail({ ...MAIL, orders: SUM_SAMPLE });
     const t1 = m.html.indexOf('>Team: SalesA-Assistant1</td>');
     const t2 = m.html.indexOf('>Team: SalesA-Assistant2</td>');
     assert(t1 > 0 && t2 > t1, 'teams by name');
-    const heads = ['Cust', 'Orders', 'Qty', 'Amount (USD)'].map((h) => m.html.indexOf(`white-space:nowrap;">${h}</td>`, t1));
+    const heads = ['&gt; 6 Months', 'Orders', 'Qty', 'Amount (USD)'].map((h) => m.html.indexOf(`white-space:nowrap;">${h}</td>`, t1));
     assert(heads.every((i, n) => i > t1 && (n === 0 || i > heads[n - 1])), 'headings in order');
     const at = ['C003', 'C004', 'C009', 'C001'].map((c) => m.html.indexOf(`>${c}</td>`));
     assert(at.every((i, n) => i > t1 && i < t2 && (n === 0 || i > at[n - 1])), 'amount high to low, the same amount by code');
     assert.strictEqual(m.html.split('>C009</td>').length - 1, 1, 'one row per customer');
-    assert(m.html.includes('>C009</td><td align="right" style="padding:10px 14px;') && m.html.includes('>2</td>'), 'C009 counts 2 orders');
+    assert(m.html.includes('>C009</td><td align="center" style="padding:1px 10px;') && m.html.includes('>2</td>'), 'C009 counts 2 orders');
     assert(m.html.includes('>1,000</td>') && m.html.includes('>1,234.50</td>') && m.html.includes('>0.30</td>') && m.html.includes('>100.10</td>'));
     assert(!m.html.includes('0.30000000000000004'));
   });
-  await check('mail: a Total row per team (orders, qty, amount to the cent); no order number, PO, date or Status colour in the mail', () => {
+  await check('mail: a Total row per team right under the headings, above the customer rows (orders, qty, amount to the cent)', () => {
     const m = buildEmail({ ...MAIL, orders: SUM_SAMPLE });
-    const totalCell = (v) => `font-size:20px;font-weight:bold;color:${REPORT.NUMBER};text-align:right;white-space:nowrap;">${v}</td>`;
-    for (const v of ['5', '1,011', '1,235.20', '1', '10', '100.10']) assert(m.html.includes(totalCell(v)), `total ${v}`);
+    const totalCell = (align, v) => `color:${REPORT.NUMBER};border-left:1px solid ${REPORT.BORDER};text-align:${align};white-space:nowrap;">${v}</td>`;
+    for (const v of ['5', '1,011', '1', '10']) assert(m.html.includes(totalCell('center', v)), `total ${v}`);
+    for (const v of ['1,235.20', '100.10']) assert(m.html.includes(totalCell('right', v)), `total ${v}`);
     assert.strictEqual(m.html.split('white-space:nowrap;">Total</td>').length - 1, 2, 'one Total row per team');
+    const t1 = m.html.indexOf('>Team: SalesA-Assistant1</td>');
+    const head = m.html.indexOf('>Amount (USD)</td>', t1);
+    const total = m.html.indexOf('>Total</td>', t1);
+    assert(head > t1 && total > head && m.html.indexOf('>C003</td>', t1) > total, 'headings, Total, then the customers');
   });
-  await check('mail: sizes as in the Approve Date mail (team bar 20px, headings 14px, customer 16px, numbers 15px, Total 20px)', () => {
+  await check('mail: sizes and colours as in the Approve Date mail (team bar 18px, headings 14px, Total 16px, customer rows 13px black, not bold)', () => {
     const m = buildEmail({ ...MAIL, orders: SUM_SAMPLE });
-    assert(m.html.includes(`font-size:20px;font-weight:bold;line-height:1.3;color:${REPORT.HEADING_TEXT};">Team: SalesA-Assistant1</td>`), 'team bar');
-    assert(m.html.includes('font-size:14px;font-weight:bold;color:' + REPORT.TEXT + ';text-align:left;white-space:nowrap;">Cust</td>'), 'heading');
-    assert(m.html.includes(`font-size:16px;font-weight:bold;color:${REPORT.HEADING};text-align:left;white-space:nowrap;">C009</td>`), 'customer code');
-    assert(m.html.includes(`font-size:15px;font-weight:bold;color:${REPORT.NUMBER};text-align:right;white-space:nowrap;">1,234.50</td>`), 'number');
-    assert(m.html.includes(`font-size:20px;font-weight:bold;color:${REPORT.HEADING};text-align:left;white-space:nowrap;">Total</td>`), 'Total label');
-    assert(!m.html.includes('font-size:13px'), 'no small 13px text left');
+    assert(m.html.includes(`font-size:18px;font-weight:bold;line-height:1.3;color:${REPORT.HEADING_TEXT};">Team: SalesA-Assistant1</td>`), 'team bar');
+    assert(m.html.includes(`font-size:14px;line-height:15px;font-weight:bold;color:${REPORT.TEXT};text-align:left;white-space:nowrap;">&gt; 6 Months</td>`), 'heading');
+    assert(m.html.includes(`font-size:13px;font-weight:normal;border-bottom:1px solid ${REPORT.ROW_RULE};color:${REPORT.ROW_TEXT};text-align:left;white-space:nowrap;">C009</td>`), 'customer code');
+    assert(m.html.includes(`color:${REPORT.ROW_TEXT};border-left:1px solid ${REPORT.BORDER};text-align:right;white-space:nowrap;">1,234.50</td>`), 'number');
+    assert(m.html.includes(`font-size:16px;font-weight:bold;border-bottom:2px solid ${REPORT.BORDER};background:${REPORT.TOTAL_ROW_BG};color:${REPORT.HEADING};text-align:left;white-space:nowrap;">Total</td>`), 'Total label');
+    assert(!m.html.includes('undefined'), 'every colour the mail asks mailTheme.js for exists');
     for (const no of SUM_SAMPLE.map((o) => o.orderNo)) assert(!m.html.includes(no), no);
     assert(!m.html.includes('PO-') && !m.html.includes('14/08/26') && !m.html.includes('Balance'));
     for (const colour of [REPORT.STATUS_GOOD, REPORT.STATUS_WARN, REPORT.STATUS_BAD]) assert(!m.html.includes(`bgcolor="${colour}"`));
@@ -229,10 +234,15 @@ async function main() {
   await check('mail: the plain-text version has the same teams, rows and totals', () => {
     const m = buildEmail({ ...MAIL, orders: SUM_SAMPLE });
     assert(m.text.includes([
-      'Team: SalesA-Assistant1', 'Excel file: Old_pending_SalesA-Assistant1_25_Dec_2026.xlsx', 'Cust | Orders | Qty | Amount (USD)', 'C003 | 1 | 1,000 | 1,234.50', 'C004 | 1 | 1 | 0.30', 'C009 | 2 | 7 | 0.30', 'C001 | 1 | 3 | 0.10', 'Total | 5 | 1,011 | 1,235.20', '',
-      'Team: SalesA-Assistant2', 'Excel file: Old_pending_SalesA-Assistant2_25_Dec_2026.xlsx', 'Cust | Orders | Qty | Amount (USD)', 'C002 | 1 | 10 | 100.10', 'Total | 1 | 10 | 100.10', '',
+      'Team: SalesA-Assistant1', 'Excel file: Old_pending_SalesA-Assistant1_25_Dec_2026.xlsx', '> 6 Months | Orders | Qty | Amount (USD)', 'Total | 5 | 1,011 | 1,235.20', 'C003 | 1 | 1,000 | 1,234.50', 'C004 | 1 | 1 | 0.30', 'C009 | 2 | 7 | 0.30', 'C001 | 1 | 3 | 0.10', '',
+      'Team: SalesA-Assistant2', 'Excel file: Old_pending_SalesA-Assistant2_25_Dec_2026.xlsx', '> 6 Months | Orders | Qty | Amount (USD)', 'Total | 1 | 10 | 100.10', 'C002 | 1 | 10 | 100.10', '',
     ].join('\n')));
     assert(m.text.endsWith(FOOTER_TEXT));
+  });
+  await check('mail: the heading over the customer codes follows the age the orders were read with (both limits: "3-5 Months")', () => {
+    const m = buildEmail({ ...MAIL, orders: SUM_SAMPLE, minMonths: 3, maxMonths: 5 });
+    assert(m.html.includes('>3-5 Months</td>') && m.text.includes('\n3-5 Months | Orders | Qty | Amount (USD)\n'));
+    assert(!m.html.includes('6 Months') && !m.html.includes('>Cust</td>'));
   });
   await check('mail: Outlook-safe (tables and inline styles only), text escaped, customers by code only, a blank code shows "(blank)"', () => {
     const m = buildEmail({ ...MAIL, orders: [order('BBC2608001', 'Sales <A>', { customer: 'C<1>&' }), order('BBC2608002', 'Sales <A>', { customer: '' })] });
@@ -305,6 +315,7 @@ async function main() {
     assert.deepStrictEqual([a.to, a.cc, a.bcc], [['a@clljewelry.com'], ['b@clljewelry.com'], ['c@clljewelry.com']]);
     assert.deepStrictEqual([b.to, b.cc, b.bcc], [['d@clljewelry.com'], [], []]);
     assert(a.html.includes('>C001</td>') && a.html.includes('>C005</td>') && !a.html.includes('>C002</td>'), 'each mail holds only its own orders');
+    assert(a.html.includes('>3-5 Months</td>'), 'the heading shows the age of the config');
     assert.deepStrictEqual(a.attachments.map((f) => f.filename), ['Old_pending_SalesA-Assistant1_18_Dec_2026.xlsx', 'Old_pending_SalesA-Assistant2_18_Dec_2026.xlsx'], 'one Excel file per sales name');
     assert.deepStrictEqual(b.attachments.map((f) => f.filename), ['Old_pending_SalesB-Assistant1_18_Dec_2026.xlsx']);
     for (const m of calls.send) {
@@ -639,6 +650,7 @@ async function main() {
     assert.strictEqual(v.subject, `SSA_PO_04_Old pending orders BBC/BBQ (SalesB) ${formatDay(calls.read[0].dateThai)}`, 'SalesC has no orders, so SalesB is shown');
     assert.deepStrictEqual([v.orderCount, v.chartCount], [2, 0]);
     assert(v.html.startsWith('<!DOCTYPE html>') && v.html.includes('Team: SalesB-Assistant1') && v.html.includes('>C002</td>'));
+    assert(v.html.includes('>3-5 Months</td>'), 'the Preview button uses the age of the config too');
     ORDERS = [order('BBC2608004', 'Someone-Else')];
     await assert.rejects(job.preview(), /no mail to show/);
     pageConfig = { allowedDomains: DOMAINS, jobs: {} };
