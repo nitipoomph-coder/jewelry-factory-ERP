@@ -183,6 +183,8 @@ export function OldPendingManualRun({ disabled, disabledReason, onRun, onPeek, o
   const loose = rows.filter(r => r.group === null);
   const looseOrders = loose.reduce((n, r) => n + r.orders, 0);
   const noMail = ready && mails.length === 0;
+  // Excel files go with the mails only when jobs.oldPending.attachExcel is on; then the texts here say so
+  const filesNote = mails.some(m => m.attachmentNames.length > 0) ? ', with one Excel file per sales name' : '';
   const addresses = count(addressCount(mails), 'address', 'addresses');
   const mailsText = mails.length === 1
     ? `1 real mail (${mails[0].group}, ${count(mails[0].orders, 'order')})`
@@ -202,7 +204,7 @@ export function OldPendingManualRun({ disabled, disabledReason, onRun, onPeek, o
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
           <ClawdMascot pose={MOOD_POSE[mood].pose} size={3} accent={MOOD_POSE[mood].accent} />
-          <h3 className="m-0 text-[length:var(--erp-text-section)] font-bold text-[var(--color-text-primary)]" title="Works on any day: one mail per group that has old pending orders (order date in the window shown), with one Excel file per sales name. The Friday schedule is not changed.">Run now</h3>
+          <h3 className="m-0 text-[length:var(--erp-text-section)] font-bold text-[var(--color-text-primary)]" title={`Works on any day: one mail per group that has old pending orders (order date in the window shown)${filesNote}. The Friday schedule is not changed.`}>Run now</h3>
           <span className="text-[length:var(--erp-text-body)] text-[var(--color-text-tertiary)]">{runMoodLabel(mood)}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -220,7 +222,7 @@ export function OldPendingManualRun({ disabled, disabledReason, onRun, onPeek, o
               data-action="send"
               variant="secondary"
               className="erp-btn--risk-low"
-              title={whyOff || 'Sends the real mails now, with one Excel file per sales name. Nothing is saved.'}
+              title={whyOff || `Sends the real mails now${filesNote}. Nothing is saved.`}
               size="sm"
               icon={<Mail size={14} aria-hidden="true" />}
               disabled={disabled || running || peeking || !!problem || noMail || groupErrors.length > 0 || pending}
@@ -289,7 +291,7 @@ export function OldPendingManualRun({ disabled, disabledReason, onRun, onPeek, o
                                 <strong>{row.group}</strong>
                                 {mail && <span className="text-[var(--color-text-secondary)]"> · {count(mail.orders, 'order')}</span>}
                               </div>
-                              {mail && (
+                              {mail && mail.attachmentNames.length > 0 && (
                                 <div className="mt-0.5 flex items-start gap-1 text-[length:var(--erp-text-dense)] text-[var(--color-text-secondary)]">
                                   <FileSpreadsheet size={13} aria-hidden="true" className="mt-px shrink-0" />
                                   <span>{count(mail.attachmentNames.length, 'Excel file')}</span>
@@ -346,7 +348,7 @@ export function OldPendingManualRun({ disabled, disabledReason, onRun, onPeek, o
           {pending && (
             <div ref={confirmRef} tabIndex={-1} role="group" aria-label="Confirm" aria-describedby={confirmId} className="flex flex-wrap items-center gap-x-3 gap-y-1 outline-none">
               <span id={confirmId} className="text-[length:var(--erp-text-body)] text-[var(--color-text-primary)]">
-                Send {mailsText} now to {addresses}, with one Excel file per sales name. Nothing is saved.
+                Send {mailsText} now to {addresses}{filesNote}. Nothing is saved.
               </span>
               <ErpButton variant="primary" size="sm" loading={running} onClick={() => void run()}>Send mail now</ErpButton>
               <ErpButton variant="ghost" size="sm" disabled={running} onClick={closeQuestion}>Cancel</ErpButton>

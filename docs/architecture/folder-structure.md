@@ -288,7 +288,8 @@ gemstone-lifecycle-management/
         │   ├── excelFormat.js         # Helpers for jobs that attach an Excel file (exceljs colours, file name from the subject, attachment object)
         │   ├── approveLedger.js       # Ledger file of the orders the Approve Date mail already carried (data/approve-date-ledger.json) and the order picking
         │   ├── salesTargetJob.js      # Sales Target mail, Fridays 18:00 (jobs.salesTarget): Target, Achieved month to date, Amount to achieve, % to Target (USD, SELECT only), Preview and Run now
-        │   ├── oldPendingJob.js       # Old Pending Orders mail, Fridays 08:00 (jobs.oldPending, off by default): one mail per group, totals per customer code per sales name, one Excel file per sales name (Old_pending_<sales>_<d>_<Mon>_<yyyy>.xlsx, exceljs); data/old-pending-sent.json = groups already mailed today
+        │   ├── oldPendingJob.js       # Old Pending Orders mail, Fridays 08:00 (jobs.oldPending, off by default): one mail per group, totals per customer code per sales name; widths, font sizes and headings in one block at the top; data/old-pending-sent.json = groups already mailed today
+        │   ├── oldPendingExcel.js     # Excel files of the Old Pending mail, one per sales name (Old_pending_<sales>_<d>_<Mon>_<yyyy>.xlsx, exceljs); only with jobs.oldPending.attachExcel (off by default)
         │   └── silverRateJob.js       # Silver rate mail 08:00 (Kitco → email; weekends skipped; declares its steps and reports progress; mail + baht table (THB/KG from the Bangkok Bank rate) + three London Fix charts (1 Week / this month / 1 Year, SELECT only), never writes to a DB)
         │
         ├── utils/

@@ -1,18 +1,18 @@
 /**
  * Job: Old Pending Orders mail, every Friday at the time in config/autoJobs.json -> jobs.oldPending.time (08:00 Thai).
  *
- * Replaces the legacy mail "SSA_PO_04_Old pending orders BBC/BBQ (<Sales>)": no greeting and no other words above the tables (asked 2026-12-23 / 2026-12-24;
- * a group may still set its own "greeting"), then a summary (the owner's sketch, 2026-12-23, drawn again 2026-12-24): one table per
- * sales name ("Team: <OrdHD.SalesName>") with the Total row right under the headings, then one row per customer code, largest amount first.
- * Columns: customer code, Orders, Qty, Amount (USD). The heading over the codes says how old the orders are ("> 6 Months"), not "Cust".
- * Every mail carries the order list itself as Excel files, one per sales name (asked 2026-12-23: each reader opens the file of their own team;
- * teamFiles, buildExcel, library exceljs: Order, Cust, Sales, PO, Date, Due, Plan, Export, Qty, Balance, Status, oldest order first), so the
- * reader sees which orders and can sort and filter. Under each team table the mail names its file. Built in memory, never saved on the disk.
+ * TO CHANGE HOW THE MAIL LOOKS (widths, font sizes, row heights, headings, subject): edit the block "Look of the mail" below, nothing else.
+ * It uses the same names as approveDateJob.js. The colours are in jobs/mailTheme.js (REPORT).
+ *
+ * The mail: one table per sales name ("Team: <OrdHD.SalesName>") with the headings, the Total row and then one row per customer code, largest
+ * amount first. No greeting and no words above the tables (the owner, 2026-12-23 / 2026-12-24); a group may set its own "greeting". It replaces the
+ * legacy mail "SSA_PO_04_Old pending orders BBC/BBQ (<Sales>)".
  * One mail per group: jobs.oldPending.groups[] = { name, sales: [exact OrdHD.SalesName values] or "*", to, cc, bcc }. "*" = every sales name
  * no other group lists, so one group with "*" gives one mail with every team. A group with no old pending order that Friday gets no mail.
  * No address is written in the code; the owner types them into the config.
  * Orders: prefixes (default BBC, BBQ), not closed (CloseStatus = 'N'), order date at least minMonths (6) and at most maxMonths (default null = no limit)
  * before the send date, counted back from it. Details and the column sources: services/oldPendingService.js, docs/modules/auto-jobs-old-pending.md.
+ * Excel files (jobs/oldPendingExcel.js): only when jobs.oldPending.attachExcel is true, off by default (the owner, 2026-12-25).
  * Data boundary: database SELECT on OrdHD and OrdDT only + email. This job never writes to the database. The only thing it writes is the small
  * file data/old-pending-sent.json (which groups were already mailed today), after a real scheduled mail was accepted.
  * Why that file: one run sends several mails but the scheduler retries a whole run. If group 2 fails after group 1 was accepted, the retry sends
@@ -22,7 +22,7 @@
  * real recipients of the groups (jobConfig.recipientsFor).
  * Auto Jobs page: peek() feeds the Run now panel (who has old pending orders now, which mail carries them and to whom; one SELECT, no Excel
  * file) and preview() shows the mail of the first group that has orders. Both only read: nothing is sent or written.
- * Customers appear by code only (never the name). Colours and fonts: jobs/mailTheme.js (REPORT).
+ * Customers appear by code only (never the name).
  */
 const path = require('path');
 const mailService = require('../services/mailService'); // looked up at send time, so a test script can replace sendMail
@@ -32,6 +32,7 @@ const { formatDayLong, thaiNow } = require('./thaiTime');
 const { FRIDAY, isFriday } = require('./runDays');
 const { money, whole, esc } = require('./mailFormat');
 const { REPORT, FOOTER_TEXT, reportMail, previewPage } = require('./mailTheme');
+const { teamFileName, teamFiles, excelAttachments } = require('./oldPendingExcel');
 const { recipientResultsOf } = require('./sendJobMail');
 const { readJson, writeJsonAtomic } = require('./jsonFile');
 
@@ -44,52 +45,42 @@ const steps = [
   { key: 'accepted', label: 'Mail server accepted' },
 ];
 
-// Start of the subject, as the legacy mail (never "FW:"). The mail adds "BBC/BBQ (<group>) <date>" after it.
-const SUBJECT_PREFIX = 'SSA_PO_04_Old pending orders';
-const SENT_PATH = path.join(__dirname, '..', 'data', 'old-pending-sent.json');
+// ---- Look of the mail: change the words and numbers here (px), nothing else is needed ----
+
+const SUBJECT_PREFIX = 'SSA_Old Pending Orders'; // start of the subject; the mail adds "BBC/BBQ (<group>) <date>" after it (never "FW:")
+const HEADS = ['Orders', 'Qty', 'Amount $']; // headings after the first one; the first is the age of the orders ("> 6 Months", see ageHeading)
+
+const COLS = [105, 65, 80, 130]; // column widths: customer code, Orders, Qty, Amount $ (the table is as wide as the four together)
+const ALIGN = ['left', 'center', 'center', 'right']; // where the text stands in these four columns
+
+const BAND_FONT = 18; // font size of the team bar ("Team: ...")
+const HEAD_FONT = 16; // of the heading row
+const TOTAL_FONT = 16; // of the Total row
+const ROW_FONT = 13; // of the customer rows
+
+const BAND_PAD = 10; // row height: space above and below the text of the team bar
+const HEAD_PAD = 4; // of the heading row
+const TOTAL_PAD = 6; // of the Total row
+const CUSTOMER_PAD = 1; // of the customer rows
+
+const SIDE_PAD = 10; // space left and right of the text in a cell
+const TEAM_GAP = 16; // space between two team tables
+
+// These follow the numbers above, nothing to change here
+const TABLE_WIDTH = COLS.reduce((sum, width) => sum + width, 0);
+const HEAD_LINE = HEAD_FONT + 1; // line heights
+const TOTAL_LINE = TOTAL_FONT - 1;
+const CUSTOMER_LINE = ROW_FONT + 1;
+
+// ---- The numbers of the mail ----
 
 // Older than 6 months, no upper limit (the owner, 2026-12-23)
-const DEFAULTS = { prefixes: ['BBC', 'BBQ'], minMonths: 6, maxMonths: null };
+const DEFAULTS = { prefixes: ['BBC', 'BBQ'], minMonths: 6, maxMonths: null, attachExcel: false };
+const SENT_PATH = path.join(__dirname, '..', 'data', 'old-pending-sent.json');
 
-// "2026-12-25" -> "25 December 2026" (Gregorian year)
-const formatDay = formatDayLong;
-
-// "2026-12-25" -> "25/12/26" (the legacy form, the Excel dates) and "25/12/2026" (the reply-by date in the sentence); null -> ""
-function shortDay(day) {
-  if (!day) return '';
-  const [y, m, d] = day.split('-');
-  return `${d}/${m}/${y.slice(2)}`;
-}
-
-// Status colours of the legacy form (green from 85 %, orange from 50 %, otherwise red), used in the Excel file
-const statusColor = (percent) => (percent > 84.99 ? REPORT.STATUS_GOOD : percent > 49.99 ? REPORT.STATUS_WARN : REPORT.STATUS_BAD);
-
-// Columns of the order list in the Excel file: heading and alignment, in this order
-const COLS = [
-  { head: 'Order', align: 'left' },
-  { head: 'Cust', align: 'left' },
-  { head: 'Sales', align: 'left' },
-  { head: 'PO', align: 'left' },
-  { head: 'Date', align: 'center' },
-  { head: 'Due', align: 'center' },
-  { head: 'Plan', align: 'center' },
-  { head: 'Export', align: 'center' },
-  { head: 'Qty', align: 'right' },
-  { head: 'Balance', align: 'right' },
-  { head: 'Status', align: 'center' },
-];
-
-// Columns of the summary table in the mail (fixed widths). Counts centred and money right, as in the Approve Date table. The first column
-// holds the customer codes and has no fixed heading: ageHeading gives it (the owner's sketch).
-const SUMMARY_COLS = [
-  { align: 'left', width: 110 },
-  { head: 'Orders', align: 'center', width: 90 },
-  { head: 'Qty', align: 'center', width: 110 },
-  { head: 'Amount (USD)', align: 'right', width: 170 },
-];
-const SUMMARY_WIDTH = SUMMARY_COLS.reduce((sum, c) => sum + c.width, 0);
 // How old the orders are: "> 6 Months" without an upper limit, "3-5 Months" with one
 const ageHeading = (minMonths, maxMonths) => (maxMonths === null ? `> ${minMonths} Months` : `${minMonths}-${maxMonths} Months`);
+const cents = (n) => Math.round(n * 100) / 100;
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
@@ -119,88 +110,103 @@ function summarize(orders) {
   });
 }
 
-// "SSA_PO_04_Old pending orders BBC/BBQ (SalesA) 25 December 2026": the subject of a group's mail (the Excel file is named after it)
+// "SSA_Old Pending Orders BBC/BBQ (SalesA) 25 December 2026": the subject of a group's mail
 function subjectOf(dateThai, groupName, prefixes) {
-  return `${SUBJECT_PREFIX} ${prefixes.join('/')} (${groupName}) ${formatDay(dateThai)}`;
+  return `${SUBJECT_PREFIX} ${prefixes.join('/')} (${groupName}) ${formatDayLong(dateThai)}`;
 }
 
-// The Excel file name of one sales name: "Old_pending_Sales_B.-Helper_25_Dec_2026.xlsx" (chosen 2026-12-23: the team first so a reader finds
-// their file in the attachment list, the date so the files of two weeks do not overwrite each other, "_" instead of spaces)
-function teamFileName(dateThai, sales) {
-  const [day, month, year] = formatDay(dateThai).split(' ');
-  return attachmentNameOf(['Old pending', sales, day, month.slice(0, 3), year].join(' ').replace(/\s+/g, '_'));
+// ---- The table: one function per kind of cell, the same names as in approveDateJob.js. big = the Total row, otherwise a customer row ----
+
+const fontOf = (big) => (big
+  ? `line-height:${TOTAL_LINE}px;font-size:${TOTAL_FONT}px;font-weight:bold;`
+  : `line-height:${CUSTOMER_LINE}px;font-size:${ROW_FONT}px;font-weight:normal;`);
+const boxOf = (big) => (big
+  ? `padding:${TOTAL_PAD}px ${SIDE_PAD}px;${fontOf(big)}border-bottom:2px solid ${REPORT.BORDER};background:${REPORT.TOTAL_ROW_BG};`
+  : `padding:${CUSTOMER_PAD}px ${SIDE_PAD}px;${fontOf(big)}border-bottom:1px solid ${REPORT.ROW_RULE};`);
+const COLUMN_LINE = `border-left:1px solid ${REPORT.BORDER};`;
+
+// The team bar over all columns: white on navy
+function bandRow(text) {
+  return `<tr><td colspan="${COLS.length}" bgcolor="${REPORT.HEADING}" style="padding:${BAND_PAD}px 12px;background:${REPORT.HEADING};font-size:${BAND_FONT}px;font-weight:bold;line-height:1.3;color:${REPORT.HEADING_TEXT};">${esc(text)}</td></tr>`;
 }
 
-// One Excel file per sales name of a mail (teamFileName), sorted by name like the team tables. A blank sales name is "(blank)", as in the
-// tables. The orders keep their order (oldest first).
-function teamFiles(dateThai, prefixes, orders) {
-  const bySales = new Map();
-  for (const o of orders) {
-    const sales = o.sales || '(blank)';
-    if (!bySales.has(sales)) bySales.set(sales, []);
-    bySales.get(sales).push(o);
-  }
-  return [...bySales.keys()].sort(byText).map((sales) => ({ sales, filename: teamFileName(dateThai, sales), orders: bySales.get(sales) }));
+// The Excel file of the team under its bar, so the reader knows which attachment to open (only when files are attached)
+function excelRow(filename) {
+  return `<tr><td colspan="${COLS.length}" style="padding:4px ${SIDE_PAD}px;border-bottom:1px solid ${REPORT.BORDER};font-size:${ROW_FONT}px;color:${REPORT.TEXT};">Excel file: ${esc(filename)}</td></tr>`;
+}
+
+// One heading. The width stands on the cell too: classic Outlook does not follow the <col> widths (measured 2026-12-25)
+function headerCell(text, col) {
+  return `<td width="${COLS[col]}" align="${ALIGN[col]}" style="padding:${HEAD_PAD}px ${SIDE_PAD}px;background:${REPORT.HEADER_ROW_BG};border-bottom:1px solid ${REPORT.BORDER};${col ? COLUMN_LINE : ''}font-size:${HEAD_FONT}px;line-height:${HEAD_LINE}px;font-weight:bold;color:${REPORT.TEXT};text-align:${ALIGN[col]};white-space:nowrap;">${esc(text)}</td>`;
+}
+
+// The first cell of a row: "Total" (navy) or the customer code (black)
+function labelCell(text, big) {
+  return `<td align="${ALIGN[0]}" style="${boxOf(big)}color:${big ? REPORT.HEADING : REPORT.ROW_TEXT};text-align:${ALIGN[0]};white-space:nowrap;">${esc(text)}</td>`;
+}
+
+// A number: blue in the Total row, black in a customer row. A sign ("$") stays at the left edge of the cell and the number at the right edge, so the
+// signs line up in the column: a small inner table with two cells, which Outlook draws correctly
+function valueCell(value, big, col, sign) {
+  const color = `color:${big ? REPORT.NUMBER : REPORT.ROW_TEXT};`;
+  const inner = `padding:0;${fontOf(big)}${color}white-space:nowrap;`;
+  const content = sign
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;${REPORT.FONT}"><tr><td align="left" style="${inner}text-align:left;">${sign}</td><td align="right" style="${inner}text-align:right;">${value}</td></tr></table>`
+    : value;
+  return `<td align="${ALIGN[col]}" style="${boxOf(big)}${color}${COLUMN_LINE}text-align:${ALIGN[col]};white-space:nowrap;">${content}</td>`;
+}
+
+// One row: "Total" or a customer code, then Orders, Qty and Amount $
+function dataRow(text, r, big) {
+  return `<tr>${labelCell(text, big)}${valueCell(whole(r.orders), big, 1)}${valueCell(whole(r.qty), big, 2)}${valueCell(money(r.amount), big, 3, '$')}</tr>`;
+}
+
+// The table of one sales name, from top to bottom
+function teamTable(team, heads, filename) {
+  return [
+    `<table role="presentation" width="${TABLE_WIDTH}" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;table-layout:fixed;width:${TABLE_WIDTH}px;border:1px solid ${REPORT.BORDER};${REPORT.FONT}">`,
+    `<colgroup>${COLS.map((width) => `<col width="${width}" />`).join('')}</colgroup>`,
+    bandRow(`Team: ${team.sales}`),
+    filename ? excelRow(filename) : '',
+    `<tr>${heads.map(headerCell).join('')}</tr>`,
+    dataRow('Total', team.total, true),
+    ...team.rows.map((r) => dataRow(r.customer, r, false)),
+    '</table>',
+  ].join('');
 }
 
 /**
- * @param {{ dateThai: string, group: { name: string, greeting?: string }, orders: object[], prefixes: string[], minMonths?: number, maxMonths?: number|null }} data
+ * @param {{ dateThai: string, group: { name: string, greeting?: string }, orders: object[], prefixes: string[], minMonths?: number, maxMonths?: number|null, attachExcel?: boolean }} data
  * @returns {{ subject: string, html: string, text: string, attachmentNames: string[] }}
  *   Written for Outlook desktop: tables and inline styles only (no flex, grid, class or style block), plus a plain-text version.
- *   orders need sales, customer, qty and amount (summarize); the order list itself goes in the Excel files.
- *   minMonths / maxMonths: the age the orders were read with, for the heading over the customer codes (ageHeading).
- *   attachmentNames: the Excel files that go with the mail, one per sales name (the files themselves come from excelAttachments).
+ *   orders need sales, customer, qty and amount (summarize). minMonths / maxMonths: the age the orders were read with, for the first heading.
+ *   attachmentNames: the Excel files that go with the mail, one per sales name (built by excelAttachments); empty when attachExcel is off, and
+ *   then the mail has no "Excel file:" line.
  */
-function buildEmail({ dateThai, group, orders, prefixes, minMonths = DEFAULTS.minMonths, maxMonths = DEFAULTS.maxMonths }) {
+function buildEmail({ dateThai, group, orders, prefixes, minMonths = DEFAULTS.minMonths, maxMonths = DEFAULTS.maxMonths, attachExcel = DEFAULTS.attachExcel }) {
   const subject = subjectOf(dateThai, group.name, prefixes);
-  // No greeting by default (the owner asked 2026-12-24 to remove "Dear All,"); a group's own "greeting" in the config is shown first
-  const greeting = group.greeting || '';
+  const greeting = group.greeting || ''; // none by default (the owner, 2026-12-24); a group's own "greeting" in the config is shown first
+  const heads = [ageHeading(minMonths, maxMonths), ...HEADS];
   const teams = summarize(orders);
-  const files = teamFiles(dateThai, prefixes, orders);
+  const files = attachExcel ? teamFiles(dateThai, orders) : [];
   const fileOf = new Map(files.map((f) => [f.sales, f.filename]));
-  const heads = SUMMARY_COLS.map((c) => c.head || ageHeading(minMonths, maxMonths));
-  const values = (r) => [esc(r.customer), whole(r.orders), whole(r.qty), money(r.amount)];
-  const totals = (t) => ['Total', whole(t.total.orders), whole(t.total.qty), money(t.total.amount)];
 
-  // Sizes and colours are those of the Approve Date mail as it was on 2026-12-24 (copied, not shared): team bar 18px, headings 14px,
-  // the Total row 16px bold on the total background and right under the headings, customer rows 13px black, not bold; a line between columns
-  const line = (n) => (n ? `border-left:1px solid ${REPORT.BORDER};` : '');
-  const align = (n) => SUMMARY_COLS[n].align;
-  const band = (text) => `<tr><td colspan="${SUMMARY_COLS.length}" bgcolor="${REPORT.HEADING}" style="padding:10px 12px;background:${REPORT.HEADING};font-size:18px;font-weight:bold;line-height:1.3;color:${REPORT.HEADING_TEXT};">${esc(text)}</td></tr>`;
-  const headTd = (text, n) => `<td align="${align(n)}" style="padding:4px 10px;background:${REPORT.HEADER_ROW_BG};border-bottom:1px solid ${REPORT.BORDER};${line(n)}font-size:14px;line-height:15px;font-weight:bold;color:${REPORT.TEXT};text-align:${align(n)};white-space:nowrap;">${esc(text)}</td>`;
-  const cell = (n, content, total) => {
-    const box = total
-      ? `padding:6px 10px;line-height:15px;font-size:16px;font-weight:bold;border-bottom:2px solid ${REPORT.BORDER};background:${REPORT.TOTAL_ROW_BG};color:${n ? REPORT.NUMBER : REPORT.HEADING};`
-      : `padding:1px 10px;line-height:14px;font-size:13px;font-weight:normal;border-bottom:1px solid ${REPORT.ROW_RULE};color:${REPORT.ROW_TEXT};`;
-    return `<td align="${align(n)}" style="${box}${line(n)}text-align:${align(n)};white-space:nowrap;">${content}</td>`;
-  };
-  const teamTable = (t) => [
-    `<table role="presentation" width="${SUMMARY_WIDTH}" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;table-layout:fixed;width:${SUMMARY_WIDTH}px;border:1px solid ${REPORT.BORDER};${REPORT.FONT}">`,
-    `<colgroup>${SUMMARY_COLS.map((c) => `<col width="${c.width}" />`).join('')}</colgroup>`,
-    band(`Team: ${t.sales}`),
-    // The Excel file of this team, so the reader knows which attachment to open
-    `<tr><td colspan="${SUMMARY_COLS.length}" style="padding:4px 10px;border-bottom:1px solid ${REPORT.BORDER};font-size:13px;color:${REPORT.TEXT};">Excel file: ${esc(fileOf.get(t.sales))}</td></tr>`,
-    `<tr>${heads.map(headTd).join('')}</tr>`,
-    `<tr>${totals(t).map((v, n) => cell(n, v, true)).join('')}</tr>`,
-    ...t.rows.map((r) => `<tr>${values(r).map((v, n) => cell(n, v)).join('')}</tr>`),
-    '</table>',
-  ].join('');
-  // A gap between two teams: an empty paragraph of a fixed height (Outlook ignores a margin on a table)
-  const gap = '<p style="margin:0;height:16px;line-height:16px;font-size:1px;">&nbsp;</p>';
-
+  // The gap between two teams is an empty paragraph of a fixed height (Outlook ignores a margin on a table)
+  const gap = `<p style="margin:0;height:${TEAM_GAP}px;line-height:${TEAM_GAP}px;font-size:1px;">&nbsp;</p>`;
   const html = reportMail([
     greeting ? `<p style="margin:0 0 14px 0;font-size:15px;color:${REPORT.TEXT};">${esc(greeting)}</p>` : '',
-    teams.map(teamTable).join(gap),
+    teams.map((t) => teamTable(t, heads, fileOf.get(t.sales))).join(gap),
   ]);
 
+  const textRow = (first, r) => [first, whole(r.orders), whole(r.qty), `$${money(r.amount)}`].join(' | ');
   const text = [
     ...(greeting ? [greeting, ''] : []),
     ...teams.flatMap((t) => [
       `Team: ${t.sales}`,
-      `Excel file: ${fileOf.get(t.sales)}`,
+      ...(attachExcel ? [`Excel file: ${fileOf.get(t.sales)}`] : []),
       heads.join(' | '),
-      totals(t).join(' | '),
-      ...t.rows.map((r) => [r.customer, whole(r.orders), whole(r.qty), money(r.amount)].join(' | ')),
+      textRow('Total', t.total),
+      ...t.rows.map((r) => textRow(r.customer, r)),
       '',
     ]),
     FOOTER_TEXT,
@@ -209,122 +215,7 @@ function buildEmail({ dateThai, group, orders, prefixes, minMonths = DEFAULTS.mi
   return { subject, html, text, attachmentNames: files.map((f) => f.filename) };
 }
 
-// ---- the Excel file attached to every mail: the orders behind the summary, one row each, ready to sort and filter ----
-
-const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-const SHEET_NAME = 'Old pending orders';
-const DATE_FORMAT = 'dd/mm/yy'; // as the legacy form
-const NUMBER_FORMAT = '#,##0';
-const PERCENT_FORMAT = '0%';
-const BASE_FONT = { name: 'Calibri', size: 11 }; // the font of the mail
-
-// Sheet column (1 based) of a heading in COLS
-const colOf = (head) => COLS.findIndex((c) => c.head === head) + 1;
-const QTY_COL = colOf('Qty');
-const BALANCE_COL = colOf('Balance');
-const STATUS_COL = colOf('Status');
-const DATE_COLS = ['Date', 'Due', 'Plan', 'Export'].map(colOf);
-
-// Excel wants a colour as ARGB: a '#rrggbb' colour of mailTheme.js gets "FF" (fully opaque) in front. No colour is written in this file.
-const argb = (hex) => `FF${hex.slice(1).toUpperCase()}`;
-const fill = (hex) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: argb(hex) } });
-const ink = (hex, bold = false) => ({ ...BASE_FONT, bold, color: { argb: argb(hex) } });
-const cents = (n) => Math.round(n * 100) / 100;
-// A percent as the fraction the "0%" format wants, to two decimals of a percent (91.3 -> 0.913; a plain division gives 0.9129999999999999)
-const fraction = (percent) => Math.round(percent * 100) / 10000;
-
-// "2026-12-25" -> that day at 00:00 UTC, which Excel stores as a whole day (no time zone shift); nothing -> null (an empty cell)
-function excelDay(day) {
-  if (!day) return null;
-  const [y, m, d] = day.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d));
-}
-
-// The file is named like the subject; the characters a Windows file name cannot hold (the "/" of BBC/BBQ) become "-"
-function attachmentNameOf(subject) {
-  return `${subject.replace(/[\\/:*?"<>|]/g, '-')}.xlsx`;
-}
-
-/**
- * The Excel file of one mail: one sheet, a heading row, one row per order (oldest order date first) and a Total row.
- * Dates are real dates and Qty, Balance and Status are real numbers, so the reader can sort, filter and sum. The Total row uses SUBTOTAL, so it
- * follows the filter. Built in memory only. Customers by code only, like the mail.
- * @param {object[]} orders  the orders of one group (at least one), from services/oldPendingService.js
- * @returns {Promise<Buffer>}
- */
-async function buildExcel(orders) {
-  if (!orders.length) throw new Error('The Excel file needs at least one order');
-  const ExcelJS = require('exceljs'); // loaded on first use: a job that runs once a week must not slow the start of the backend
-  const wb = new ExcelJS.Workbook();
-  wb.creator = 'CLL Auto Jobs';
-  wb.calcProperties.fullCalcOnLoad = true; // Excel works out the Total row itself when the file is opened; the saved numbers are for previews
-  const ws = wb.addWorksheet(SHEET_NAME, {
-    views: [{ state: 'frozen', ySplit: 1 }],
-    pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:1' },
-  });
-  const lastRow = orders.length + 1; // row 1 holds the headings
-  const totalRow = lastRow + 1;
-  const letter = (col) => ws.getColumn(col).letter;
-  const subtotal = (fn, col) => `SUBTOTAL(${fn},${letter(col)}2:${letter(col)}${lastRow})`;
-
-  ws.addRow(COLS.map((c) => c.head));
-  for (const o of orders) {
-    ws.addRow([o.orderNo, o.customer, o.sales, o.po, excelDay(o.orderDate), excelDay(o.dueDate), excelDay(o.planDate), excelDay(o.exportDate), o.qty, o.balance, fraction(o.percent)]);
-  }
-  const total = ws.addRow([]);
-  total.getCell(1).value = { formula: `"Total "&${subtotal(103, 1)}&" order(s)"`, result: `Total ${orders.length} order(s)` };
-  total.getCell(QTY_COL).value = { formula: subtotal(109, QTY_COL), result: cents(orders.reduce((s, o) => s + o.qty, 0)) };
-  total.getCell(BALANCE_COL).value = { formula: subtotal(109, BALANCE_COL), result: cents(orders.reduce((s, o) => s + o.balance, 0)) };
-
-  // Look: navy heading row, thin lines, the Total row in the light heading colour, the Status cell in the colours of the legacy form
-  const edge = { style: 'thin', color: { argb: argb(REPORT.BORDER) } };
-  for (let r = 1; r <= totalRow; r += 1) {
-    for (let c = 1; c <= COLS.length; c += 1) {
-      const cell = ws.getCell(r, c);
-      cell.border = { top: edge, left: edge, bottom: edge, right: edge };
-      cell.alignment = { horizontal: COLS[c - 1].align, vertical: 'middle' };
-      if (r === 1) {
-        cell.font = ink(REPORT.HEADING_TEXT, true);
-        cell.fill = fill(REPORT.HEADING);
-      } else if (r === totalRow) {
-        cell.font = ink(REPORT.HEADING, true);
-        cell.fill = fill(REPORT.HEADER_ROW_BG);
-      } else {
-        cell.font = ink(REPORT.TEXT);
-      }
-    }
-  }
-  ws.getRow(1).height = 22;
-  orders.forEach((o, i) => {
-    const r = i + 2;
-    for (const c of DATE_COLS) ws.getCell(r, c).numFmt = DATE_FORMAT;
-    ws.getCell(r, QTY_COL).numFmt = NUMBER_FORMAT;
-    const balance = ws.getCell(r, BALANCE_COL);
-    balance.numFmt = NUMBER_FORMAT;
-    if (o.balance < 0) balance.font = ink(REPORT.ALERT);
-    const status = ws.getCell(r, STATUS_COL);
-    status.numFmt = PERCENT_FORMAT;
-    status.fill = fill(statusColor(o.percent));
-    status.font = ink(REPORT.STATUS_TEXT, true);
-  });
-  ws.getCell(totalRow, QTY_COL).numFmt = NUMBER_FORMAT;
-  ws.getCell(totalRow, BALANCE_COL).numFmt = NUMBER_FORMAT;
-
-  // Widths in characters, same order as COLS: the text columns follow their longest value (8 to 40; the "Total ..." label needs 18 in the first one)
-  const fit = (col, key) => Math.min(40, Math.max(8, Math.max(COLS[col - 1].head.length, ...orders.map((o) => String(o[key] || '').length)) + 3));
-  [Math.max(18, fit(1, 'orderNo')), fit(2, 'customer'), fit(3, 'sales'), fit(4, 'po'), 11, 11, 11, 11, 11, 11, 10]
-    .forEach((width, i) => { ws.getColumn(i + 1).width = width; });
-  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: lastRow, column: COLS.length } }; // the Total row stays outside the filter
-
-  return Buffer.from(await wb.xlsx.writeBuffer());
-}
-
-// The files of one mail as sendMail takes them: one per sales name (teamFiles)
-async function excelAttachments(dateThai, prefixes, orders) {
-  const files = [];
-  for (const f of teamFiles(dateThai, prefixes, orders)) files.push({ filename: f.filename, content: await buildExcel(f.orders), contentType: XLSX_TYPE });
-  return files;
-}
+// ---- The settings: the jobs.oldPending block of config/autoJobs.json ----
 
 const asInt = (value, name, min, max) => {
   if (!Number.isInteger(value) || value < min || (max !== undefined && value > max)) {
@@ -335,7 +226,7 @@ const asInt = (value, name, min, max) => {
 
 /**
  * Checks and fills in the jobs.oldPending block. Throws a clear message on a mistake (a typo must not silently drop a sales person).
- * @returns {{ prefixes: string[], minMonths: number, maxMonths: number|null, groups: { name: string, sales: string[], to: any, cc: any, bcc: any, greeting?: string }[] }}
+ * @returns {{ prefixes: string[], minMonths: number, maxMonths: number|null, attachExcel: boolean, groups: { name: string, sales: string[], to: any, cc: any, bcc: any, greeting?: string }[] }}
  */
 function readSettings(jobConfig) {
   const cfg = jobConfig || {};
@@ -346,6 +237,8 @@ function readSettings(jobConfig) {
   const minMonths = asInt(cfg.minMonths === undefined ? DEFAULTS.minMonths : cfg.minMonths, 'minMonths', 1, 120);
   const rawMax = cfg.maxMonths === undefined ? DEFAULTS.maxMonths : cfg.maxMonths;
   const maxMonths = rawMax === null ? null : asInt(rawMax, 'maxMonths', minMonths, 240);
+  const attachExcel = cfg.attachExcel === undefined ? DEFAULTS.attachExcel : cfg.attachExcel;
+  if (typeof attachExcel !== 'boolean') throw new Error(`jobs.oldPending.attachExcel must be true or false, got ${JSON.stringify(attachExcel)}`);
 
   if (!Array.isArray(cfg.groups) || !cfg.groups.length) throw new Error('jobs.oldPending.groups must list at least one sales person');
   const names = new Set();
@@ -370,10 +263,10 @@ function readSettings(jobConfig) {
     }
     return { name, sales, to: g.to, cc: g.cc, bcc: g.bcc, ...(g.greeting ? { greeting: String(g.greeting) } : {}) };
   });
-  return { prefixes: prefixes.map((p) => String(p).toUpperCase()), minMonths, maxMonths, groups };
+  return { prefixes: prefixes.map((p) => String(p).toUpperCase()), minMonths, maxMonths, attachExcel, groups };
 }
 
-// ---- the file that remembers which groups were already mailed today ----
+// ---- The file that remembers which groups were already mailed today ----
 
 // The groups already mailed on this date. No file or a broken file: nothing was sent yet.
 function sentOn(dateThai, sentPath) {
@@ -442,7 +335,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   const sentToday = real ? readSent(dateThai, sentPath) : new Set();
   const entries = groups.map((g) => {
     const orders = byGroup.get(g.name);
-    const email = orders.length ? buildEmail({ dateThai, group: g, orders, prefixes: settings.prefixes, minMonths: settings.minMonths, maxMonths: settings.maxMonths }) : null;
+    const email = orders.length ? buildEmail({ dateThai, group: g, orders, prefixes: settings.prefixes, minMonths: settings.minMonths, maxMonths: settings.maxMonths, attachExcel: settings.attachExcel }) : null;
     return { group: g, orders, email, lists: listsOf.get(g.name), alreadySent: sentToday.has(g.name) };
   });
   const data = {
@@ -461,8 +354,9 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   if (dryRun) {
     const emails = [];
     for (const e of withOrders) {
-      // The Excel file is built here too, so a dry run proves it works (a script can save it to look at)
-      emails.push({ group: e.group.name, orders: e.orders.length, ...e.email, attachments: await excelAttachments(dateThai, settings.prefixes, e.orders), recipientLists: e.lists });
+      // With attachExcel on, the files are built here too, so a dry run proves it works (a script can save them to look at)
+      const attachments = settings.attachExcel ? await excelAttachments(dateThai, e.orders) : [];
+      emails.push({ group: e.group.name, orders: e.orders.length, ...e.email, attachments, recipientLists: e.lists });
     }
     return {
       status: 'dry-run',
@@ -488,7 +382,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
     let result;
     try {
       // Built inside the try: a mail that says "attached" must never go out without the file (a failure here is retried like a failed send)
-      const attachments = await excelAttachments(dateThai, settings.prefixes, e.orders);
+      const attachments = settings.attachExcel ? await excelAttachments(dateThai, e.orders) : [];
       result = await mailService.sendMail({ ...e.lists, subject: e.email.subject, html: e.email.html, text: e.email.text, attachments, fromName: jobConfig.fromName });
     } catch (err) {
       failures.push(`${e.group.name}: ${err.message}`);
@@ -522,7 +416,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   };
 }
 
-// ---- Auto Jobs page: the Run now panel and the Preview button (read only: one SELECT, nothing sent or written) ----
+// ---- The Auto Jobs page: the Run now panel and the Preview button (read only: one SELECT, nothing sent or written) ----
 
 const NO_BLOCK = 'Add jobs.oldPending to config/autoJobs.json first (copy the block from config/autoJobs.example.json)';
 
@@ -584,7 +478,7 @@ async function peek() {
   for (const g of settings.groups) {
     const perName = new Map();
     for (const o of byGroup.get(g.name)) perName.set(o.sales, (perName.get(o.sales) || 0) + 1);
-    for (const name of [...perName.keys()].sort()) result.sales.push({ name, orders: perName.get(name), group: g.name, excel: teamFileName(now.date, name || '(blank)') });
+    for (const name of [...perName.keys()].sort()) result.sales.push({ name, orders: perName.get(name), group: g.name, excel: settings.attachExcel ? teamFileName(now.date, name || '(blank)') : null });
   }
   for (const u of unmatched) result.sales.push({ name: u.sales, orders: u.orders, group: null, excel: null });
   result.mails = settings.groups.filter((g) => byGroup.get(g.name).length).map((g) => {
@@ -595,7 +489,7 @@ async function peek() {
       group: g.name,
       orders: byGroup.get(g.name).length,
       subject,
-      attachmentNames: teamFiles(now.date, settings.prefixes, byGroup.get(g.name)).map((f) => f.filename),
+      attachmentNames: settings.attachExcel ? teamFiles(now.date, byGroup.get(g.name)).map((f) => f.filename) : [],
       to: groupLists ? groupLists.to : [],
       cc: groupLists ? groupLists.cc : [],
       bcc: groupLists ? groupLists.bcc : [],
@@ -616,8 +510,8 @@ async function preview() {
   const group = settings.groups.find((g) => byGroup.get(g.name).length);
   if (!group) throw new Error('No group in the config has old pending orders now, so there is no mail to show');
   const orders = byGroup.get(group.name);
-  const email = buildEmail({ dateThai: now.date, group, orders, prefixes: settings.prefixes, minMonths: settings.minMonths, maxMonths: settings.maxMonths });
+  const email = buildEmail({ dateThai: now.date, group, orders, prefixes: settings.prefixes, minMonths: settings.minMonths, maxMonths: settings.maxMonths, attachExcel: settings.attachExcel });
   return { subject: email.subject, html: previewPage(email.subject, email.html), nowThai: now.hhmm, chartCount: 0, orderCount: orders.length };
 }
 
-module.exports = { SUBJECT_PREFIX, id, label, steps, runDays: [FRIDAY], run, peek, preview, buildEmail, buildExcel, attachmentNameOf, teamFileName, readSettings, readSent, markSent, isFriday, formatDay, shortDay, ageWindow };
+module.exports = { SUBJECT_PREFIX, id, label, steps, runDays: [FRIDAY], run, peek, preview, buildEmail, readSettings, readSent, markSent, isFriday, ageWindow };
