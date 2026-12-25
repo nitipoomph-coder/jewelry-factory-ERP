@@ -4,7 +4,7 @@ Job 3 of Auto Jobs. Shared parts (scheduler, switch, recipients, `.env`, page) a
 
 ## What it does
 
-Built, **off until you add its block** to `config/autoJobs.json`. Every Friday at 18:00 Thai time it emails four figures in USD, replacing the mail the owner wrote by hand (the hand-written mail used the subject `SSA_PO_02_Sales Amount Weekly <date> $<amount>`; this job sends `SSA_Sales Amount Weekly <date> $<amount>`):
+Built, **off until you add its block** to `config/autoJobs.json`. Every Friday at 18:15 Thai time it emails four figures in USD, replacing the mail the owner wrote by hand (the hand-written mail used the subject `SSA_PO_02_Sales Amount Weekly <date> $<amount>`; this job sends `SSA_Sales Amount Weekly <date> $<amount>`):
 
 | Figure | Rule |
 |--------|------|
@@ -21,7 +21,7 @@ Nothing else is in the mail: no greeting, no customers, no EUR line.
 |--------------|-----------|------------------|
 | Set the target of a month | `backend/config/autoJobs.json` -> `jobs.salesTarget.targets` (`{ "2026-12": 1500000 }`, key `YYYY-MM`, number in USD) | No |
 | Change To / CC / BCC (its own lists) | `jobs.salesTarget.to / cc / bcc` | No |
-| Change the send time | `jobs.salesTarget.time` (`"18:00"`, Thai time) | No |
+| Change the send time | `jobs.salesTarget.time` (`"18:15"`, Thai time) | No |
 | Change the sender name | Leave unset: the mail goes out as CLL Jewelry (`MAIL_FROM` in `.env`). `jobs.salesTarget.fromName` overrides it for this job only. | No |
 | Change retry / give-up time | `jobs.salesTarget.retryEveryMinutes / giveUpAfterMinutes` | No |
 | Change the subject start (`SSA_Sales Amount Weekly`), mail layout | `backend/jobs/salesTargetJob.js` (`SUBJECT_PREFIX`, `buildEmail`) | Yes |
@@ -34,7 +34,7 @@ Add by hand to `backend/config/autoJobs.json` (the real file is not in git; the 
 ```json
 "salesTarget": {
   "enabled": true,
-  "time": "18:00",
+  "time": "18:15",
   "retryEveryMinutes": 5,
   "giveUpAfterMinutes": 120,
   "to": ["name@clljewelry.com"],
@@ -49,7 +49,7 @@ Add by hand to `backend/config/autoJobs.json` (the real file is not in git; the 
 Job id `salesTarget`, label "Sales Target Mail", one run a day (`time`), state key `salesTarget`. Steps: Scheduled time, Read sales, Send mail, Mail server accepted. Retries and give-up follow the shared rules.
 
 - **Date:** the Thai date at run time. The month and the target use that Thai calendar day.
-- **Friday only:** the job declares `runDays: [5]` (shared helper `backend/jobs/runDays.js`, see [auto-jobs.md](auto-jobs.md)). The scheduler does not wake it on any other day: no run, no database read, no history row. The page shows **Not today** ("Runs on Fridays only") and the next Friday 18:00, with no countdown and no attempts. A Friday that is a holiday still sends. The guard inside `run()` stays (a scheduled call on another day answers Skipped, "Not a Friday", no mail); Run now and the test mail work on any day.
+- **Friday only:** the job declares `runDays: [5]` (shared helper `backend/jobs/runDays.js`, see [auto-jobs.md](auto-jobs.md)). The scheduler does not wake it on any other day: no run, no database read, no history row. The page shows **Not today** ("Runs on Fridays only") and the next Friday 18:15, with no countdown and no attempts. A Friday that is a holiday still sends. The guard inside `run()` stays (a scheduled call on another day answers Skipped, "Not a Friday", no mail); Run now and the test mail work on any day.
 - **No target:** when the month has no entry in `targets`, or it is not a positive number, the run is **Skipped** with the message `No sales target for 2027-01: add "2027-01" under jobs.salesTarget.targets ...` (no mail). The Auto Jobs page shows the message in the answer on top and under History, and the Run by Hand tab shows it in place of the figures, with **Send Mail** off. A skipped day is not retried: add the target, then press **Send Mail**.
 - **Manual send and test mail:** the Friday rule applies to the scheduled run only. **Send Mail** under Run by Hand (and the test mail) works on any day and sends the month to date of that day. This was chosen by the implementation, not by the owner: ask if it should be Friday only.
 - **Percent rounding:** whole percent by normal rounding, so 99.6 % shows 100 % while a small amount to achieve is still left. Ask the owner if it should round down.
@@ -63,7 +63,7 @@ Job id `salesTarget`, label "Sales Target Mail", one run a day (`time`), state k
 
 - **Source:** `dbGeneration.dbo.VW_Web_SalesAllOrdersHD WITH (NOLOCK)`, created by the owner on 2026-12-18: one row per order, the legacy VB rule. It leaves out the prefixes BBP / BBK / BBS / BBL / BBT / BBD and inactive customers, has no PO filter and keeps cancelled orders (the legacy Yearly Sales report counts them). Changed on 2026-12-18 from the line view `VW_Web_SalesAllOrders`: line amounts differ from the header total on some orders, so the mail would not have matched the legacy report.
 - **Achieved** = `SUM(OrderAmnt)` (the order header total `SumOrdExchAmnt`, already USD, once per order) where `OrdDate >= first of the month` and `OrdDate < send date + 1 day`. Never sum `SumOrdExchAmnt` from the line view: it repeats on every line.
-- **Checked:** 1-22 Dec 2026 gives 2,067,218.51 USD (1,030 orders), equal to the legacy report (checked on 2026-12-22, `node scripts/test-sales-target.js --db --day=2026-12-22`). Orders keyed late move the total of a past date: for 1-18 Dec the same view gave 817 orders and 1,638,007.77 USD when read early on 2026-12-18, and 996 orders and 2,003,272.01 USD when read again later, so a mail sent at 18:00 can be lower than a report made afterwards. The 1,223,513.08 in the subject example above is only a format sample.
+- **Checked:** 1-22 Dec 2026 gives 2,067,218.51 USD (1,030 orders), equal to the legacy report (checked on 2026-12-22, `node scripts/test-sales-target.js --db --day=2026-12-22`). Orders keyed late move the total of a past date: for 1-18 Dec the same view gave 817 orders and 1,638,007.77 USD when read early on 2026-12-18, and 996 orders and 2,003,272.01 USD when read again later, so a mail sent at 18:15 can be lower than a report made afterwards. The 1,223,513.08 in the subject example above is only a format sample.
 - One query, parameterized, `queryWithDeadlockRetry`; totals, rounding to cents, percentages and the target are calculated in Node. Money is rounded to cents.
 
 ## Run by Hand
@@ -84,7 +84,7 @@ The Run by Hand tab shows the same four figures as the mail (the month so far, u
 
 ## Tests
 
-- `node scripts/test-sales-target.js` (logic only: Friday rule, target rules, rounding, mail text, `run()` paths, the scheduler on Friday and Saturday (Saturday leaves no state and no history row), retry, status view (Not today on other days, next Friday 18:00); mail and database are stubs, no mail is sent). `--db` also reads the real month to date (SELECT only).
+- `node scripts/test-sales-target.js` (logic only: Friday rule, target rules, rounding, mail text, `run()` paths, the scheduler on Friday and Saturday (Saturday leaves no state and no history row), retry, status view (Not today on other days, next Friday 18:00, the script's own sample time); mail and database are stubs, no mail is sent). `--db` also reads the real month to date (SELECT only).
 - `node scripts/test-run-days.js` (the shared run-days helper) and `node scripts/test-approve-date.js` must still pass.
 
 ## Known limits
