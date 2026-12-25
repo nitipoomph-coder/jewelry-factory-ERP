@@ -1,10 +1,10 @@
 /**
  * The Excel files of the Old Pending Orders mail: one file per sales name, with the orders behind the table of that name (library exceljs).
- * Used only when jobs.oldPending.attachExcel is true. Off by default: the owner wants only the mail itself for now (2026-12-25), a download link
- * is planned. The mail is in jobs/oldPendingJob.js.
+ * Used only when jobs.oldPending.attachExcel is true. Off by default in the code; the owner turns it on in config/autoJobs.json (asked
+ * 2026-12-25, a download link is still planned). The mail is in jobs/oldPendingJob.js.
  *
- * One sheet: Order, Cust, Sales, PO, Date, Due, Plan, Export, Qty, Balance, Status, oldest order date first, then a Total row. The reader opens the
- * file of their own team and can sort and filter it. Built in memory, never saved on the disk. Customers by code only (never the name).
+ * One sheet: Order, Cust, PO, Date, Fac Due, Plan, Qty, Balance, QC %, oldest order date first, then a Total row. Fac Due is the factory due date,
+ * QC % is QC done (not shipped). The reader opens the file of their own team and can sort and filter it. Built in memory, never saved on the disk. Customers by code only (never the name).
  * Colours: jobs/mailTheme.js (REPORT).
  */
 const { REPORT } = require('./mailTheme');
@@ -20,25 +20,23 @@ const PERCENT_FORMAT = '0%';
 const SHEET_COLS = [
   { head: 'Order', align: 'left' },
   { head: 'Cust', align: 'left' },
-  { head: 'Sales', align: 'left' },
   { head: 'PO', align: 'left' },
   { head: 'Date', align: 'center' },
-  { head: 'Due', align: 'center' },
+  { head: 'Fac Due', align: 'center' },
   { head: 'Plan', align: 'center' },
-  { head: 'Export', align: 'center' },
   { head: 'Qty', align: 'right' },
   { head: 'Balance', align: 'right' },
-  { head: 'Status', align: 'center' },
+  { head: 'QC %', align: 'center' },
 ];
 
 // Sheet column (1 based) of a heading
 const colOf = (head) => SHEET_COLS.findIndex((c) => c.head === head) + 1;
 const QTY_COL = colOf('Qty');
 const BALANCE_COL = colOf('Balance');
-const STATUS_COL = colOf('Status');
-const DATE_COLS = ['Date', 'Due', 'Plan', 'Export'].map(colOf);
+const STATUS_COL = colOf('QC %');
+const DATE_COLS = ['Date', 'Fac Due', 'Plan'].map(colOf);
 
-// Status colours of the legacy form: green from 85 %, orange from 50 %, otherwise red
+// QC % colours, as the Status column of the legacy form: green from 85 %, orange from 50 %, otherwise red
 const statusColor = (percent) => (percent > 84.99 ? REPORT.STATUS_GOOD : percent > 49.99 ? REPORT.STATUS_WARN : REPORT.STATUS_BAD);
 
 const cents = (n) => Math.round(n * 100) / 100;
@@ -100,7 +98,7 @@ async function buildExcel(orders) {
 
   ws.addRow(SHEET_COLS.map((c) => c.head));
   for (const o of orders) {
-    ws.addRow([o.orderNo, o.customer, o.sales, o.po, excelDay(o.orderDate), excelDay(o.dueDate), excelDay(o.planDate), excelDay(o.exportDate), o.qty, o.balance, fraction(o.percent)]);
+    ws.addRow([o.orderNo, o.customer, o.po, excelDay(o.orderDate), excelDay(o.dueDate), excelDay(o.planDate), o.qty, o.balance, fraction(o.percent)]);
   }
   const total = ws.addRow([]);
   total.getCell(1).value = { formula: `"Total "&${subtotal(103, 1)}&" order(s)"`, result: `Total ${orders.length} order(s)` };
@@ -143,7 +141,7 @@ async function buildExcel(orders) {
 
   // Widths in characters, same order as SHEET_COLS: the text columns follow their longest value (8 to 40; the "Total ..." label needs 18 in the first one)
   const fit = (col, key) => Math.min(40, Math.max(8, Math.max(SHEET_COLS[col - 1].head.length, ...orders.map((o) => String(o[key] || '').length)) + 3));
-  [Math.max(18, fit(1, 'orderNo')), fit(2, 'customer'), fit(3, 'sales'), fit(4, 'po'), 11, 11, 11, 11, 11, 11, 10]
+  [Math.max(18, fit(1, 'orderNo')), fit(2, 'customer'), fit(3, 'po'), 11, 11, 11, 11, 11, 10]
     .forEach((width, i) => { ws.getColumn(i + 1).width = width; });
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: lastRow, column: SHEET_COLS.length } }; // the Total row stays outside the filter
 

@@ -130,11 +130,6 @@ function bandRow(text) {
   return `<tr><td colspan="${COLS.length}" bgcolor="${REPORT.HEADING}" style="padding:${BAND_PAD}px 12px;background:${REPORT.HEADING};font-size:${BAND_FONT}px;font-weight:bold;line-height:1.3;color:${REPORT.HEADING_TEXT};">${esc(text)}</td></tr>`;
 }
 
-// The Excel file of the team under its bar, so the reader knows which attachment to open (only when files are attached)
-function excelRow(filename) {
-  return `<tr><td colspan="${COLS.length}" style="padding:4px ${SIDE_PAD}px;border-bottom:1px solid ${REPORT.BORDER};font-size:${ROW_FONT}px;color:${REPORT.TEXT};">Excel file: ${esc(filename)}</td></tr>`;
-}
-
 // One heading. The width stands on the cell too: classic Outlook does not follow the <col> widths (measured 2026-12-25)
 function headerCell(text, col) {
   return `<td width="${COLS[col]}" align="${ALIGN[col]}" style="padding:${HEAD_PAD}px ${SIDE_PAD}px;background:${REPORT.HEADER_ROW_BG};border-bottom:1px solid ${REPORT.BORDER};${col ? COLUMN_LINE : ''}font-size:${HEAD_FONT}px;line-height:${HEAD_LINE}px;font-weight:bold;color:${REPORT.TEXT};text-align:${ALIGN[col]};white-space:nowrap;">${esc(text)}</td>`;
@@ -162,12 +157,11 @@ function dataRow(text, r, big) {
 }
 
 // The table of one sales name, from top to bottom
-function teamTable(team, heads, filename) {
+function teamTable(team, heads) {
   return [
     `<table role="presentation" width="${TABLE_WIDTH}" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;table-layout:fixed;width:${TABLE_WIDTH}px;border:1px solid ${REPORT.BORDER};${REPORT.FONT}">`,
     `<colgroup>${COLS.map((width) => `<col width="${width}" />`).join('')}</colgroup>`,
     bandRow(`Team: ${team.sales}`),
-    filename ? excelRow(filename) : '',
     `<tr>${heads.map(headerCell).join('')}</tr>`,
     dataRow('Total', team.total, true),
     ...team.rows.map((r) => dataRow(r.customer, r, false)),
@@ -180,8 +174,8 @@ function teamTable(team, heads, filename) {
  * @returns {{ subject: string, html: string, text: string, attachmentNames: string[] }}
  *   Written for Outlook desktop: tables and inline styles only (no flex, grid, class or style block), plus a plain-text version.
  *   orders need sales, customer, qty and amount (summarize). minMonths / maxMonths: the age the orders were read with, for the first heading.
- *   attachmentNames: the Excel files that go with the mail, one per sales name (built by excelAttachments); empty when attachExcel is off, and
- *   then the mail has no "Excel file:" line.
+ *   attachmentNames: the Excel files that go with the mail, one per sales name (built by excelAttachments); empty when attachExcel is off.
+ *   The mail itself does not name them (the owner, 2026-12-25: a long name broke over two lines, and the attachment list shows it).
  */
 function buildEmail({ dateThai, group, orders, prefixes, minMonths = DEFAULTS.minMonths, maxMonths = DEFAULTS.maxMonths, attachExcel = DEFAULTS.attachExcel }) {
   const subject = subjectOf(dateThai, group.name, prefixes);
@@ -189,13 +183,12 @@ function buildEmail({ dateThai, group, orders, prefixes, minMonths = DEFAULTS.mi
   const heads = [ageHeading(minMonths, maxMonths), ...HEADS];
   const teams = summarize(orders);
   const files = attachExcel ? teamFiles(dateThai, orders) : [];
-  const fileOf = new Map(files.map((f) => [f.sales, f.filename]));
 
   // The gap between two teams is an empty paragraph of a fixed height (Outlook ignores a margin on a table)
   const gap = `<p style="margin:0;height:${TEAM_GAP}px;line-height:${TEAM_GAP}px;font-size:1px;">&nbsp;</p>`;
   const html = reportMail([
     greeting ? `<p style="margin:0 0 14px 0;font-size:15px;color:${REPORT.TEXT};">${esc(greeting)}</p>` : '',
-    teams.map((t) => teamTable(t, heads, fileOf.get(t.sales))).join(gap),
+    teams.map((t) => teamTable(t, heads)).join(gap),
   ]);
 
   const textRow = (first, r) => [first, whole(r.orders), whole(r.qty), `$${money(r.amount)}`].join(' | ');
@@ -203,7 +196,6 @@ function buildEmail({ dateThai, group, orders, prefixes, minMonths = DEFAULTS.mi
     ...(greeting ? [greeting, ''] : []),
     ...teams.flatMap((t) => [
       `Team: ${t.sales}`,
-      ...(attachExcel ? [`Excel file: ${fileOf.get(t.sales)}`] : []),
       heads.join(' | '),
       textRow('Total', t.total),
       ...t.rows.map((r) => textRow(r.customer, r)),
@@ -381,7 +373,7 @@ async function run({ jobConfig, allowedDomains, dateThai, report = () => {}, tes
   for (const e of todo) {
     let result;
     try {
-      // Built inside the try: a mail that says "attached" must never go out without the file (a failure here is retried like a failed send)
+      // Built inside the try: with attachExcel on, a mail must never go out without its files (a failure here is retried like a failed send)
       const attachments = settings.attachExcel ? await excelAttachments(dateThai, e.orders) : [];
       result = await mailService.sendMail({ ...e.lists, subject: e.email.subject, html: e.email.html, text: e.email.text, attachments, fromName: jobConfig.fromName });
     } catch (err) {

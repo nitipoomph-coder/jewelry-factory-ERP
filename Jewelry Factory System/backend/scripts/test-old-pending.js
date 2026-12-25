@@ -250,8 +250,8 @@ async function main() {
   await check('mail: the plain-text version has the same teams, rows and totals', () => {
     const m = buildEmail({ ...MAIL, orders: SUM_SAMPLE });
     assert(m.text.includes([
-      'Team: SalesA-Assistant1', 'Excel file: Old_pending_SalesA-Assistant1_25_Dec_2026.xlsx', '> 6 Months | Orders | Qty | Amount $', 'Total | 5 | 1,011 | $1,235.20', 'C003 | 1 | 1,000 | $1,234.50', 'C004 | 1 | 1 | $0.30', 'C009 | 2 | 7 | $0.30', 'C001 | 1 | 3 | $0.10', '',
-      'Team: SalesA-Assistant2', 'Excel file: Old_pending_SalesA-Assistant2_25_Dec_2026.xlsx', '> 6 Months | Orders | Qty | Amount $', 'Total | 1 | 10 | $100.10', 'C002 | 1 | 10 | $100.10', '',
+      'Team: SalesA-Assistant1', '> 6 Months | Orders | Qty | Amount $', 'Total | 5 | 1,011 | $1,235.20', 'C003 | 1 | 1,000 | $1,234.50', 'C004 | 1 | 1 | $0.30', 'C009 | 2 | 7 | $0.30', 'C001 | 1 | 3 | $0.10', '',
+      'Team: SalesA-Assistant2', '> 6 Months | Orders | Qty | Amount $', 'Total | 1 | 10 | $100.10', 'C002 | 1 | 10 | $100.10', '',
     ].join('\n')));
     assert(m.text.endsWith(FOOTER_TEXT));
   });
@@ -267,11 +267,15 @@ async function main() {
     assert(m.html.includes('>Team: Sales &lt;A&gt;</td>') && m.html.includes('>C&lt;1&gt;&amp;</td>') && m.html.includes('>(blank)</td>'));
   });
 
-  await check('mail: without attachExcel (the default) no "Excel file:" line and no file name, only the tables', () => {
+  await check('mail: the mail never names a file and reads the same with or without the Excel files; without attachExcel (the default) there are none', () => {
     const m = buildEmail({ ...MAIL, attachExcel: undefined, orders: SUM_SAMPLE });
     assert(!/Excel|xlsx/i.test(m.html) && !/Excel|xlsx/i.test(m.text));
     assert.deepStrictEqual(m.attachmentNames, []);
     assert(m.text.startsWith('Team: SalesA-Assistant1\n> 6 Months | Orders'), m.text.slice(0, 60));
+    const on = buildEmail({ ...MAIL, orders: SUM_SAMPLE });
+    assert.strictEqual(on.attachmentNames.length, 2);
+    assert.strictEqual(on.html, m.html);
+    assert.strictEqual(on.text, m.text);
     assert.strictEqual(readSettings({ groups: [{ sales: '*' }] }).attachExcel, false);
     assert.throws(() => readSettings({ ...JOB_CFG, attachExcel: 'yes' }), /attachExcel must be true or false/);
   });
@@ -286,9 +290,9 @@ async function main() {
   await check('Excel: one sheet, the headings of the order list, one row per order (oldest first), then a Total row', async () => {
     const { wb, ws } = await sheetOf(XLSX_SAMPLE);
     assert.strictEqual(wb.worksheets.length, 1);
-    assert.deepStrictEqual(ws.getRow(1).values.slice(1), ['Order', 'Cust', 'Sales', 'PO', 'Date', 'Due', 'Plan', 'Export', 'Qty', 'Balance', 'Status']);
+    assert.deepStrictEqual(ws.getRow(1).values.slice(1), ['Order', 'Cust', 'PO', 'Date', 'Fac Due', 'Plan', 'Qty', 'Balance', 'QC %']);
     assert.strictEqual(ws.rowCount, XLSX_SAMPLE.length + 2);
-    XLSX_SAMPLE.forEach((o, i) => assert.deepStrictEqual([1, 2, 3, 4].map((c) => ws.getCell(i + 2, c).value), [o.orderNo, o.customer, o.sales, o.po]));
+    XLSX_SAMPLE.forEach((o, i) => assert.deepStrictEqual([1, 2, 3].map((c) => ws.getCell(i + 2, c).value), [o.orderNo, o.customer, o.po]));
   });
   await check('Excel: real dates (blank when missing), numbers with their formats, a PO that starts with "=" stays text', async () => {
     const { ws } = await sheetOf(XLSX_SAMPLE);
@@ -296,31 +300,31 @@ async function main() {
       const v = ws.getCell(r, c).value;
       return v instanceof Date ? v.toISOString().slice(0, 10) : v;
     };
-    assert.deepStrictEqual([5, 6, 7, 8].map((c) => day(2, c)), ['2026-08-14', '2026-10-01', '2026-09-10', null]);
-    assert.deepStrictEqual([day(last, 7), day(last, 8)], [null, '2026-12-30']);
-    assert.strictEqual(ws.getCell(2, 5).numFmt, 'dd/mm/yy');
-    assert.deepStrictEqual([ws.getCell(last, 9).value, ws.getCell(2, 10).value, ws.getCell(2, 11).value], [1234.5, -20, 0.913]);
-    assert.deepStrictEqual([9, 10, 11].map((c) => ws.getCell(2, c).numFmt), ['#,##0', '#,##0', '0%']);
-    assert.strictEqual(ws.getCell(last, 4).value, '=1+1', 'never a formula');
+    assert.deepStrictEqual([4, 5, 6].map((c) => day(2, c)), ['2026-08-14', '2026-10-01', '2026-09-10']);
+    assert.strictEqual(day(last, 6), null, 'no plan date');
+    assert.strictEqual(ws.getCell(2, 4).numFmt, 'dd/mm/yy');
+    assert.deepStrictEqual([ws.getCell(last, 7).value, ws.getCell(2, 8).value, ws.getCell(2, 9).value], [1234.5, -20, 0.913]);
+    assert.deepStrictEqual([7, 8, 9].map((c) => ws.getCell(2, c).numFmt), ['#,##0', '#,##0', '0%']);
+    assert.strictEqual(ws.getCell(last, 3).value, '=1+1', 'never a formula');
   });
-  await check('Excel: Status colours of the legacy form, a negative Balance in red, the heading row frozen, the filter on the order rows only', async () => {
+  await check('Excel: QC % colours of the legacy form, a negative Balance in red, the heading row frozen, the filter on the order rows only', async () => {
     const { ws } = await sheetOf(XLSX_SAMPLE);
-    const fills = STATUS_SAMPLE.map((_, i) => ws.getCell(i + 2, 11).fill.fgColor.argb);
+    const fills = STATUS_SAMPLE.map((_, i) => ws.getCell(i + 2, 9).fill.fgColor.argb);
     assert.deepStrictEqual(fills, [REPORT.STATUS_GOOD, REPORT.STATUS_GOOD, REPORT.STATUS_WARN, REPORT.STATUS_WARN, REPORT.STATUS_BAD, REPORT.STATUS_BAD].map(argb));
-    assert.strictEqual(ws.getCell(2, 10).font.color.argb, argb(REPORT.ALERT));
-    assert.strictEqual(ws.getCell(last, 10).font.color.argb, argb(REPORT.TEXT), 'a positive balance stays normal');
+    assert.strictEqual(ws.getCell(2, 8).font.color.argb, argb(REPORT.ALERT));
+    assert.strictEqual(ws.getCell(last, 8).font.color.argb, argb(REPORT.TEXT), 'a positive balance stays normal');
     assert.deepStrictEqual([ws.views[0].state, ws.views[0].ySplit], ['frozen', 1]);
     const af = ws.autoFilter;
     const range = typeof af === 'string' ? af : `${af.from.row}:${af.from.column}-${af.to.row}:${af.to.column}`;
-    assert(range === `A1:K${last}` || range === `1:1-${last}:11`, `filter ${range}`);
+    assert(range === `A1:I${last}` || range === `1:1-${last}:9`, `filter ${range}`);
   });
   await check('Excel: the Total row adds up the order rows with SUBTOTAL (it follows the filter), the numbers saved too', async () => {
     const { ws } = await sheetOf(XLSX_SAMPLE);
     const t = last + 1;
     assert.strictEqual(ws.getCell(t, 1).value.formula, `"Total "&SUBTOTAL(103,A2:A${last})&" order(s)"`);
     assert.strictEqual(ws.getCell(t, 1).value.result, `Total ${XLSX_SAMPLE.length} order(s)`);
-    assert.deepStrictEqual([ws.getCell(t, 9).value.formula, ws.getCell(t, 9).value.result], [`SUBTOTAL(109,I2:I${last})`, 1834.5]);
-    assert.deepStrictEqual([ws.getCell(t, 10).value.formula, ws.getCell(t, 10).value.result], [`SUBTOTAL(109,J2:J${last})`, -115]);
+    assert.deepStrictEqual([ws.getCell(t, 7).value.formula, ws.getCell(t, 7).value.result], [`SUBTOTAL(109,G2:G${last})`, 1834.5]);
+    assert.deepStrictEqual([ws.getCell(t, 8).value.formula, ws.getCell(t, 8).value.result], [`SUBTOTAL(109,H2:H${last})`, -115]);
   });
   await check('Excel: an empty list is refused (the job never builds a file for a group without orders)', async () => {
     await assert.rejects(() => buildExcel([]), /at least one order/);
@@ -484,7 +488,7 @@ async function main() {
     assert.deepStrictEqual([r.status, r.message], ['skipped', 'This job has no database save']);
     assert.strictEqual(calls.read.length + calls.send.length, 0);
   });
-  await check('run: when the Excel file cannot be built no mail goes out (a mail that says "attached" never goes without it), the run fails for a retry', async () => {
+  await check('run: when the Excel file cannot be built no mail goes out (never a mail without its file), the run fails for a retry', async () => {
     reset();
     ORDERS = SAMPLE;
     const sentPath = tmpSent();
@@ -618,17 +622,15 @@ async function main() {
       await wb.xlsx.load(f.content);
       const ws = wb.worksheets[0];
       const rows = [];
-      for (let row = 2; row < ws.rowCount; row += 1) rows.push(`${ws.getCell(row, 1).value} ${ws.getCell(row, 3).value}`);
+      for (let row = 2; row < ws.rowCount; row += 1) rows.push(ws.getCell(row, 1).value);
       inFile.push(rows);
     }
     assert.deepStrictEqual(inFile, [
-      ['BBC2607001 SalesA-Assistant1', 'BBQ2609005 SalesA-Assistant1'],
-      ['BBC2608003 SalesA-Assistant2'],
-      ['BBC2608004 Someone-Else'],
+      ['BBC2607001', 'BBQ2609005'],
+      ['BBC2608003'],
+      ['BBC2608004'],
     ]);
-    const team = all.html.indexOf('>Team: SalesA-Assistant2</td>');
-    assert(team > 0 && all.html.indexOf('>Excel file: Old_pending_SalesA-Assistant2_18_Dec_2026.xlsx</td>') > team, 'the file name under its team bar');
-    assert(all.text.includes('Team: Someone-Else\nExcel file: Old_pending_Someone-Else_18_Dec_2026.xlsx\n'));
+    assert(all.html.includes('>Team: SalesA-Assistant2</td>') && !/xlsx/i.test(all.html) && !/xlsx/i.test(all.text), 'the files are attached, not named in the mail');
   });
 
   // ---- the Auto Jobs page: peek() and preview() read the config through loadConfig (stubbed above) and use today's Thai date ----
