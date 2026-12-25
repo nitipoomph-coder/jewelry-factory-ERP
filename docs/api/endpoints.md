@@ -151,7 +151,7 @@ APP_SALES_PASSWORD=<sales login password>
 # Outgoing mail (Auto Jobs) — company server, port 25 with STARTTLS (465/587 are closed)
 SMTP_HOST=mail.clljewelry.com
 SMTP_PORT=25
-SMTP_USER=<sending mailbox, e.g. itprogram3@clljewelry.com>
+SMTP_USER=<sending mailbox, e.g. your-mailbox@example.com>
 SMTP_PASS=<password of the sending mailbox — never logged>
 MAIL_FROM=<From address, defaults to SMTP_USER>
 BBL_API_KEY=<Bangkok Bank developer portal subscription key — silver TT rate, never logged>

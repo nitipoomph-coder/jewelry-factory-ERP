@@ -58,9 +58,9 @@ function buildSteps(states: AutoJobStepState[], times: (number | null)[], labels
 }
 
 const RECIPIENT_ADDRESSES: { address: string; field: AutoJobRecipient['field'] }[] = [
-  { address: 'itprogram@clljewelry.com', field: 'to' },
-  { address: 'itsupport@clljewelry.com', field: 'cc' },
-  { address: 'itprogram3@clljewelry.com', field: 'bcc' },
+  { address: 'reader1@example.com', field: 'to' },
+  { address: 'reader2@example.com', field: 'cc' },
+  { address: 'reader3@example.com', field: 'bcc' },
 ];
 
 function recipients(result: AutoJobRecipient['result']): AutoJobRecipient[] {
