@@ -6,7 +6,7 @@ Job 5 of Auto Jobs. Shared parts (scheduler, switch, recipients, `.env`, page) a
 
 Built and registered, **off until you add its block** to `config/autoJobs.json` (the example block has `enabled: false`). Once a month, on `dayOfMonth` at `time` (Thai time), it emails the month's rates of the Item Cost program (layout from the owner's sketch, 2026-12-25):
 
-1. **Rate table:** one heading row (Month, USD, EUR, RMB, HKD, TWD) and one row for the month, e.g. `Jan27 | 33.64 | 37.078 | ...` (month written as in the owner's sketch), baht per 1 unit.
+1. **Rate table:** one heading row (Month, USD-THB, EUR-THB, RMB-THB, HKD-THB, TWD-THB; from the owner's picture, 2026-12-28, without its Chinese line) and one row for the month, e.g. `Jan27 | 33.64 | 37.078 | ...` (month written as in the owner's sketch), baht per 1 unit.
 2. **USD - THB chart:** twelve months, this year (blue) against last year (dark orange), the lines named by the short year (`27`, `26`) as in the sketch; every point of both lines carries its value (owner's choice, 2026-12-25): the higher point of a month has its value above, the lower one below; each year's values have the colour of its line. A month with one year only has its value below a low point, else above.
 3. **Four small charts:** EUR, RMB, HKD and TWD against THB, the same kind, two per row; only this year's latest value is written.
 
@@ -29,7 +29,7 @@ A month's row = the Bank of Thailand **monthly average, buying transfer rate, of
 | Change the send time | `jobs.exchangeRate.time` (`"09:00"`, Thai time) | No |
 | Change To / CC / BCC (its own lists) | `jobs.exchangeRate.to / cc / bcc` | No |
 | Change retry / give-up time | `jobs.exchangeRate.retryEveryMinutes / giveUpAfterMinutes` | No |
-| Change the subject start, chart sizes, card width | The block at the top of `backend/jobs/exchangeRateJob.js` (`SUBJECT_PREFIX`, `MAIN_CHART`, `SMALL_CHART`, `AXIS_TITLE`, `CARD_WIDTH`) | Restarts by itself (nodemon) |
+| Change the subject start, chart sizes, card width | The block at the top of `backend/jobs/exchangeRateJob.js` (`SUBJECT_PREFIX`, `MAIN_CHART`, `SMALL_CHART`, `AXIS_TITLE`, `PAIR_SUFFIX`, `CARD_WIDTH`) | Restarts by itself (nodemon) |
 | Change chart colours | `backend/jobs/mailTheme.js` -> `FX_CHART` | Restarts by itself |
 
 ## Config block

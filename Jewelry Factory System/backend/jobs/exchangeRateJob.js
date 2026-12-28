@@ -27,6 +27,7 @@ const SUBJECT_PREFIX = 'Exchange Rate'; // the mail adds the month after it: "Ex
 const MAIN_CHART = { width: 640, plotHeight: 200 }; // USD - THB, every point of both years carries its value
 const SMALL_CHART = { width: 310, plotHeight: 110 }; // the four small charts, two per row; only the latest value is written
 const AXIS_TITLE = 'THB per 1'; // big chart only, the currency is added after it: "THB per 1 USD"
+const PAIR_SUFFIX = '-THB'; // table heading of a currency: its code and this, "USD-THB" (owner's picture, 2026-12-28)
 const CARD_WIDTH = 680; // the whole mail card (px): MAIN_CHART.width + 2 x 20px side padding
 // -------------------------------------------------------------------------------------------------------------
 
@@ -105,10 +106,11 @@ function buildEmail({ month, rates, charts = [] }) {
   const chartOf = (code) => charts.find((c) => c.code === code);
 
   // The rate table: one heading row, one row for the month (sketch: "Jan27 | ...")
-  const head = [`<th align="left" style="${cellStyle}background:${REPORT.HEADER_ROW_BG};">Month</th>`,
-    ...CURRENCIES.map((c) => `<th align="right" style="${cellStyle}background:${REPORT.HEADER_ROW_BG};">${c.code}</th>`)].join('');
+  const headStyle = `${cellStyle}background:${REPORT.LIST_HEAD_BG};`;
+  const head = [`<th align="left" style="${headStyle}">Month</th>`,
+    ...CURRENCIES.map((c) => `<th align="center" style="${headStyle}">${c.code}${PAIR_SUFFIX}</th>`)].join('');
   const row = [`<td style="${cellStyle}font-weight:bold;color:${REPORT.HEADING};">${monthShort(month)}</td>`,
-    ...CURRENCIES.map((c) => `<td align="right" style="${cellStyle}font-weight:bold;color:${REPORT.NUMBER};">${rateText(rates[c.code])}</td>`)].join('');
+    ...CURRENCIES.map((c) => `<td align="center" style="${cellStyle}font-weight:bold;color:${REPORT.NUMBER};">${rateText(rates[c.code])}</td>`)].join('');
   const table = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-size:14px;color:${REPORT.TEXT};"><tr>${head}</tr><tr>${row}</tr></table>`;
 
   const parts = [
@@ -132,7 +134,7 @@ function buildEmail({ month, rates, charts = [] }) {
   const text = [
     subject,
     '',
-    ...CURRENCIES.map((c) => `${c.code} : ${rateText(rates[c.code])}`),
+    ...CURRENCIES.map((c) => `${c.code}${PAIR_SUFFIX} : ${rateText(rates[c.code])}`),
     '',
     FOOTER_TEXT,
   ].join('\n');

@@ -91,8 +91,8 @@ async function offline() {
     const m = calls.send[0];
     assert.strictEqual(m.subject, 'Exchange Rate December 2026');
     assert.deepStrictEqual(m.to, ['a@clljewelry.com']);
-    for (const text of ['Dec26', '33.64', '37.078', '5.022', '1.032', 'USD - THB', 'TWD - THB']) assert.ok(m.html.includes(text), `html has ${text}`);
-    assert.ok(m.text.includes('HKD : -'), 'a currency not keyed this month shows "-"');
+    for (const text of ['Dec26', '>USD-THB</th>', '>TWD-THB</th>', '33.64', '37.078', '5.022', '1.032', 'USD - THB', 'TWD - THB']) assert.ok(m.html.includes(text), `html has ${text}`);
+    assert.ok(m.text.includes('HKD-THB : -'), 'a currency not keyed this month shows "-"');
     assert.strictEqual(m.attachments.length, 5);
     for (const a of m.attachments) assert.ok(m.html.includes(`cid:${a.cid}`), `image ${a.cid} is used`);
     assert.ok(/^\x89PNG/.test(m.attachments[0].content.toString('latin1', 0, 4)), 'PNG data');
