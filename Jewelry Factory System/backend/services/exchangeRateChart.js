@@ -1,10 +1,12 @@
 /**
  * Year-on-year line chart as a PNG image for the Exchange Rate mail (mail clients cannot run chart scripts).
  *
- * Twelve month slots, Jan to Dec. Two lines: this year (blue, strong) and last year (grey). A month that has no keyed rate is a gap
- * in its line (never a drop to 0). The big chart writes the value of every point of both lines (owner's choice, 2026-12-25): in a month
- * with both years the higher point has its value above, the lower one below, so they never sit on each other; this year's values are
- * bold orange, last year's grey. The small charts write only this year's latest value, so they never crowd.
+ * The look of the silver rate chart (owner, 2026-12-28): Segoe UI, thin lines, grid both ways, values on both sides, month names
+ * turned upright, legend at the bottom.
+ * Twelve month slots, Jan to Dec. Two lines, each in ONE colour for the line and its numbers: this year blue, last year dark orange.
+ * A month that has no keyed rate is a gap in its line (never a drop to 0). The big chart writes the value of every point of both
+ * lines (owner's choice, 2026-12-25): in a month with both years the higher point has its value above, the lower one below, so they
+ * never sit on each other. The small charts write only this year's latest value, so they never crowd.
  * Built by hand as an SVG and rasterised with resvg at 2x, like chartImage.js.
  * Colours: jobs/mailTheme.js (FX_CHART). No database, no network.
  */
@@ -13,8 +15,12 @@ const { FX_CHART: C } = require('../jobs/mailTheme');
 const { MONTHS_SHORT } = require('../jobs/thaiTime');
 const { rateText } = require('./exchangeRateService');
 
-const PAD = { left: 44, right: 14, top: 26, bottom: 22 };
-const VALUE_SIZE = 10;
+const PAD = { left: 40, right: 40, top: 12, bottom: 58 }; // bottom: upright month names, then the legend
+const TITLE_ROOM = 18; // extra room on the left when the chart has an axis title
+const TEXT_SIZE = 10.5; // axis numbers, month names, legend
+const VALUE_SIZE = 9; // numbers written on the lines
+const LINE_WIDTH = 1.75;
+const DOT_RADIUS = 2.2;
 const TICK_STEPS = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10];
 
 const decimalsOf = (step) => (String(step).split('.')[1] || '').length;
@@ -54,72 +60,93 @@ function runsOf(values) {
 
 /**
  * @param {{ thisYear: { label: string, values: (number|null)[] }, lastYear: { label: string, values: (number|null)[] },
- *           width: number, plotHeight: number, allValues?: boolean }} args
+ *           width: number, plotHeight: number, allValues?: boolean, axisTitle?: string }} args
  *   values: twelve numbers (Jan ... Dec), null = not keyed. allValues: write every point of both lines (big chart), else only
- *   this year's latest.
+ *   this year's latest. axisTitle: written upright at the left edge (none when empty).
  * @returns {Buffer|null} the PNG, or null when neither year has a single keyed month (the mail leaves the chart out)
  */
-function renderYearChart({ thisYear, lastYear, width, plotHeight, allValues = false }) {
+function renderYearChart({ thisYear, lastYear, width, plotHeight, allValues = false, axisTitle = '' }) {
   const all = [...thisYear.values, ...lastYear.values].filter((v) => v !== null && v !== undefined);
   if (!all.length) return null;
 
   const { ticks, low, high, decimals } = ticksFor(Math.min(...all), Math.max(...all), plotHeight, allValues ? VALUE_SIZE + 8 : 0);
-  const plotW = width - PAD.left - PAD.right;
+  const left = PAD.left + (axisTitle ? TITLE_ROOM : 0);
+  const plotW = width - left - PAD.right;
   const plotTop = PAD.top;
   const plotBottom = plotTop + plotHeight;
   const height = plotBottom + PAD.bottom;
   const slot = plotW / 12;
-  const x = (i) => PAD.left + slot * (i + 0.5);
+  const x = (i) => left + slot * (i + 0.5);
   const y = (v) => plotBottom - ((v - low) / (high - low)) * plotHeight;
 
-  const grid = ticks.map((t) => {
-    const py = y(t).toFixed(1);
-    return `<line x1="${PAD.left}" y1="${py}" x2="${PAD.left + plotW}" y2="${py}" stroke="${C.GRID}" stroke-width="1"/>`
-      + `<text x="${PAD.left - 6}" y="${(Number(py) + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="${C.TEXT_MUTED}">${t.toFixed(decimals)}</text>`;
+  const places = Math.max(2, decimals);
+  const muted = (tx, ty, anchor, text, extra = '') => `<text x="${tx}" y="${ty}" text-anchor="${anchor}" font-size="${TEXT_SIZE}" fill="${C.TEXT_MUTED}"${extra}>${text}</text>`;
+  const rule = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${C.GRID}" stroke-width="1"/>`;
+  const gridRows = ticks.map((t) => {
+    const py = Number(y(t).toFixed(1));
+    return rule(left, py, left + plotW, py)
+      + muted(left - 6, py + 3.5, 'end', t.toFixed(places))
+      + muted(left + plotW + 6, py + 3.5, 'start', t.toFixed(places));
   }).join('');
-  const months = MONTHS_SHORT.map((m, i) => `<text x="${x(i).toFixed(1)}" y="${plotBottom + 15}" text-anchor="middle" font-size="10" fill="${C.TEXT_MUTED}">${m}</text>`).join('');
+  const gridMonths = MONTHS_SHORT.map((m, i) => {
+    const px = x(i).toFixed(1);
+    return rule(px, plotTop, px, plotBottom)
+      + muted(px, plotBottom + 6, 'end', m, ` dy="0.35em" transform="rotate(-90 ${px} ${plotBottom + 6})"`);
+  }).join('');
+  const middle = plotTop + plotHeight / 2;
+  const title = axisTitle
+    ? `<text x="13" y="${middle}" text-anchor="middle" font-size="11" font-weight="bold" fill="${C.TEXT}" transform="rotate(-90 13 ${middle})">${axisTitle}</text>`
+    : '';
 
-  const line = (values, colour, strokeWidth, dotRadius) => runsOf(values).map((run) => {
+  const line = (values, colour) => runsOf(values).map((run) => {
     const path = run.length > 1
-      ? `<polyline points="${run.map((p) => `${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ')}" fill="none" stroke="${colour}" stroke-width="${strokeWidth}" stroke-linejoin="round" stroke-linecap="round"/>`
+      ? `<polyline points="${run.map((p) => `${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ')}" fill="none" stroke="${colour}" stroke-width="${LINE_WIDTH}" stroke-linejoin="round" stroke-linecap="round"/>`
       : '';
-    const dots = run.map((p) => `<circle cx="${x(p.i).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="${dotRadius}" fill="${colour}" stroke="${C.HALO}" stroke-width="1"/>`).join('');
+    const dots = run.map((p) => `<circle cx="${x(p.i).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="${DOT_RADIUS}" fill="${colour}" stroke="${C.HALO}" stroke-width="1"/>`).join('');
     return path + dots;
   }).join('');
 
-  // Point values. Both lines written (big chart): in a month with both years the higher point's value goes above, the lower one's
-  // below (a tie: this year above). One line written (small chart): above, or below when last year's point sits just above it.
+  // Point values. Big chart: in a month with both years the higher point's value goes above, the lower one's below (a tie: this year
+  // above); in a month with one year the value goes below a low point of its own line, else above. Small chart: above, or below when
+  // the line comes down into the point or last year's point sits just above it.
   // A value that would leave the plot goes to the other side.
   const isKeyed = (v) => v !== null && v !== undefined;
-  const valueLabels = (series, other, isLastYear, colour, weight) => {
+  const valueLabels = (series, other, isLastYear, colour) => {
     const keyed = series.values.map((v, i) => ({ v, i })).filter((p) => isKeyed(p.v));
     const labelled = allValues ? keyed : keyed.slice(-1);
     return labelled.map(({ v, i }) => {
       const py = y(v);
       const oy = isKeyed(other.values[i]) ? y(other.values[i]) : null;
+      const near = (gap) => gap >= 0 && gap < VALUE_SIZE + 8;
+      const before = series.values[i - 1];
+      const beside = [before, series.values[i + 1]].filter(isKeyed);
       let below;
       if (allValues && oy !== null) below = isLastYear ? py >= oy : py > oy;
-      else below = oy !== null && oy < py && py - oy < VALUE_SIZE + 8;
+      else if (allValues) below = beside.every((n) => n >= v) && beside.some((n) => n > v);
+      else if (oy !== null && near(py - oy)) below = true;
+      else below = isKeyed(before) && before > v && !(oy !== null && near(oy - py));
       if (!below && py - 6 - VALUE_SIZE < plotTop) below = true;
       else if (below && py + 6 + VALUE_SIZE > plotBottom) below = false;
       const ty = below ? py + 6 + VALUE_SIZE : py - 6;
       let anchor = 'middle';
-      if (x(i) + 18 > PAD.left + plotW) anchor = 'end';
-      if (x(i) - 18 < PAD.left) anchor = 'start';
-      return `<text x="${x(i).toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anchor}" font-size="${VALUE_SIZE}" font-weight="${weight}" fill="${colour}" stroke="${C.HALO}" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke">${rateText(v)}</text>`;
+      if (x(i) + 18 > left + plotW) anchor = 'end';
+      if (x(i) - 18 < left) anchor = 'start';
+      return `<text x="${x(i).toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anchor}" font-size="${VALUE_SIZE}" fill="${colour}" stroke="${C.HALO}" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke">${rateText(v)}</text>`;
     }).join('');
   };
-  const values = (allValues ? valueLabels(lastYear, thisYear, true, C.TEXT_MUTED, 'normal') : '')
-    + valueLabels(thisYear, lastYear, false, C.VALUE, 'bold');
+  const values = (allValues ? valueLabels(lastYear, thisYear, true, C.LAST_YEAR) : '')
+    + valueLabels(thisYear, lastYear, false, C.THIS_YEAR);
 
-  const legendItem = (lx, colour, strokeWidth, text) => `<line x1="${lx}" y1="11" x2="${lx + 18}" y2="11" stroke="${colour}" stroke-width="${strokeWidth}"/>`
-    + `<text x="${lx + 23}" y="14.5" font-size="10.5" fill="${C.TEXT}">${text}</text>`;
-  const legend = legendItem(PAD.left, C.THIS_YEAR, 2.25, thisYear.label) + legendItem(PAD.left + 70, C.LAST_YEAR, 1.75, lastYear.label);
+  const legendY = height - 9;
+  const legendItem = (lx, colour, text) => `<line x1="${lx}" y1="${legendY - 3.5}" x2="${lx + 18}" y2="${legendY - 3.5}" stroke="${colour}" stroke-width="${LINE_WIDTH}"/>`
+    + muted(lx + 24, legendY, 'start', text);
+  const legendX = width / 2 - 60;
+  const legend = legendItem(legendX, C.THIS_YEAR, thisYear.label) + legendItem(legendX + 80, C.LAST_YEAR, lastYear.label);
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="${C.FONT}">`
-    + `<rect width="${width}" height="${height}" fill="${C.BG}"/>${grid}`
-    + `<rect x="${PAD.left}" y="${plotTop}" width="${plotW}" height="${plotHeight}" fill="none" stroke="${C.FRAME}" stroke-width="1"/>`
-    + `${months}${line(lastYear.values, C.LAST_YEAR, 1.75, 1.8)}${line(thisYear.values, C.THIS_YEAR, 2.25, 2.4)}${values}${legend}</svg>`;
+    + `<rect width="${width}" height="${height}" fill="${C.BG}"/>${gridRows}${gridMonths}`
+    + `<rect x="${left}" y="${plotTop}" width="${plotW}" height="${plotHeight}" fill="none" stroke="${C.FRAME}" stroke-width="1"/>`
+    + `${line(lastYear.values, C.LAST_YEAR)}${line(thisYear.values, C.THIS_YEAR)}${values}${title}${legend}</svg>`;
 
   return new Resvg(svg, { fitTo: { mode: 'width', value: width * 2 }, font: { loadSystemFonts: true, defaultFontFamily: 'Arial' } }).render().asPng();
 }

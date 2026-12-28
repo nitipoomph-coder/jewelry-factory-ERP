@@ -24,8 +24,9 @@ const { sendJobMail } = require('./sendJobMail');
 
 // ---- Easy to edit: words and sizes of the mail -------------------------------------------------------------
 const SUBJECT_PREFIX = 'Exchange Rate'; // the mail adds the month after it: "Exchange Rate January 2027"
-const MAIN_CHART = { width: 640, plotHeight: 200 }; // USD - THB, every point of this year carries its value
+const MAIN_CHART = { width: 640, plotHeight: 200 }; // USD - THB, every point of both years carries its value
 const SMALL_CHART = { width: 310, plotHeight: 110 }; // the four small charts, two per row; only the latest value is written
+const AXIS_TITLE = 'THB per 1'; // big chart only, the currency is added after it: "THB per 1 USD"
 const CARD_WIDTH = 680; // the whole mail card (px): MAIN_CHART.width + 2 x 20px side padding
 // -------------------------------------------------------------------------------------------------------------
 
@@ -78,6 +79,7 @@ function buildCharts(read) {
       width: size.width,
       plotHeight: size.plotHeight,
       allValues: i === 0,
+      axisTitle: i === 0 ? `${AXIS_TITLE} ${c.code}` : '', // the small charts have the "EUR - THB" heading, no room for more
     });
     if (png) charts.push({ code: c.code, cid: `fx-${c.code.toLowerCase()}@cll`, file: `${c.code}-THB.png`, png, width: size.width });
   }

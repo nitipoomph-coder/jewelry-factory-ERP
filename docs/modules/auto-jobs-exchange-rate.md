@@ -7,7 +7,7 @@ Job 5 of Auto Jobs. Shared parts (scheduler, switch, recipients, `.env`, page) a
 Built and registered, **off until you add its block** to `config/autoJobs.json` (the example block has `enabled: false`). Once a month, on `dayOfMonth` at `time` (Thai time), it emails the month's rates of the Item Cost program (layout from the owner's sketch, 2026-12-25):
 
 1. **Rate table:** one heading row (Month, USD, EUR, RMB, HKD, TWD) and one row for the month, e.g. `Jan27 | 33.64 | 37.078 | ...` (month written as in the owner's sketch), baht per 1 unit.
-2. **USD - THB chart:** twelve months, this year (blue) against last year (grey), the lines named by the short year (`27`, `26`) as in the sketch; every point of both lines carries its value (owner's choice, 2026-12-25): the higher point of a month has its value above, the lower one below, this year's bold orange, last year's grey.
+2. **USD - THB chart:** twelve months, this year (blue) against last year (dark orange), the lines named by the short year (`27`, `26`) as in the sketch; every point of both lines carries its value (owner's choice, 2026-12-25): the higher point of a month has its value above, the lower one below; each year's values have the colour of its line. A month with one year only has its value below a low point, else above.
 3. **Four small charts:** EUR, RMB, HKD and TWD against THB, the same kind, two per row; only this year's latest value is written.
 
 Subject: `Exchange Rate January 2027`. No customers. Nothing is written anywhere.
@@ -29,7 +29,7 @@ A month's row = the Bank of Thailand **monthly average, buying transfer rate, of
 | Change the send time | `jobs.exchangeRate.time` (`"09:00"`, Thai time) | No |
 | Change To / CC / BCC (its own lists) | `jobs.exchangeRate.to / cc / bcc` | No |
 | Change retry / give-up time | `jobs.exchangeRate.retryEveryMinutes / giveUpAfterMinutes` | No |
-| Change the subject start, chart sizes, card width | The block at the top of `backend/jobs/exchangeRateJob.js` (`SUBJECT_PREFIX`, `MAIN_CHART`, `SMALL_CHART`, `CARD_WIDTH`) | Restarts by itself (nodemon) |
+| Change the subject start, chart sizes, card width | The block at the top of `backend/jobs/exchangeRateJob.js` (`SUBJECT_PREFIX`, `MAIN_CHART`, `SMALL_CHART`, `AXIS_TITLE`, `CARD_WIDTH`) | Restarts by itself (nodemon) |
 | Change chart colours | `backend/jobs/mailTheme.js` -> `FX_CHART` | Restarts by itself |
 
 ## Config block
@@ -71,7 +71,9 @@ Job id `exchangeRate`, label "Exchange Rate Mail", one run a day (`time`), state
 
 ## Mail layout
 
-REPORT look (Calibri, navy title band), card 680px wide. Rate numbers in blue, two decimals at least and three when the table has them (`33.64`, `37.078`, `0.854`). The charts are PNG images (resvg, 2x) attached inline (`cid:`), like the silver mail: Outlook desktop shows them. Last year's line is grey, this year's blue; the values are dark orange with a white outline.
+REPORT look (Calibri, navy title band), card 680px wide. Rate numbers in blue, two decimals at least and three when the table has them (`33.64`, `37.078`, `0.854`). The charts are PNG images (resvg, 2x) attached inline (`cid:`), like the silver mail: Outlook desktop shows them. The charts have the look of the silver rate chart (owner, 2026-12-28): Segoe UI, thin lines, grid both ways, axis values on both sides, month names turned upright, legend at the bottom centre. The big chart also has the upright axis title `THB per 1 USD` (the small charts have none: their heading names the currency and they are narrow).
+
+**One colour per year**, for the line and its values: this year blue, last year dark orange, values with a white outline. The silver chart writes orange values on a blue line; that was rejected here because with two lines a reader could not tell which year a value belongs to.
 
 ## Files
 
