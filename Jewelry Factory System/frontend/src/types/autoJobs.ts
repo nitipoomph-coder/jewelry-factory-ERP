@@ -150,11 +150,11 @@ export interface ApprovePeek {
   /** First day looked at, 'YYYY-MM-DD' */
   since: string;
   roundLabel: string;
-  summary: Pick<ApproveSummary, 'orders' | 'qty' | 'usd' | 'eur' | 'eurOrders' | 'silverG' | 'leftOutOfTotals' | 'excludedPrefixes' | 'leftOutOfQty' | 'qtyExcludedPrefixes'> | null;
   /** Orders found but already carried by an earlier mail (not listed) */
   alreadyMailed: number;
   /** Orders left out because Sales Assistant or ADMINISTRATOR approved them in one click */
   skippedApprovers: number;
+  summary: Pick<ApproveSummary, 'orders' | 'qty' | 'usd' | 'eur' | 'eurOrders' | 'silverG' | 'leftOutOfTotals' | 'excludedPrefixes' | 'leftOutOfQty' | 'qtyExcludedPrefixes'> | null;
   orders: { orderNo: string; customer: string; qty: number; currency: string; amountOrder: number; amountUsd: number; silverG: number }[];
   error: string | null;
 }
