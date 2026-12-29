@@ -201,16 +201,17 @@ export async function fetchSearch(query: string, type?: string): Promise<SearchR
 }
 
 // ─── updateOrderRemarks (Save Sales & Production Remarks) ─────────────────────
+// Send only the remarks that were changed: the server writes the fields it gets and leaves the others as they are
 export async function updateOrderRemarks(payload: {
   OrdNo: string;
   LineNo: number;
-  RecRemark: string;
-  EnaRemark: string;
-  CryRemark: string;
-  AsmRemark: string;
-  ShfRemark: string;
-  PkRemark: string;
-  ProdRemark: string;
+  RecRemark?: string;
+  EnaRemark?: string;
+  CryRemark?: string;
+  AsmRemark?: string;
+  ShfRemark?: string;
+  PkRemark?: string;
+  ProdRemark?: string;
 }): Promise<{ ok: boolean }> {
   const res = await fetchWithAuth(`${BASE_URL}/orders/remarks`, {
     method: 'POST',

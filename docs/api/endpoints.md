@@ -21,6 +21,7 @@
 | GET    | `/api/orders/:ordNo`                        | Order detail (single or grouped)      |
 | GET    | `/api/orders/by-po/:poNo`                   | Order detail by PO Number             |
 | GET    | `/api/orders/group/:cust/:addr/:kind/:mat/:duedate` | Group detail across 5 axes    |
+| POST   | `/api/orders/remarks`                       | Save remarks of one order line: `{ OrdNo, LineNo }` plus the changed remarks only (`RecRemark`, `EnaRemark`, `CryRemark`, `AsmRemark`, `ShfRemark`, `PkRemark`, `ProdRemark`). A field that is not sent stays as it is, an empty text clears it, no field = 400 |
 | GET    | `/api/photos/ps/:itemNo` · `/api/photos/cad/:itemNo` | Item photos from network path (Photo Bridge, unauthenticated) — deprecated `/api/orders/photo/:itemNo` (base64) |
 
 **Query Parameters for `/api/orders`:**

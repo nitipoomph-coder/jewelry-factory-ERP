@@ -309,6 +309,7 @@ gemstone-lifecycle-management/
         │   ├── test-sales-target.js   # Checks of the Sales Target job with stubbed mail and database (no mail, no DB write); --db reads the real month to date (SELECT only)
         │   ├── test-old-pending.js    # Checks of the Old Pending Orders job (settings, groups and "*", mail, Excel files, sent file, peek) with stubbed mail and database; no mail, no DB write
         │   ├── test-manual-run.js     # Checks of the Run now buttons with the scheduler: shared lock, a press that really worked ends the round, real steps and history (fake jobs, temp state file; no mail, no DB)
+        │   ├── test-order-remarks.js  # Checks of saving order line remarks: only the changed fields are written and logged (fake database and audit log, the real ones are never touched)
         │   ├── test-mail-colours.js   # Check: no hard-coded mail colour outside jobs/mailTheme.js
         │   ├── test-test-address.js   # Checks of the test address: which one wins (--to=, page, testTo), one company address only, damaged file = fallback (temp folder, no mail)
         │   ├── test-silver-rounds.js   # Checks of the silver 08:00 / 09:00 rounds: price hour per round, the 09:00 round adds one row and never a second on a retry (stubs, no network, no DB, no mail)

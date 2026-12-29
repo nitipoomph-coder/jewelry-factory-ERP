@@ -903,3 +903,25 @@ Checks: `scripts/test-manual-run.js` (15 checks, fake jobs, temp state file). Si
 1. Two ways to run one job (a button and a timer) need one lock and one record of "done today".
 2. A "done" mark must come from the real result (mail accepted, row written) and show the real steps, never from a blank flag.
 3. The database cannot tell a person from the job (same user). Keep one writer per day: while staff also key the morning rate, a second row and a different number in the mail are expected and no code here can stop it.
+
+## Issue: Saving one order remark could erase the remarks of other departments
+**Date:** 2026-12-29
+**Component:** `backend/routes/poTracker.js` (`POST /api/orders/remarks`), `frontend/src/components/orderDetail/LineDetailDrawer.tsx`
+
+### Symptoms:
+Found by a code audit, not reported by a user. With an order page open since the morning, saving the Receive remark also put the old text of the other six remarks back. A Pack remark typed in the meantime (on the web or in the legacy program) was gone, with no warning. The audit log has no remark save from the web between 2 Nov and 29 Dec 2026, so no real text was lost.
+
+### Root Cause:
+The drawer sent all seven remarks as they were when the page was opened, and the server wrote all seven columns on every save. A field missing from the request was written as an empty text.
+
+### Fix:
+1. The server writes and logs only the remark fields that are in the request (names and columns from a fixed list, texts as parameters). An empty text clears a remark; a request with no remark gets 400.
+2. The drawer sends only the remarks that were changed.
+3. The server was changed first. A new page on the old server would have emptied the six fields it no longer sends.
+4. The drawer hands the saved line itself back to the page instead of a copy. Before, a second save in the same drawer was not shown when the line was opened again.
+Checks: `scripts/test-order-remarks.js` (7 checks, fake database and audit log; the first one fails on the old code).
+
+### Prevention & Lessons Learned:
+1. A form over a row that several people write must send only what the user changed, and the server must leave the other columns alone.
+2. "Missing" and "empty" are different: a missing field must never be written as an empty text.
+3. When a request gets smaller, change the server first and make sure the new version is running before the page.

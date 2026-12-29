@@ -223,6 +223,7 @@ Let `itemQty` represent total line item quantity:
      - `Shelfmark` (Storage / Shelf notes)
      - `Packmark` (Packaging notes)
      - `Prodmark` (General production notes)
+   - Only the fields in the request are written; the others are not touched, because the same columns are also filled in outside the web app.
    - `OrdRemark` belongs to Sales/Order Header and is strictly **Read-Only**.
 
 ---

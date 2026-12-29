@@ -76,8 +76,12 @@ export default function LineDetailDrawer({ line, index, onClose, onSaved }: Line
   const itemNo = line.ItemNo as string | undefined;
   const photoUrl = itemNo ? psPhotoUrl(itemNo) : '';
 
+  // Only the remarks changed here are sent: the others may be older than what another department has saved since
   const saved = readRemarks(line);
-  const hasChanges = REMARK_FIELDS.some(({ key }) => remarks[key] !== saved[key]);
+  const changed: Partial<Remarks> = Object.fromEntries(
+    REMARK_FIELDS.filter(({ key }) => remarks[key] !== saved[key]).map(({ key }) => [key, remarks[key]]),
+  );
+  const hasChanges = Object.keys(changed).length > 0;
 
   // Unsaved remarks: closing asks first instead of dropping the typing
   const requestClose = () => {
@@ -106,16 +110,15 @@ export default function LineDetailDrawer({ line, index, onClose, onSaved }: Line
       await updateOrderRemarks({
         OrdNo: String(line.OrdNo),
         LineNo: Number(line.LineNo),
-        ...remarks,
+        ...changed,
       });
       setIsEditing(false);
       setConfirmClose(false);
 
       // Direct-mutation update, same pattern the old card used — `lines` isn't behind a
       // memoized derivation that would miss this, and the search filter re-runs every render.
-      const updated = { ...line, ...remarks };
-      Object.assign(line, remarks);
-      onSaved(updated);
+      Object.assign(line, changed);
+      onSaved(line);
 
       showToast(`Remarks for ${String(line.OrdNo ?? '')} line ${String(line.LineNo ?? index + 1)} saved.`, 'success');
     } catch (err) {

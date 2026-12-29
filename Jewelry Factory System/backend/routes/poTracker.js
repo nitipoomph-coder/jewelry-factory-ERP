@@ -851,13 +851,31 @@ router.get('/:ordNo', async (req, res) => {
 });
 
 // === POST /api/orders/remarks ====================================================
+// Remarks of one order line. Writes only the fields in the request: a page that was opened earlier must not
+// put its old text back over a newer remark of another department (until 2026-12-29 every save wrote all 7).
+const REMARK_COLUMNS = {
+  RecRemark: 'Recvmark',
+  EnaRemark: 'Enamark',
+  CryRemark: 'Crysmark',
+  AsmRemark: 'Assemmark',
+  ShfRemark: 'Shelfmark',
+  PkRemark: 'Packmark',
+  ProdRemark: 'Prodmark',
+};
+
 router.post('/remarks', async (req, res) => {
   try {
     const pool = await getPool();
-    const { OrdNo, LineNo, RecRemark, EnaRemark, CryRemark, AsmRemark, ShfRemark, PkRemark, ProdRemark } = req.body;
+    const { OrdNo, LineNo } = req.body;
 
     if (!OrdNo || LineNo == null) {
       return res.status(400).json({ ok: false, error: 'OrdNo and LineNo are required' });
+    }
+
+    // An empty text clears the remark; a field that is not in the request stays as it is
+    const sent = Object.keys(REMARK_COLUMNS).filter((field) => typeof req.body[field] === 'string');
+    if (sent.length === 0) {
+      return res.status(400).json({ ok: false, error: 'No remark to save' });
     }
 
     // ─── Zero-DB Audit: Capture previous remarks to record exact Diff ─────────
@@ -876,46 +894,25 @@ router.post('/remarks', async (req, res) => {
       // Non-blocking query failure
     }
 
-    await pool.request()
+    // Column names come from REMARK_COLUMNS, never from the request; the texts are parameters
+    const update = pool.request()
       .input('ordNo', sql.NVarChar, String(OrdNo))
-      .input('lineNo', sql.NVarChar, String(LineNo))
-      .input('rec', sql.NVarChar, RecRemark || '')
-      .input('ena', sql.NVarChar, EnaRemark || '')
-      .input('cry', sql.NVarChar, CryRemark || '')
-      .input('asm', sql.NVarChar, AsmRemark || '')
-      .input('shf', sql.NVarChar, ShfRemark || '')
-      .input('pck', sql.NVarChar, PkRemark || '')
-      .input('prod', sql.NVarChar, ProdRemark || '')
-      .query(`
-        UPDATE OrdDT
-        SET Recvmark = @rec,
-            Enamark = @ena,
-            Crysmark = @cry,
-            Assemmark = @asm,
-            Shelfmark = @shf,
-            Packmark = @pck,
-            Prodmark = @prod
-        WHERE OrdNo = @ordNo AND OrdLineNo = @lineNo
-      `);
+      .input('lineNo', sql.NVarChar, String(LineNo));
+    for (const field of sent) update.input(field, sql.NVarChar, req.body[field]);
+    await update.query(`
+      UPDATE OrdDT
+      SET ${sent.map((field) => `${REMARK_COLUMNS[field]} = @${field}`).join(', ')}
+      WHERE OrdNo = @ordNo AND OrdLineNo = @lineNo
+    `);
 
     // ─── Zero-DB Audit: Log changes to local JSON storage ─────────────────────
     try {
       const changes = {};
-      const fields = [
-        { key: 'RecRemark', oldVal: prevRemarks.Recvmark, newVal: RecRemark },
-        { key: 'EnaRemark', oldVal: prevRemarks.Enamark, newVal: EnaRemark },
-        { key: 'CryRemark', oldVal: prevRemarks.Crysmark, newVal: CryRemark },
-        { key: 'AsmRemark', oldVal: prevRemarks.Assemmark, newVal: AsmRemark },
-        { key: 'ShfRemark', oldVal: prevRemarks.Shelfmark, newVal: ShfRemark },
-        { key: 'PkRemark', oldVal: prevRemarks.Packmark, newVal: PkRemark },
-        { key: 'ProdRemark', oldVal: prevRemarks.Prodmark, newVal: ProdRemark },
-      ];
-
-      for (const f of fields) {
-        const o = (f.oldVal || '').trim();
-        const n = (f.newVal || '').trim();
+      for (const field of sent) {
+        const o = (prevRemarks[REMARK_COLUMNS[field]] || '').trim();
+        const n = req.body[field].trim();
         if (o !== n) {
-          changes[f.key] = { old: o, new: n };
+          changes[field] = { old: o, new: n };
         }
       }
 
